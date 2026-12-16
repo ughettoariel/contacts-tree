@@ -88,5 +88,14 @@ describe('relations catalog and symmetry', () => {
       fromLabel: 'Hijo',
       toLabel: 'mother',
     });
+
+    const blankLabel = createBidirectionalEdge('a', 'b', '   ', '   ', 'edge-blank');
+    expect(blankLabel).toEqual({
+      id: 'edge-blank',
+      fromId: 'a',
+      toId: 'b',
+      fromLabel: 'Relación',
+      toLabel: 'Relación',
+    });
   });
 });

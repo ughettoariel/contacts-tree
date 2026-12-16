@@ -124,4 +124,37 @@ describe('Apple vCard (.vcf) import and export round-trip', () => {
     expect(exported).not.toContain('BDAY:');
     expect(parseVCardText('BEGIN:VCARD\r\nVERSION:3.0\r\nEND:VCARD\r\n')).toEqual([]);
   });
+
+  it('handles empty export, compact BDAY, PNG photos, custom Apple labels, and org-only cards', () => {
+    expect(exportContactsToVCard([])).toBe('');
+
+    const pngBase64 = `iVBOR${'B'.repeat(50)}`;
+    const rawVCard = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'ORG:Estudio A\\;B;Diseño',
+      'BDAY:19880514',
+      `PHOTO;ENCODING=b;TYPE=PNG:${pngBase64}`,
+      'item1.X-ABRELATEDNAMES:Martín Ríos',
+      'item1.X-ABLabel:_$!<Padrino>!$_',
+      'item2.X-ABRELATEDNAMES:Sofía Méndez',
+      'END:VCARD',
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'N:Short;Photo;;;',
+      'PHOTO;ENCODING=b;TYPE=JPEG:tooShort',
+      'END:VCARD',
+    ].join('\r\n');
+
+    const parsed = parseVCardText(rawVCard);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0].organizationName).toBe('Estudio A;B');
+    expect(parsed[0].birthday).toBe('1988-05-14');
+    expect(parsed[0].photoBase64).toBe(`data:image/png;base64,${pngBase64}`);
+    expect(parsed[0].relations).toEqual([
+      { label: 'Padrino', value: 'Martín Ríos' },
+      { label: 'Relación', value: 'Sofía Méndez' },
+    ]);
+    expect(parsed[1].photoBase64).toBeNull();
+  });
 });

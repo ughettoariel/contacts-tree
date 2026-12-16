@@ -169,4 +169,74 @@ describe('graph bidirectional sync, inference, and diffing', () => {
       });
     }
   });
+
+  it('ignores dangling edges on sync, keeps existing edges without duplicating, and detects photo/relation diffs', () => {
+    const ana = makeContact({ id: 'a', givenName: 'Ana', familyName: 'López' });
+    const luis = makeContact({ id: 'b', givenName: 'Luis', familyName: 'Gómez' });
+    const existingEdge: RelationshipEdge = {
+      id: 'edge-keep',
+      fromId: 'a',
+      toId: 'b',
+      fromLabel: 'friend',
+      toLabel: 'friend',
+    };
+
+    const synced = syncRelationsFromEdges(
+      [ana, luis],
+      [
+        existingEdge,
+        { id: 'edge-dangling', fromId: 'a', toId: 'missing', fromLabel: 'friend', toLabel: 'friend' },
+      ],
+    );
+    expect(synced[0].relations).toHaveLength(1);
+    expect(synced[0].relations[0].edgeId).toBe('edge-keep');
+
+    const inferred = inferEdgesFromRelations(synced, [existingEdge]);
+    expect(inferred).toHaveLength(1);
+    expect(inferred[0].id).toBe('edge-keep');
+
+    const baseline = [
+      makeContact({
+        id: 'p1',
+        givenName: 'Ana',
+        familyName: 'López',
+        relations: [
+          { label: 'friend', value: 'Luis Gómez' },
+          { label: 'Colega', value: 'Julián Paz' },
+        ],
+      }),
+    ];
+    const reorderedOnly = [
+      makeContact({
+        id: 'p1',
+        givenName: 'Ana',
+        familyName: 'López',
+        relations: [
+          { label: 'Colega', value: 'Julián Paz' },
+          { label: 'friend', value: 'Luis Gómez' },
+        ],
+      }),
+    ];
+    expect(computePendingDiffs(reorderedOnly, baseline)).toEqual([]);
+
+    const photoAndNoteEdit = [
+      makeContact({
+        id: 'p1',
+        givenName: 'Ana',
+        familyName: 'López',
+        notes: 'Nueva nota',
+        photoRemoved: true,
+        relations: [{ label: 'friend', value: 'Luis Gómez' }],
+      }),
+    ];
+    const diffs = computePendingDiffs(photoAndNoteEdit, baseline);
+    expect(diffs).toHaveLength(1);
+    expect(diffs[0].changes).toEqual(
+      expect.arrayContaining([
+        'Notas actualizadas',
+        'Foto eliminada',
+        'Relaciones: Amigo/a: Luis Gómez',
+      ]),
+    );
+  });
 });

@@ -99,4 +99,41 @@ describe('couple-branch routing and graph layouts', () => {
     expect(treeLayout['demo-12']).toBeUndefined();
     expect(treeLayout['demo-13']).toBeUndefined();
   });
+
+  it('handles empty graphs, isolated tree roots, missing positions, and upward couple branches', () => {
+    expect(computeTreeLayout([], [])).toEqual({});
+
+    const dataset = createInitialDemoData();
+    const isolatedTree = computeTreeLayout(dataset.contacts, dataset.edges, 'demo-12');
+    expect(isolatedTree).toEqual({ 'demo-12': { x: 520, y: 340 } });
+
+    const fallbackTree = computeTreeLayout(dataset.contacts, dataset.edges, 'non-existent');
+    expect(fallbackTree['demo-1']).toEqual({ x: 520, y: 340 });
+
+    // Filtering out one partner prevents the couple branch from being formed.
+    const withoutSofia = dataset.contacts.filter((contact) => contact.id !== 'demo-2');
+    const filteredResult = findCoupleBranches(withoutSofia, dataset.edges);
+    expect(filteredResult.branches).toHaveLength(1);
+    expect(filteredResult.branches[0].partnerA).toBe('demo-5');
+
+    // Missing child positions yield null geometry.
+    const { branches } = findCoupleBranches(dataset.contacts, dataset.edges);
+    const singleChildBranch = branches.find((branch) => branch.childIds.length === 1)!;
+    expect(
+      computeCoupleBranchGeometry(singleChildBranch, {
+        [singleChildBranch.partnerA]: { x: 300, y: 200 },
+        [singleChildBranch.partnerB]: { x: 500, y: 200 },
+      }),
+    ).toBeNull();
+
+    // Upward couple branch when child is placed above parents.
+    const upwardGeometry = computeCoupleBranchGeometry(singleChildBranch, {
+      [singleChildBranch.partnerA]: { x: 300, y: 400 },
+      [singleChildBranch.partnerB]: { x: 500, y: 400 },
+      [singleChildBranch.childIds[0]]: { x: 400, y: 180 },
+    });
+    expect(upwardGeometry).not.toBeNull();
+    expect(upwardGeometry?.branchY).toBeLessThan(400);
+    expect(upwardGeometry?.branchY).toBeGreaterThan(180);
+  });
 });
