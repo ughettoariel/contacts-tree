@@ -13,6 +13,12 @@
 <body>
   <header class="topbar">
     <div class="topbar-brand">
+      <button type="button" class="icon-btn" id="toggle-tray-btn" aria-pressed="true" aria-label="Mostrar u ocultar bandeja de agenda" title="Bandeja de agenda">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="2" y="2.5" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M6 2.5V13.5" stroke="currentColor" stroke-width="1.5"/>
+        </svg>
+      </button>
       <a class="brand-title" href="./">Contacts Tree</a>
       <span class="brand-count" id="contact-count">0 contactos</span>
     </div>
@@ -22,28 +28,19 @@
       <input
         type="search"
         id="search-input"
-        placeholder="Buscar por nombre, empresa o vínculo..."
+        placeholder="Ej: Sofía, Estudio Sur"
         autocomplete="off"
       >
       <div id="search-results" class="search-results" hidden></div>
     </div>
 
     <div class="topbar-controls">
-      <fieldset class="segmented" aria-label="Origen de contactos">
-        <legend class="visually-hidden">Origen de contactos</legend>
-        <label class="segmented-option">
-          <input type="radio" name="source-mode" value="demo" checked>
-          <span>Demo</span>
-        </label>
-        <label class="segmented-option">
-          <input type="radio" name="source-mode" value="google">
-          <span>Google</span>
-        </label>
-        <label class="segmented-option">
-          <input type="radio" name="source-mode" value="vcard">
-          <span>Apple vCard</span>
-        </label>
-      </fieldset>
+      <label class="visually-hidden" for="source-select">Origen de contactos</label>
+      <select id="source-select" class="source-select" aria-label="Origen de contactos">
+        <option value="demo">Demo</option>
+        <option value="google">Google Contacts</option>
+        <option value="vcard">Apple vCard</option>
+      </select>
 
       <fieldset class="segmented" aria-label="Vista del mapa">
         <legend class="visually-hidden">Vista del mapa</legend>
@@ -57,7 +54,7 @@
         </label>
       </fieldset>
 
-      <button type="button" class="btn-secondary" id="new-contact-btn">Nuevo</button>
+      <button type="button" class="btn-secondary" id="new-contact-btn">Agregar contacto</button>
       <button type="button" class="btn-primary" id="sync-btn" disabled>
         Actualizar
         <span class="sync-counter" id="sync-counter" hidden>0</span>
@@ -65,8 +62,45 @@
     </div>
   </header>
 
-  <main class="workspace">
-    <section class="canvas-stage" aria-label="Mapa de contactos">
+  <main class="workspace" id="workspace">
+    <aside class="tray" id="contacts-tray" aria-label="Bandeja de agenda">
+      <div class="tray-header">
+        <h2 class="subsection-title">Agenda</h2>
+        <span class="count-meta" id="tray-count">0</span>
+      </div>
+
+      <label class="visually-hidden" for="tray-search-input">Filtrar bandeja</label>
+      <input
+        type="search"
+        id="tray-search-input"
+        class="tray-search"
+        placeholder="Ej: Tomás, Clínica Norte"
+        autocomplete="off"
+      >
+
+      <fieldset class="segmented segmented-full" aria-label="Filtro de bandeja">
+        <legend class="visually-hidden">Filtro de bandeja</legend>
+        <label class="segmented-option">
+          <input type="radio" name="tray-filter" value="unlinked" checked>
+          <span>Sin vínculos</span>
+        </label>
+        <label class="segmented-option">
+          <input type="radio" name="tray-filter" value="nophoto">
+          <span>Sin foto</span>
+        </label>
+        <label class="segmented-option">
+          <input type="radio" name="tray-filter" value="all">
+          <span>Todos</span>
+        </label>
+      </fieldset>
+
+      <p class="tray-hint">Arrastrá una persona al mapa o tocá Traer para ir armando tu árbol.</p>
+
+      <ul class="tray-list" id="tray-list"></ul>
+      <p class="muted-copy" id="tray-empty" hidden>No hay contactos en este filtro.</p>
+    </aside>
+
+    <section class="canvas-stage" id="canvas-stage" aria-label="Mapa de contactos">
       <div class="stage-banner" id="connect-banner" hidden>
         <span id="connect-banner-text">Elegí otro contacto en el mapa para conectar.</span>
         <button type="button" class="btn-text" id="cancel-connect-btn">Cancelar</button>
@@ -79,8 +113,22 @@
 
       <div class="viewport" id="graph-viewport">
         <div class="world" id="graph-world">
-          <svg class="edges-layer" id="edges-svg" width="3200" height="2400" aria-hidden="true"></svg>
+          <svg class="edges-layer" id="edges-svg" width="3200" height="2400" aria-label="Conexiones entre contactos"></svg>
           <div class="nodes-layer" id="nodes-layer"></div>
+        </div>
+      </div>
+
+      <div class="inline-popover" id="inline-popover" hidden>
+        <div class="inline-popover-header">
+          <p class="inline-popover-title" id="inline-popover-title">Conectar contactos</p>
+          <button type="button" class="icon-btn icon-btn-sm" id="inline-popover-close" aria-label="Cerrar panel rápido">×</button>
+        </div>
+        <p class="inline-popover-sub" id="inline-popover-sub"></p>
+        <div class="quick-grid" id="inline-popover-choices"></div>
+        <div class="inline-popover-footer">
+          <button type="button" class="btn-text" id="inline-popover-invert" hidden>Invertir</button>
+          <button type="button" class="btn-text" id="inline-popover-advanced">Más opciones</button>
+          <button type="button" class="btn-text btn-text-danger" id="inline-popover-disconnect" hidden>Desconectar</button>
         </div>
       </div>
 
@@ -93,17 +141,7 @@
         </div>
 
         <div class="zoom-controls" aria-label="Controles del mapa">
-          <fieldset class="segmented segmented-compact" id="graph-filter-group" aria-label="Filtro de nodos" hidden>
-            <legend class="visually-hidden">Filtro de nodos</legend>
-            <label class="segmented-option">
-              <input type="radio" name="graph-filter" value="connected">
-              <span>Conectados</span>
-            </label>
-            <label class="segmented-option">
-              <input type="radio" name="graph-filter" value="all" checked>
-              <span>Todos</span>
-            </label>
-          </fieldset>
+          <button type="button" class="icon-btn icon-btn-wide" id="toggle-couple-btn" aria-pressed="true">Parejas: ramas</button>
           <button type="button" class="icon-btn" id="zoom-out-btn" aria-label="Alejar">−</button>
           <button type="button" class="icon-btn icon-btn-wide" id="fit-view-btn">Ajustar</button>
           <button type="button" class="icon-btn" id="zoom-in-btn" aria-label="Acercar">+</button>
@@ -114,14 +152,14 @@
     <aside class="inspector" id="inspector" aria-label="Ficha del contacto">
       <div class="inspector-empty" id="inspector-empty">
         <h2 class="section-title">Elegí una persona</h2>
-        <p class="muted-copy">Hacé clic en cualquier nodo del mapa para editar su ficha, subir una foto cuadrada o crear conexiones bidireccionales.</p>
+        <p class="muted-copy">Seleccioná cualquier tarjeta del mapa o traé una desde la agenda para editar sus datos, subir una foto cuadrada o conectar vínculos.</p>
       </div>
 
       <div class="inspector-content" id="inspector-content" hidden>
         <div class="inspector-header">
           <div class="avatar-uploader">
             <div class="avatar-frame" id="inspector-avatar"></div>
-            <label class="photo-trigger" for="photo-file-input">Cambiar foto</label>
+            <button type="button" class="btn-text btn-compact" id="change-photo-btn">Cambiar foto</button>
             <input type="file" id="photo-file-input" accept="image/*" class="visually-hidden">
           </div>
 
@@ -132,11 +170,18 @@
           </div>
         </div>
 
-        <div class="inspector-actions-row">
-          <button type="button" class="btn-secondary" id="connect-from-card-btn">Conectar en mapa</button>
-          <button type="button" class="btn-secondary" id="open-connect-modal-btn">Elegir de lista</button>
-          <button type="button" class="btn-text" id="focus-tree-btn">Ver árbol</button>
-        </div>
+        <section class="inspector-section" aria-labelledby="quick-connect-heading">
+          <div class="section-header-row">
+            <h3 class="subsection-title" id="quick-connect-heading">Conectar rápido</h3>
+            <button type="button" class="btn-text btn-compact" id="focus-tree-btn">Centrar árbol</button>
+          </div>
+          <div class="quick-rel-buttons">
+            <button type="button" class="btn-secondary" data-quick-rel="father">+ Padre</button>
+            <button type="button" class="btn-secondary" data-quick-rel="spouse">+ Pareja</button>
+            <button type="button" class="btn-secondary" data-quick-rel="Hijo">+ Hijo</button>
+            <button type="button" class="btn-secondary" data-quick-rel="friend">+ Amigo</button>
+          </div>
+        </section>
 
         <section class="inspector-section" aria-labelledby="relations-heading">
           <div class="section-header-row">
@@ -144,7 +189,7 @@
             <span class="count-meta" id="relations-count">0</span>
           </div>
           <ul class="relations-list" id="relations-list"></ul>
-          <p class="muted-copy" id="relations-empty" hidden>Todavía no tiene conexiones en el mapa.</p>
+          <p class="muted-copy" id="relations-empty" hidden>Todavía no tiene conexiones. Arrastrá desde un botón + de su tarjeta o tocá un botón de arriba.</p>
         </section>
 
         <section class="inspector-section" aria-labelledby="card-form-heading">
@@ -192,12 +237,12 @@
 
             <div class="field">
               <label for="field-phone">Teléfono</label>
-              <input type="tel" id="field-phone" name="phone" autocomplete="tel">
+              <input type="tel" id="field-phone" name="phone" autocomplete="tel" placeholder="Ej: +54 9 11 4820-3109">
             </div>
 
             <div class="field">
               <label for="field-email">Correo electrónico</label>
-              <input type="email" id="field-email" name="email" autocomplete="email" data-error="field-email-error">
+              <input type="email" id="field-email" name="email" autocomplete="email" placeholder="Ej: nombre@ejemplo.com" data-error="field-email-error">
               <div id="field-email-error" class="error-msg">
                 <span role="img" aria-label="Error">!</span> Ingresá un correo con formato nombre@dominio.com.
               </div>
@@ -228,7 +273,7 @@
         </div>
 
         <div class="inspector-footer" id="vcard-footer" hidden>
-          <label class="btn-text vcf-upload-label" for="vcard-file-input">Importar archivo .vcf</label>
+          <button type="button" class="btn-text" id="import-vcard-footer-btn">Importar archivo .vcf</button>
           <input type="file" id="vcard-file-input" accept=".vcf,text/vcard" class="visually-hidden">
           <button type="button" class="btn-text" id="export-all-vcf-btn">Exportar todo .vcf</button>
         </div>
@@ -240,7 +285,7 @@
     <form id="connect-form" class="dialog-body" novalidate>
       <div class="dialog-header">
         <h1 class="dialog-title" id="connect-dialog-title">Conectar dos contactos</h1>
-        <button type="button" class="icon-btn" data-close-dialog="connect-dialog" aria-label="Cerrar">×</button>
+        <button type="button" class="icon-btn" data-close-dialog="connect-dialog" aria-label="Cerrar diálogo">×</button>
       </div>
 
       <p class="muted-copy">Al guardar, el sitio actualiza el vínculo en las dos fichas al mismo tiempo.</p>
@@ -262,7 +307,7 @@
 
       <div class="field" id="connect-custom-from-wrap" hidden>
         <label for="connect-custom-from">Etiqueta personalizada en origen</label>
-        <input type="text" id="connect-custom-from" placeholder="Por ejemplo: Padrino o Vecino">
+        <input type="text" id="connect-custom-from" placeholder="Ej: Padrino o Vecino">
       </div>
 
       <div class="field">
@@ -272,7 +317,7 @@
 
       <div class="field" id="connect-custom-to-wrap" hidden>
         <label for="connect-custom-to">Etiqueta personalizada en destino</label>
-        <input type="text" id="connect-custom-to" placeholder="Por ejemplo: Ahijado o Vecino">
+        <input type="text" id="connect-custom-to" placeholder="Ej: Ahijado o Vecino">
       </div>
 
       <div class="reciprocal-preview" id="reciprocal-preview"></div>
@@ -287,8 +332,8 @@
   <dialog id="new-contact-dialog" closedby="any" aria-labelledby="new-contact-title">
     <form id="new-contact-form" class="dialog-body" novalidate>
       <div class="dialog-header">
-        <h1 class="dialog-title" id="new-contact-title">Nuevo contacto</h1>
-        <button type="button" class="icon-btn" data-close-dialog="new-contact-dialog" aria-label="Cerrar">×</button>
+        <h1 class="dialog-title" id="new-contact-title">Agregar contacto</h1>
+        <button type="button" class="icon-btn" data-close-dialog="new-contact-dialog" aria-label="Cerrar diálogo">×</button>
       </div>
 
       <div class="field-row">
@@ -318,12 +363,12 @@
 
       <div class="field">
         <label for="new-phone">Teléfono</label>
-        <input type="tel" id="new-phone" name="phone">
+        <input type="tel" id="new-phone" name="phone" placeholder="Ej: +54 9 11 4820-3109">
       </div>
 
       <div class="field">
         <label for="new-email">Correo electrónico</label>
-        <input type="email" id="new-email" name="email" data-error="new-email-error">
+        <input type="email" id="new-email" name="email" placeholder="Ej: nombre@ejemplo.com" data-error="new-email-error">
         <div id="new-email-error" class="error-msg">
           <span role="img" aria-label="Error">!</span> Ingresá un correo válido.
         </div>
@@ -340,10 +385,10 @@
     <form id="google-connect-form" class="dialog-body" novalidate>
       <div class="dialog-header">
         <h1 class="dialog-title" id="google-dialog-title">Conectar con Google Contacts</h1>
-        <button type="button" class="icon-btn" data-close-dialog="google-dialog" aria-label="Cerrar">×</button>
+        <button type="button" class="icon-btn" data-close-dialog="google-dialog" aria-label="Cerrar diálogo">×</button>
       </div>
 
-      <p class="muted-copy">Esta app corre directo en tu navegador sin servidor externo. El token de Google queda solo en memoria y tus posiciones visuales se guardan en localStorage.</p>
+      <p class="muted-copy">Esta app corre directo en tu navegador sin servidor externo. El token de Google queda solo en memoria y las posiciones del mapa se guardan en localStorage.</p>
 
       <ol class="setup-steps">
         <li>En Google Cloud Console, activá <strong>Google People API</strong> y agregá tu Gmail como usuario de prueba en Pantalla de consentimiento OAuth.</li>
@@ -383,14 +428,14 @@
     <div class="dialog-body">
       <div class="dialog-header">
         <h1 class="dialog-title" id="vcard-dialog-title">Apple Contacts por archivo vCard</h1>
-        <button type="button" class="icon-btn" data-close-dialog="vcard-dialog" aria-label="Cerrar">×</button>
+        <button type="button" class="icon-btn" data-close-dialog="vcard-dialog" aria-label="Cerrar diálogo">×</button>
       </div>
 
       <p class="muted-copy">Desde GitHub Pages, Apple no habilita acceso directo a iCloud por navegador. Para editar contactos que viven solo en Apple, exportá un archivo <code>.vcf</code> desde Contactos, cargalo acá, armá las conexiones y exportá el <code>.vcf</code> actualizado para abrirlo en Mac o iPhone.</p>
 
       <div class="dialog-actions">
         <button type="button" class="btn-secondary" data-close-dialog="vcard-dialog">Cancelar</button>
-        <label class="btn-primary btn-link" for="vcard-modal-input" tabindex="0">Elegir archivo .vcf</label>
+        <button type="button" class="btn-primary" id="vcard-modal-trigger-btn" autofocus>Elegir archivo .vcf</button>
         <input type="file" id="vcard-modal-input" accept=".vcf,text/vcard" class="visually-hidden">
       </div>
     </div>
@@ -400,7 +445,7 @@
     <div class="dialog-body">
       <div class="dialog-header">
         <h1 class="dialog-title" id="sync-dialog-title">Revisar cambios antes de actualizar</h1>
-        <button type="button" class="icon-btn" data-close-dialog="sync-dialog" aria-label="Cerrar">×</button>
+        <button type="button" class="icon-btn" data-close-dialog="sync-dialog" aria-label="Cerrar diálogo">×</button>
       </div>
 
       <p class="muted-copy" id="sync-dialog-description"></p>

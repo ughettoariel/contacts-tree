@@ -203,6 +203,78 @@ export function computePendingDiffs(contacts, baselineContacts) {
   return diffs;
 }
 
+export function isPartnerLabel(key) {
+  const k = String(key || '').toLowerCase();
+  return k === 'spouse' || k === 'partner' || k === 'cónyuge' || k === 'conyuge' || k === 'pareja';
+}
+
+export function isChildFromParentLabel(key) {
+  const k = String(key || '').toLowerCase();
+  return k === 'child' || k === 'hijo' || k === 'hija' || k === 'son' || k === 'daughter' || k === 'hijo/a';
+}
+
+export function isParentFromChildLabel(key) {
+  const k = String(key || '').toLowerCase();
+  return k === 'father' || k === 'mother' || k === 'parent' || k === 'padre' || k === 'madre' || k === 'progenitor';
+}
+
+// Detect couples (spouse/partner) that share one or more visible children so they render as clean genealogical branches
+export function findCoupleBranches(visibleContacts, visibleEdges) {
+  const visibleIds = new Set(visibleContacts.map((c) => c.id));
+  const partnerEdges = visibleEdges.filter(
+    (e) => visibleIds.has(e.fromId) && visibleIds.has(e.toId) && (isPartnerLabel(e.fromLabel) || isPartnerLabel(e.toLabel))
+  );
+
+  const childrenOf = new Map();
+  const addChildLink = (parentId, childId, edge) => {
+    if (!childrenOf.has(parentId)) childrenOf.set(parentId, new Map());
+    childrenOf.get(parentId).set(childId, edge);
+  };
+
+  for (const edge of visibleEdges) {
+    if (!visibleIds.has(edge.fromId) || !visibleIds.has(edge.toId)) continue;
+    if (isChildFromParentLabel(edge.fromLabel) || isParentFromChildLabel(edge.toLabel)) {
+      addChildLink(edge.fromId, edge.toId, edge);
+    } else if (isChildFromParentLabel(edge.toLabel) || isParentFromChildLabel(edge.fromLabel)) {
+      addChildLink(edge.toId, edge.fromId, edge);
+    }
+  }
+
+  const branches = [];
+  const consumedEdgeIds = new Set();
+
+  for (const pEdge of partnerEdges) {
+    if (consumedEdgeIds.has(pEdge.id)) continue;
+    const mapA = childrenOf.get(pEdge.fromId);
+    const mapB = childrenOf.get(pEdge.toId);
+    if (!mapA || !mapB) continue;
+
+    const sharedChildIds = [];
+    const childEdgeIds = [];
+    for (const [childId, edgeA] of mapA.entries()) {
+      const edgeB = mapB.get(childId);
+      if (!edgeB) continue;
+      if (consumedEdgeIds.has(edgeA.id) || consumedEdgeIds.has(edgeB.id)) continue;
+      sharedChildIds.push(childId);
+      childEdgeIds.push(edgeA.id, edgeB.id);
+    }
+
+    if (sharedChildIds.length > 0) {
+      consumedEdgeIds.add(pEdge.id);
+      for (const id of childEdgeIds) consumedEdgeIds.add(id);
+      branches.push({
+        partnerEdge: pEdge,
+        partnerA: pEdge.fromId,
+        partnerB: pEdge.toId,
+        childIds: sharedChildIds,
+        sampleChildEdge: visibleEdges.find((e) => e.id === childEdgeIds[0])
+      });
+    }
+  }
+
+  return { branches, consumedEdgeIds };
+}
+
 export function createInitialDemoData() {
   const contacts = [
     {
@@ -374,6 +446,57 @@ export function createInitialDemoData() {
       photoBase64: null,
       photoRemoved: false,
       notes: ''
+    },
+    {
+      id: 'demo-11',
+      containerName: 'Demo',
+      givenName: 'Camila',
+      familyName: 'Ríos',
+      nickname: 'Cami',
+      organizationName: 'Escuela Belgrano',
+      jobTitle: 'Estudiante',
+      birthday: '2019-08-14',
+      phones: [],
+      emails: [],
+      relations: [],
+      photoUrl: null,
+      photoBase64: null,
+      photoRemoved: false,
+      notes: 'Hermana menor de Mateo.'
+    },
+    {
+      id: 'demo-12',
+      containerName: 'Demo',
+      givenName: 'Tomás',
+      familyName: 'Herrera',
+      nickname: 'Tomi',
+      organizationName: 'Estudio Sur',
+      jobTitle: 'Productor',
+      birthday: '1994-01-20',
+      phones: [{ label: 'mobile', value: '+54 9 11 5982-3310' }],
+      emails: [{ label: 'work', value: 'tomas@estudiosur.ar' }],
+      relations: [],
+      photoUrl: null,
+      photoBase64: null,
+      photoRemoved: false,
+      notes: 'Contacto sin vínculos todavía en la bandeja lateral.'
+    },
+    {
+      id: 'demo-13',
+      containerName: 'Demo',
+      givenName: 'Paula',
+      familyName: 'Gómez',
+      nickname: '',
+      organizationName: 'Clínica Norte',
+      jobTitle: 'Kinesióloga',
+      birthday: '1987-10-05',
+      phones: [{ label: 'mobile', value: '+54 9 11 4710-2219' }],
+      emails: [{ label: 'home', value: 'paula.gomez@gmail.com' }],
+      relations: [],
+      photoUrl: null,
+      photoBase64: null,
+      photoRemoved: false,
+      notes: ''
     }
   ];
 
@@ -381,6 +504,8 @@ export function createInitialDemoData() {
     { id: 'edge-1', fromId: 'demo-1', toId: 'demo-2', fromLabel: 'spouse', toLabel: 'spouse' },
     { id: 'edge-2', fromId: 'demo-1', toId: 'demo-3', fromLabel: 'Hijo', toLabel: 'father' },
     { id: 'edge-3', fromId: 'demo-2', toId: 'demo-3', fromLabel: 'Hijo', toLabel: 'mother' },
+    { id: 'edge-13', fromId: 'demo-1', toId: 'demo-11', fromLabel: 'Hija', toLabel: 'father' },
+    { id: 'edge-14', fromId: 'demo-2', toId: 'demo-11', fromLabel: 'Hija', toLabel: 'mother' },
     { id: 'edge-4', fromId: 'demo-1', toId: 'demo-4', fromLabel: 'sister', toLabel: 'brother' },
     { id: 'edge-5', fromId: 'demo-1', toId: 'demo-5', fromLabel: 'father', toLabel: 'Hijo' },
     { id: 'edge-6', fromId: 'demo-1', toId: 'demo-6', fromLabel: 'mother', toLabel: 'Hijo' },
@@ -393,16 +518,17 @@ export function createInitialDemoData() {
   ];
 
   const positions = {
-    'demo-1': { x: 480, y: 310 },
-    'demo-2': { x: 740, y: 310 },
-    'demo-3': { x: 610, y: 490 },
-    'demo-4': { x: 250, y: 240 },
-    'demo-5': { x: 320, y: 95 },
-    'demo-6': { x: 560, y: 95 },
-    'demo-7': { x: 250, y: 455 },
-    'demo-8': { x: 400, y: 525 },
-    'demo-9': { x: 95, y: 575 },
-    'demo-10': { x: 960, y: 310 }
+    'demo-1': { x: 460, y: 290 },
+    'demo-2': { x: 750, y: 290 },
+    'demo-3': { x: 510, y: 475 },
+    'demo-11': { x: 705, y: 475 },
+    'demo-4': { x: 215, y: 235 },
+    'demo-5': { x: 355, y: 95 },
+    'demo-6': { x: 615, y: 95 },
+    'demo-7': { x: 225, y: 425 },
+    'demo-8': { x: 335, y: 555 },
+    'demo-9': { x: 70, y: 545 },
+    'demo-10': { x: 985, y: 290 }
   };
 
   syncRelationsArrayFromEdges(contacts, edges);
