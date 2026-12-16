@@ -35,7 +35,20 @@ body {
   line-height: 1.45;
   color: var(--text-primary);
   background: var(--bg-canvas);
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
+}
+
+:where(h1, h2, h3) {
+  text-wrap: balance;
+}
+
+:where(p, li) {
+  text-wrap: pretty;
+}
+
+:where(a, code) {
+  overflow-wrap: anywhere;
 }
 
 button,
@@ -145,6 +158,11 @@ select {
   color: var(--accent);
   font-size: 0.75rem;
   font-weight: 600;
+}
+
+.cloud-pill-connected {
+  background: #ecfdf5;
+  color: #065f46;
 }
 
 .error-banner {
@@ -271,6 +289,85 @@ select {
 .connect-card-actions {
   margin-top: auto;
   padding-top: 8px;
+}
+
+.connect-card-cloud {
+  gap: 14px;
+}
+
+.cloud-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.cloud-card-header > div {
+  min-inline-size: 0;
+  flex: 1 1 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cloud-signed-out,
+.cloud-signed-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding-top: 4px;
+}
+
+.cloud-user-meta {
+  min-inline-size: 0;
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cloud-user-name {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-primary);
+}
+
+.config-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid #fed7aa;
+  background: #fff7ed;
+}
+
+.config-guide-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #9a3412;
+}
+
+.config-keys-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.config-keys-list li {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid #fdba74;
+  background: #ffffff;
+  font-size: 0.75rem;
+  color: #7c2d12;
 }
 
 .stage-empty {
