@@ -291,6 +291,9 @@ export function TreeCanvas({
   }, [datasetNonce, layoutMode]);
 
   // Refit cleanly when the canvas viewport resizes (e.g. mobile orientation or tray collapse).
+  const fitToScreenRef = useRef(fitToScreen);
+  fitToScreenRef.current = fitToScreen;
+
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport || typeof ResizeObserver === 'undefined') {
@@ -314,7 +317,7 @@ export function TreeCanvas({
       lastHeight = nextHeight;
       window.cancelAnimationFrame(frameId);
       frameId = window.requestAnimationFrame(() => {
-        fitToScreen();
+        fitToScreenRef.current();
       });
     });
 
@@ -323,7 +326,53 @@ export function TreeCanvas({
       window.cancelAnimationFrame(frameId);
       observer.disconnect();
     };
-  }, [fitToScreen]);
+  }, []);
+
+  // Reclaim pointers released outside the canvas viewport so ghost pointers never trigger pinch zoom.
+  useEffect(() => {
+    function handleWindowPointerRelease(event: PointerEvent) {
+      if (!activePointersRef.current.has(event.pointerId)) {
+        return;
+      }
+      activePointersRef.current.delete(event.pointerId);
+      if (pinchOriginRef.current && activePointersRef.current.size < 2) {
+        pinchOriginRef.current = null;
+        setIsPanning(false);
+        panGestureRef.current = null;
+      } else if (panGestureRef.current && panGestureRef.current.pointerId === event.pointerId) {
+        panGestureRef.current = null;
+        setIsPanning(false);
+      }
+      if (nodeDragRef.current && nodeDragRef.current.pointerId === event.pointerId) {
+        nodeDragRef.current = null;
+        setDraggingNodeId(null);
+      }
+      if (wireGestureRef.current && wireGestureRef.current.pointerId === event.pointerId) {
+        wireGestureRef.current = null;
+        setWireDrag(null);
+      }
+    }
+
+    function handleWindowBlur() {
+      activePointersRef.current.clear();
+      pinchOriginRef.current = null;
+      panGestureRef.current = null;
+      nodeDragRef.current = null;
+      wireGestureRef.current = null;
+      setIsPanning(false);
+      setDraggingNodeId(null);
+      setWireDrag(null);
+    }
+
+    window.addEventListener('pointerup', handleWindowPointerRelease);
+    window.addEventListener('pointercancel', handleWindowPointerRelease);
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      window.removeEventListener('pointerup', handleWindowPointerRelease);
+      window.removeEventListener('pointercancel', handleWindowPointerRelease);
+      window.removeEventListener('blur', handleWindowBlur);
+    };
+  }, []);
 
   // Center the camera when the user clicks "Ver" / "+ Traer" for a contact.
   useEffect(() => {
@@ -462,6 +511,7 @@ export function TreeCanvas({
       setDraggingNodeId(null);
       setWireDrag(null);
       pinchOriginRef.current = createPinchOrigin(first, second, rect, transformRef.current);
+      event.currentTarget.setPointerCapture?.(event.pointerId);
       return;
     }
 

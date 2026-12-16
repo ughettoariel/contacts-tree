@@ -28,6 +28,8 @@ export function MobileBottomSheet({
   const titleId = useId();
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const dragStateRef = useRef<{
     pointerId: number;
     startY: number;
@@ -57,7 +59,7 @@ export function MobileBottomSheet({
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
       }
     }
 
@@ -69,7 +71,7 @@ export function MobileBottomSheet({
         previousFocusRef.current.focus();
       }
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) {
     return null;
