@@ -1,0 +1,1624 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Contacts Tree, prototipo interactivo de decisiones UI y UX</title>
+  <style>
+    :root {
+      --p-bg: var(--background, #f4f6fa);
+      --p-card: var(--card, #ffffff);
+      --p-fg: var(--foreground, #0f172a);
+      --p-muted-fg: var(--muted-foreground, #475569);
+      --p-muted-bg: var(--muted, #edf1f7);
+      --p-border: var(--border, #cbd5e1);
+      --p-input-border: #7c8aa0;
+      --p-accent: var(--primary, #2347d5);
+      --p-accent-fg: var(--primary-foreground, #ffffff);
+      --p-warn: var(--warning, #b45309);
+      --p-warn-bg: var(--warning-surface, #fffbeb);
+      --p-success: var(--success, #0f766e);
+      --p-danger: var(--destructive, #b91c1c);
+      --p-radius: var(--radius, 12px);
+      --p-font: var(--font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+
+      --edge-partner: #c23b5a;
+      --edge-family: #0f766e;
+      --edge-work: #2347d5;
+      --edge-social: #b45309;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: var(--p-font);
+      color: var(--p-fg);
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, select {
+      font-family: inherit;
+      font-size: 13px;
+      color: inherit;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    [tabindex]:focus-visible {
+      outline: 2px solid var(--p-accent);
+      outline-offset: 2px;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    .proto-shell {
+      width: 100%;
+      max-width: 1240px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Prototype review bar */
+    .review-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 12px 14px;
+      background: var(--p-card);
+      border: 1px solid var(--p-border);
+      border-radius: var(--p-radius);
+    }
+
+    .review-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .review-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin: 0;
+    }
+
+    .review-sub {
+      font-size: 13px;
+      color: var(--p-muted-fg);
+      margin: 0;
+    }
+
+    .review-bar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid var(--p-border);
+      background: var(--p-card);
+      color: var(--p-fg);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 150ms var(--ease), background-color 150ms var(--ease), border-color 150ms var(--ease);
+    }
+
+    .btn:not(:disabled):active {
+      transform: scale(0.96);
+    }
+
+    .btn-primary {
+      background: var(--p-accent);
+      border-color: var(--p-accent);
+      color: var(--p-accent-fg);
+    }
+
+    .btn-accent-outline {
+      border-color: var(--p-accent);
+      color: var(--p-accent);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      .btn:hover:not(.btn-primary) {
+        background: var(--p-muted-bg);
+      }
+      .btn-primary:hover {
+        filter: brightness(0.92);
+      }
+    }
+
+    /* Interactive App Mockup Frame */
+    .app-frame {
+      background: var(--p-card);
+      border: 1px solid var(--p-border);
+      border-radius: var(--p-radius);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .app-topbar {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--p-border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: var(--p-card);
+    }
+
+    .app-brand {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .app-search {
+      flex: 1;
+      min-width: 140px;
+      max-width: 240px;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--p-input-border);
+      background: var(--p-card);
+      color: var(--p-fg);
+    }
+
+    .app-topbar-right {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .seg {
+      display: inline-flex;
+      background: var(--p-muted-bg);
+      border: 1px solid var(--p-border);
+      border-radius: 8px;
+      padding: 2px;
+    }
+
+    .seg button {
+      border: 0;
+      background: transparent;
+      padding: 4px 9px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--p-muted-fg);
+      cursor: pointer;
+    }
+
+    .seg button.is-active {
+      background: var(--p-card);
+      color: var(--p-fg);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    /* Main workspace grid */
+    .app-body {
+      display: grid;
+      grid-template-columns: 174px minmax(0, 1fr) 216px;
+      min-height: 430px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .app-body.no-tray {
+      grid-template-columns: minmax(0, 1fr) 216px;
+    }
+
+    .app-body.drawer-mode {
+      grid-template-columns: 174px minmax(0, 1fr);
+    }
+
+    .app-body.no-tray.drawer-mode {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* Left tray */
+    .tray {
+      border-right: 1px solid var(--p-border);
+      padding: 12px;
+      background: var(--p-card);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overscroll-behavior: contain;
+    }
+
+    .tray[hidden] {
+      display: none;
+    }
+
+    .tray-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .count-num {
+      font-size: 13px;
+      color: var(--p-muted-fg);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .tray-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .tray-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 7px 8px;
+      border-radius: 8px;
+      background: var(--p-muted-bg);
+      font-size: 13px;
+    }
+
+    .tray-item-name {
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tray-item-sub {
+      font-size: 12px;
+      color: var(--p-muted-fg);
+    }
+
+    .tray-add {
+      border: 1px solid var(--p-border);
+      background: var(--p-card);
+      border-radius: 6px;
+      padding: 3px 7px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--p-accent);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* Center Canvas */
+    .stage {
+      position: relative;
+      background-color: var(--p-bg);
+      background-image: radial-gradient(rgba(100, 116, 139, 0.25) 1px, transparent 1px);
+      background-size: 20px 20px;
+      overflow: hidden;
+      min-height: 430px;
+    }
+
+    .stage-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    .edge-hit {
+      fill: none;
+      stroke: transparent;
+      stroke-width: 16;
+      cursor: pointer;
+    }
+
+    .edge-line {
+      fill: none;
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      transition: stroke-width 150ms var(--ease), opacity 150ms var(--ease);
+    }
+
+    .edge-group.is-interactive {
+      cursor: pointer;
+    }
+
+    .edge-pill-bg {
+      fill: var(--p-card);
+      stroke: var(--p-border);
+      stroke-width: 1;
+    }
+
+    .edge-group.is-interactive:hover .edge-pill-bg {
+      stroke: var(--p-accent);
+    }
+
+    .edge-pill-text {
+      font-family: var(--p-font);
+      font-size: 12px;
+      font-weight: 600;
+      fill: var(--p-fg);
+      text-anchor: middle;
+      dominant-baseline: central;
+    }
+
+    .couple-hub {
+      fill: var(--p-card);
+      stroke: var(--edge-partner);
+      stroke-width: 2;
+    }
+
+    .draft-line {
+      fill: none;
+      stroke: var(--p-accent);
+      stroke-width: 2.2;
+      stroke-dasharray: 6 4;
+      pointer-events: none;
+    }
+
+    .nodes-wrap {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .node {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      width: 126px;
+      padding: 7px 8px;
+      background: var(--p-card);
+      border: 1.5px solid var(--p-border);
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      pointer-events: auto;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease);
+    }
+
+    .node.is-selected {
+      border-color: var(--p-accent);
+      box-shadow: 0 0 0 3px rgba(35, 71, 213, 0.18), 0 6px 16px rgba(15, 23, 42, 0.1);
+      z-index: 5;
+    }
+
+    .node.is-drop-target {
+      border-color: var(--p-success);
+      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.25);
+    }
+
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: #ffffff;
+      outline: 1px solid oklch(0 0 0 / 0.1);
+      outline-offset: -1px;
+    }
+
+    .node-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .node-name {
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .node-role {
+      font-size: 12px;
+      color: var(--p-muted-fg);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .pending-tag {
+      position: absolute;
+      top: -10px;
+      right: -8px;
+      background: var(--p-warn-bg);
+      color: var(--p-warn);
+      border: 1px solid var(--p-warn);
+      border-radius: 999px;
+      padding: 0 5px;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 15px;
+      z-index: 2;
+    }
+
+    /* Magnetic + ports */
+    .port {
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 1.5px solid var(--p-accent);
+      background: var(--p-card);
+      color: var(--p-accent);
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: crosshair;
+      padding: 0;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.15);
+      transition: transform 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease);
+    }
+
+    .port:hover {
+      background: var(--p-accent);
+      color: #ffffff;
+      transform: scale(1.12);
+    }
+
+    .port-top { top: -11px; left: calc(50% - 10px); }
+    .port-right { right: -11px; top: calc(50% - 10px); }
+    .port-bottom { bottom: -11px; left: calc(50% - 10px); }
+    .port-left { left: -11px; top: calc(50% - 10px); }
+
+    /* Quick inline popover on edge or port drop */
+    .inline-popover {
+      position: absolute;
+      z-index: 25;
+      width: 224px;
+      padding: 10px;
+      background: var(--p-card);
+      border: 1px solid var(--p-accent);
+      border-radius: 10px;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .inline-popover[hidden] {
+      display: none;
+    }
+
+    .pop-title {
+      font-size: 13px;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .pop-sub {
+      font-size: 12px;
+      color: var(--p-muted-fg);
+      margin: 0;
+    }
+
+    .quick-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+    }
+
+    .quick-choice {
+      border: 1px solid var(--p-border);
+      background: var(--p-muted-bg);
+      border-radius: 7px;
+      padding: 5px 7px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .quick-choice:hover {
+      border-color: var(--p-accent);
+      color: var(--p-accent);
+    }
+
+    .pop-actions {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      padding-top: 4px;
+      border-top: 1px solid var(--p-border);
+    }
+
+    /* Right Inspector (fixed or slide-over drawer) */
+    .inspector {
+      border-left: 1px solid var(--p-border);
+      background: var(--p-card);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overscroll-behavior: contain;
+    }
+
+    .app-body.drawer-mode .inspector {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      bottom: 10px;
+      width: 252px;
+      border: 1px solid var(--p-border);
+      border-radius: 12px;
+      box-shadow: 0 14px 32px rgba(15, 23, 42, 0.16);
+      z-index: 18;
+      transition: transform 200ms var(--ease), opacity 180ms var(--ease);
+    }
+
+    .app-body.drawer-mode .inspector.is-closed {
+      transform: translateX(120%);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .drawer-reopen {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 12;
+    }
+
+    .drawer-reopen[hidden] {
+      display: none;
+    }
+
+    .insp-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .insp-id {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .insp-quick-rel {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+    }
+
+    .field-mini {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .field-mini label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--p-muted-fg);
+    }
+
+    .field-mini input {
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--p-input-border);
+      background: var(--p-card);
+      font-size: 13px;
+    }
+
+    .undo-bar {
+      position: absolute;
+      left: 50%;
+      bottom: 12px;
+      transform: translateX(-50%);
+      z-index: 22;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 12px;
+      border-radius: 9px;
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 13px;
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.24);
+    }
+
+    .undo-bar[hidden] {
+      display: none;
+    }
+
+    .undo-btn {
+      border: 0;
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* Numbered callout pins directly on the prototype */
+    .pin {
+      position: absolute;
+      z-index: 16;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--p-warn);
+      color: #ffffff;
+      border: 2px solid #ffffff;
+      font-size: 12px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 3px 10px rgba(180, 83, 9, 0.4);
+      cursor: pointer;
+      padding: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pin.is-answered {
+      background: var(--p-success);
+      box-shadow: 0 3px 10px rgba(15, 118, 110, 0.35);
+    }
+
+    .hide-pins .pin {
+      display: none;
+    }
+
+    /* Decision Boxes Grid right below the live prototype */
+    .decisions-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+    }
+
+    .decision-card {
+      background: var(--p-card);
+      border: 1.5px solid var(--p-border);
+      border-radius: var(--p-radius);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+    }
+
+    .decision-card.is-highlighted {
+      border-color: var(--p-warn);
+      box-shadow: 0 0 0 3px rgba(180, 83, 9, 0.16);
+    }
+
+    .decision-card.is-answered {
+      border-color: var(--p-success);
+    }
+
+    .decision-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .decision-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--p-warn);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .decision-card.is-answered .decision-num {
+      background: var(--p-success);
+    }
+
+    .decision-title {
+      font-size: 13px;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .decision-q {
+      font-size: 13px;
+      color: var(--p-muted-fg);
+      margin: 0;
+    }
+
+    .choice-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-top: auto;
+    }
+
+    .choice-btn {
+      width: 100%;
+      text-align: left;
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid var(--p-border);
+      background: var(--p-muted-bg);
+      color: var(--p-fg);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 140ms var(--ease), background-color 140ms var(--ease), transform 140ms var(--ease);
+    }
+
+    .choice-btn:active {
+      transform: scale(0.98);
+    }
+
+    .choice-btn.is-picked {
+      background: var(--p-accent);
+      border-color: var(--p-accent);
+      color: var(--p-accent-fg);
+      font-weight: 600;
+    }
+
+    /* Summary output box */
+    .summary-box {
+      background: var(--p-card);
+      border: 1px solid var(--p-border);
+      border-radius: var(--p-radius);
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .summary-text {
+      font-size: 13px;
+      color: var(--p-muted-fg);
+      margin: 0;
+      flex: 1;
+      min-width: 200px;
+    }
+
+    .pin-inline {
+      position: static;
+      width: 20px;
+      height: 20px;
+      font-size: 11px;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 620px) {
+      .app-body,
+      .app-body.no-tray {
+        grid-template-columns: 1fr;
+      }
+
+      .tray {
+        border-right: 0;
+        border-bottom: 1px solid var(--p-border);
+      }
+
+      .inspector {
+        border-left: 0;
+        border-top: 1px solid var(--p-border);
+      }
+
+      .app-search,
+      .field-mini input {
+        font-size: 16px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="proto-shell" id="proto-shell">
+    <header class="review-bar">
+      <div class="review-bar-left">
+        <div>
+          <h1 class="review-title">Prototipo interactivo de mejoras UI y UX</h1>
+          <p class="review-sub">Probá cada interacción arriba y elegí tus opciones en los cuadros numerados del 1 al 5.</p>
+        </div>
+      </div>
+      <div class="review-bar-actions">
+        <button type="button" class="btn" id="toggle-pins-btn">Ocultar números</button>
+        <button type="button" class="btn btn-primary" id="copy-summary-top-btn"><span>Copiar decisiones (<span id="answered-count">0</span>/5)</span></button>
+      </div>
+    </header>
+
+    <section class="app-frame" aria-label="Vista previa interactiva de Contacts Tree">
+      <div class="app-topbar">
+        <span class="app-brand">Contacts Tree</span>
+        <input class="app-search" type="search" placeholder="Ej: Sofía, Estudio Sur..." aria-label="Buscar contacto">
+        <div class="app-topbar-right">
+          <div class="seg" role="group" aria-label="Modo de árbol">
+            <button type="button" class="is-active" id="mode-family-btn">Pareja + ramas</button>
+            <button type="button" id="mode-direct-btn">Líneas directas</button>
+          </div>
+          <button type="button" class="btn btn-primary">Actualizar (2)</button>
+        </div>
+      </div>
+
+      <div class="app-body" id="app-body">
+        <aside class="tray" id="unlinked-tray" aria-label="Agenda sin conectar">
+          <div class="tray-head">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" class="pin pin-inline" data-pin="1" title="Decisión 1: Bandeja lateral">1</button>
+              <h2 class="panel-title">Sin conectar</h2>
+            </div>
+            <span class="count-num" id="tray-count">3</span>
+          </div>
+          <ul class="tray-list" id="tray-list"></ul>
+        </aside>
+
+        <div class="stage" id="stage" aria-label="Lienzo de nodos y conexiones">
+          <button type="button" class="pin" data-pin="2" style="top:34%; left:19%;" title="Decisión 2: Puertos + arrastrables">2</button>
+          <button type="button" class="pin" data-pin="3" style="top:54%; left:54%;" title="Decisión 3: Conector pareja genealógico">3</button>
+          <button type="button" class="pin" data-pin="4" style="top:34%; left:54%;" title="Decisión 4: Línea clickeable">4</button>
+
+          <button type="button" class="btn btn-accent-outline drawer-reopen" id="drawer-reopen-btn" hidden><span class="pin pin-inline" data-pin="5">5</span>Abrir ficha</button>
+
+          <svg class="stage-svg" id="stage-svg" viewBox="0 0 580 465" preserveAspectRatio="xMidYMid meet"></svg>
+          <div class="nodes-wrap" id="nodes-wrap"></div>
+
+          <div class="inline-popover" id="inline-popover" hidden>
+            <p class="pop-title" id="pop-title">Editar conexión</p>
+            <p class="pop-sub" id="pop-sub"></p>
+            <div class="quick-grid" id="pop-choices"></div>
+            <div class="pop-actions">
+              <button type="button" class="btn" id="pop-disconnect-btn" style="color:var(--p-danger)">Desconectar</button>
+              <button type="button" class="btn" id="pop-close-btn">Cerrar</button>
+            </div>
+          </div>
+
+          <div class="undo-bar" id="undo-bar" hidden>
+            <span id="undo-text">Conexión eliminada.</span>
+            <button type="button" class="undo-btn" id="undo-btn">Deshacer</button>
+          </div>
+        </div>
+
+        <aside class="inspector" id="inspector" aria-label="Ficha del contacto seleccionado">
+          <div class="insp-head">
+            <div class="insp-id">
+              <div class="avatar" id="insp-avatar" style="background:#2347d5">MR</div>
+              <div style="min-width:0">
+                <h2 class="panel-title" id="insp-name">Martín Ríos</h2>
+                <div class="tray-item-sub" id="insp-sub">Director creativo</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button type="button" class="pin pin-inline" data-pin="5" title="Decisión 5: Ficha lateral">5</button>
+              <button type="button" class="btn" id="close-drawer-btn" hidden aria-label="Cerrar ficha">×</button>
+            </div>
+          </div>
+
+          <div class="insp-quick-rel">
+            <button type="button" class="btn" data-quick-add="father">+ Padre</button>
+            <button type="button" class="btn" data-quick-add="spouse">+ Pareja</button>
+            <button type="button" class="btn" data-quick-add="Hijo">+ Hijo</button>
+            <button type="button" class="btn" data-quick-add="friend">+ Amigo</button>
+          </div>
+
+          <div class="field-mini">
+            <label for="mock-name">Nombre (borde 3:1 WCAG)</label>
+            <input id="mock-name" type="text" value="Martín Ríos">
+          </div>
+
+          <div class="field-mini">
+            <label for="mock-phone">Teléfono</label>
+            <input id="mock-phone" type="tel" value="+54 9 11 4820-3109">
+          </div>
+
+          <div class="field-mini">
+            <label for="mock-note">Nota en Google Contacts</label>
+            <input id="mock-note" type="text" value="Familia y Estudio Sur">
+          </div>
+
+          <button type="button" class="btn btn-primary" id="mock-save-btn">Guardar ficha</button>
+        </aside>
+      </div>
+    </section>
+
+    <section class="decisions-grid" aria-label="Cuadros de decisión">
+      <article class="decision-card" data-decision="1">
+        <div class="decision-head">
+          <span class="decision-num">1</span>
+          <h2 class="decision-title">Bandeja Sin conectar</h2>
+        </div>
+        <p class="decision-q">Cuando traés 300 contactos de Google, ¿querés esta lista lateral para arrastrarlos al mapa de a poco?</p>
+        <div class="choice-stack">
+          <button type="button" class="choice-btn" data-q="1" data-val="Con bandeja lateral">A. Sí, con bandeja lateral</button>
+          <button type="button" class="choice-btn" data-q="1" data-val="Sin bandeja, todos en el mapa">B. No, todos directo en el mapa</button>
+        </div>
+      </article>
+
+      <article class="decision-card" data-decision="2">
+        <div class="decision-head">
+          <span class="decision-num">2</span>
+          <h2 class="decision-title">Puertos + para conectar</h2>
+        </div>
+        <p class="decision-q">Probá arrastrar el botón + de Martín hasta otra tarjeta. ¿Preferís ese gesto o abrir un formulario?</p>
+        <div class="choice-stack">
+          <button type="button" class="choice-btn" data-q="2" data-val="Arrastrar desde + y popover rápido">A. Arrastrar desde + y popover rápido</button>
+          <button type="button" class="choice-btn" data-q="2" data-val="Solo botón y modal con lista">B. Solo botón y modal clásico</button>
+        </div>
+      </article>
+
+      <article class="decision-card" data-decision="3">
+        <div class="decision-head">
+          <span class="decision-num">3</span>
+          <h2 class="decision-title">Conector de pareja</h2>
+        </div>
+        <p class="decision-q">Mirá cómo bajan Mateo y Camila. ¿Preferís unión de pareja genealógica o líneas sueltas por persona?</p>
+        <div class="choice-stack">
+          <button type="button" class="choice-btn" data-q="3" data-val="Bloque pareja con ramas limpias">A. Unión pareja con ramas limpias</button>
+          <button type="button" class="choice-btn" data-q="3" data-val="Líneas individuales entre cada persona">B. Líneas individuales</button>
+        </div>
+      </article>
+
+      <article class="decision-card" data-decision="4">
+        <div class="decision-head">
+          <span class="decision-num">4</span>
+          <h2 class="decision-title">Clic directo en la línea</h2>
+        </div>
+        <p class="decision-q">Hacé clic sobre la etiqueta "Cónyuge" o "Colega" en el mapa. ¿Te sirve editar y deshacer desde la línea?</p>
+        <div class="choice-stack">
+          <button type="button" class="choice-btn" data-q="4" data-val="Sí, editar y desconectar desde la línea">A. Sí, editar desde la línea con Deshacer</button>
+          <button type="button" class="choice-btn" data-q="4" data-val="Solo desde la ficha lateral">B. Solo editar desde la ficha</button>
+        </div>
+      </article>
+
+      <article class="decision-card" data-decision="5">
+        <div class="decision-head">
+          <span class="decision-num">5</span>
+          <h2 class="decision-title">Ficha del contacto</h2>
+        </div>
+        <p class="decision-q">¿Preferís que la ficha se abra flotando sobre el mapa al tocar alguien, o fija siempre a la derecha?</p>
+        <div class="choice-stack">
+          <button type="button" class="choice-btn" data-q="5" data-val="Ficha deslizable sobre el mapa">A. Deslizable, más espacio al mapa</button>
+          <button type="button" class="choice-btn" data-q="5" data-val="Panel fijo siempre visible">B. Panel fijo a la derecha</button>
+        </div>
+      </article>
+    </section>
+
+    <footer class="summary-box">
+      <p class="summary-text" id="summary-text">Elegí una opción en los cuadros 1 al 5 para armar tu resumen de decisiones.</p>
+      <button type="button" class="btn btn-primary" id="copy-summary-btn">Copiar respuestas para el chat</button>
+    </footer>
+  </div>
+
+  <script>
+    const proto = {
+      showTray: true,
+      showPorts: true,
+      coupleMode: true,
+      clickableEdges: true,
+      drawerMode: true,
+      drawerOpen: false,
+      selectedId: 'martin',
+      decisions: {},
+      lastDeletedEdge: null,
+      nodes: [
+        { id: 'carlos', name: 'Carlos Ríos', role: 'Contador', color: '#0f766e', x: 175, y: 66, pending: false },
+        { id: 'elena', name: 'Elena Vega', role: 'Pediatra', color: '#0f766e', x: 410, y: 66, pending: false },
+        { id: 'martin', name: 'Martín Ríos', role: 'Director creativo', color: '#2347d5', x: 180, y: 208, pending: true },
+        { id: 'sofia', name: 'Sofía Méndez', role: 'Editora', color: '#c23b5a', x: 415, y: 208, pending: true },
+        { id: 'mateo', name: 'Mateo Ríos', role: 'Hijo', color: '#0e7490', x: 215, y: 360, pending: false },
+        { id: 'camila', name: 'Camila Ríos', role: 'Hija', color: '#0e7490', x: 385, y: 360, pending: false },
+        { id: 'julian', name: 'Julián Paz', role: 'Estudio Sur', color: '#b45309', x: 82, y: 315, pending: false }
+      ],
+      tray: [
+        { id: 'lucia', name: 'Lucía Ferreira', role: 'Editorial Norte', color: '#6d28d9' },
+        { id: 'tomas', name: 'Tomás Herrera', role: 'Sin foto', color: '#334155' },
+        { id: 'paula', name: 'Paula Gómez', role: 'Sin vínculos', color: '#be185d' }
+      ],
+      edges: [
+        { id: 'e1', from: 'martin', to: 'sofia', label: 'Cónyuge', inverse: 'Cónyuge', category: 'partner' },
+        { id: 'e2', from: 'carlos', to: 'elena', label: 'Cónyuge', inverse: 'Cónyuge', category: 'partner' },
+        { id: 'e3', from: 'carlos', to: 'martin', label: 'Hijo', inverse: 'Padre', category: 'family' },
+        { id: 'e4', from: 'elena', to: 'martin', label: 'Hijo', inverse: 'Madre', category: 'family' },
+        { id: 'e5', from: 'martin', to: 'mateo', label: 'Hijo', inverse: 'Padre', category: 'family' },
+        { id: 'e6', from: 'sofia', to: 'mateo', label: 'Hijo', inverse: 'Madre', category: 'family' },
+        { id: 'e7', from: 'martin', to: 'camila', label: 'Hija', inverse: 'Padre', category: 'family' },
+        { id: 'e8', from: 'sofia', to: 'camila', label: 'Hija', inverse: 'Madre', category: 'family' },
+        { id: 'e9', from: 'martin', to: 'julian', label: 'Colega', inverse: 'Colega', category: 'work' }
+      ]
+    };
+
+    const COLORS = { partner: '#c23b5a', family: '#0f766e', work: '#2347d5', social: '#b45309' };
+    const QUICK_RELATIONS = [
+      { label: 'Cónyuge', inverse: 'Cónyuge', category: 'partner' },
+      { label: 'Padre', inverse: 'Hijo', category: 'family' },
+      { label: 'Hijo', inverse: 'Padre', category: 'family' },
+      { label: 'Hermano', inverse: 'Hermano', category: 'family' },
+      { label: 'Colega', inverse: 'Colega', category: 'work' },
+      { label: 'Amigo', inverse: 'Amigo', category: 'social' }
+    ];
+
+    const appBody = document.getElementById('app-body');
+    const trayEl = document.getElementById('unlinked-tray');
+    const trayList = document.getElementById('tray-list');
+    const trayCount = document.getElementById('tray-count');
+    const stage = document.getElementById('stage');
+    const svg = document.getElementById('stage-svg');
+    const nodesWrap = document.getElementById('nodes-wrap');
+    const inspector = document.getElementById('inspector');
+    const drawerReopenBtn = document.getElementById('drawer-reopen-btn');
+    const closeDrawerBtn = document.getElementById('close-drawer-btn');
+    const popover = document.getElementById('inline-popover');
+    const popTitle = document.getElementById('pop-title');
+    const popSub = document.getElementById('pop-sub');
+    const popChoices = document.getElementById('pop-choices');
+    const popDisconnectBtn = document.getElementById('pop-disconnect-btn');
+    const undoBar = document.getElementById('undo-bar');
+    const undoText = document.getElementById('undo-text');
+    const modeFamilyBtn = document.getElementById('mode-family-btn');
+    const modeDirectBtn = document.getElementById('mode-direct-btn');
+
+    let draggingPortFrom = null;
+    let draftLineEl = null;
+    let activePopoverEdgeId = null;
+    let activePopoverPair = null;
+
+    function initials(name) {
+      return name.split(' ').slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+    }
+
+    function nodeById(id) {
+      return proto.nodes.find((n) => n.id === id);
+    }
+
+    function renderTray() {
+      trayEl.hidden = !proto.showTray;
+      appBody.classList.toggle('no-tray', !proto.showTray);
+      trayCount.textContent = String(proto.tray.length);
+      trayList.innerHTML = '';
+      for (const person of proto.tray) {
+        const li = document.createElement('li');
+        li.className = 'tray-item';
+        const left = document.createElement('div');
+        left.style.minWidth = '0';
+        const name = document.createElement('div');
+        name.className = 'tray-item-name';
+        name.textContent = person.name;
+        const sub = document.createElement('div');
+        sub.className = 'tray-item-sub';
+        sub.textContent = person.role;
+        left.append(name, sub);
+
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.className = 'tray-add';
+        addBtn.textContent = '+ Traer';
+        addBtn.addEventListener('click', () => {
+          proto.tray = proto.tray.filter((p) => p.id !== person.id);
+          proto.nodes.push({
+            ...person,
+            x: 495,
+            y: 120 + (proto.nodes.length % 3) * 95,
+            pending: true
+          });
+          proto.selectedId = person.id;
+          renderAll();
+        });
+        li.append(left, addBtn);
+        trayList.append(li);
+      }
+    }
+
+    function renderInspector() {
+      appBody.classList.toggle('drawer-mode', proto.drawerMode);
+      closeDrawerBtn.hidden = !proto.drawerMode;
+      inspector.classList.toggle('is-closed', proto.drawerMode && !proto.drawerOpen);
+      drawerReopenBtn.hidden = !(proto.drawerMode && !proto.drawerOpen);
+
+      const n = nodeById(proto.selectedId) || proto.nodes[0];
+      if (!n) return;
+      document.getElementById('insp-avatar').style.background = n.color;
+      document.getElementById('insp-avatar').textContent = initials(n.name);
+      document.getElementById('insp-name').textContent = n.name;
+      document.getElementById('insp-sub').textContent = n.role;
+      document.getElementById('mock-name').value = n.name;
+    }
+
+    function addSvgEdge(d, color, label, labelX, labelY, edgeObj) {
+      const ns = 'http://www.w3.org/2000/svg';
+      const g = document.createElementNS(ns, 'g');
+      g.classList.add('edge-group');
+      if (proto.clickableEdges && edgeObj) g.classList.add('is-interactive');
+
+      const hit = document.createElementNS(ns, 'path');
+      hit.setAttribute('d', d);
+      hit.classList.add('edge-hit');
+
+      const line = document.createElementNS(ns, 'path');
+      line.setAttribute('d', d);
+      line.setAttribute('stroke', color);
+      line.classList.add('edge-line');
+
+      g.append(hit, line);
+
+      if (label) {
+        const w = Math.max(54, label.length * 7.2 + 16);
+        const rect = document.createElementNS(ns, 'rect');
+        rect.setAttribute('x', String(labelX - w / 2));
+        rect.setAttribute('y', String(labelY - 11));
+        rect.setAttribute('width', String(w));
+        rect.setAttribute('height', '22');
+        rect.setAttribute('rx', '11');
+        rect.classList.add('edge-pill-bg');
+
+        const text = document.createElementNS(ns, 'text');
+        text.setAttribute('x', String(labelX));
+        text.setAttribute('y', String(labelY));
+        text.classList.add('edge-pill-text');
+        text.textContent = label;
+        g.append(rect, text);
+      }
+
+      if (proto.clickableEdges && edgeObj) {
+        g.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          openEdgePopover(edgeObj, labelX, labelY);
+        });
+      }
+
+      svg.append(g);
+    }
+
+    function renderEdges() {
+      svg.innerHTML = '';
+      const ns = 'http://www.w3.org/2000/svg';
+      const skipIds = new Set();
+
+      if (proto.coupleMode) {
+        // Couple connector for Martin + Sofia -> Mateo + Camila
+        const m = nodeById('martin');
+        const s = nodeById('sofia');
+        const ePartner = proto.edges.find((e) => (e.from === 'martin' && e.to === 'sofia') || (e.from === 'sofia' && e.to === 'martin'));
+        if (m && s && ePartner) {
+          skipIds.add(ePartner.id);
+          const hubX = (m.x + s.x) / 2;
+          const hubY = (m.y + s.y) / 2;
+          addSvgEdge(`M ${m.x} ${m.y} L ${s.x} ${s.y}`, COLORS.partner, ePartner.label, hubX, hubY - 18, ePartner);
+
+          const kids = ['mateo', 'camila'].map(nodeById).filter(Boolean);
+          const kidEdges = proto.edges.filter((e) =>
+            (e.from === 'martin' || e.from === 'sofia') && (e.to === 'mateo' || e.to === 'camila')
+          );
+          if (kids.length && kidEdges.length) {
+            kidEdges.forEach((ke) => skipIds.add(ke.id));
+            const branchY = hubY + 68;
+            addSvgEdge(`M ${hubX} ${hubY} L ${hubX} ${branchY}`, COLORS.family, '', hubX, branchY, null);
+            const leftX = Math.min(...kids.map((k) => k.x));
+            const rightX = Math.max(...kids.map((k) => k.x));
+            addSvgEdge(`M ${leftX} ${branchY} L ${rightX} ${branchY}`, COLORS.family, 'Hijos', (leftX + rightX) / 2, branchY, kidEdges[0]);
+            for (const kid of kids) {
+              addSvgEdge(`M ${kid.x} ${branchY} L ${kid.x} ${kid.y}`, COLORS.family, '', kid.x, kid.y, null);
+            }
+          }
+
+          const hub = document.createElementNS(ns, 'circle');
+          hub.setAttribute('cx', String(hubX));
+          hub.setAttribute('cy', String(hubY));
+          hub.setAttribute('r', '5');
+          hub.classList.add('couple-hub');
+          svg.append(hub);
+        }
+
+        // Couple connector for Carlos + Elena -> Martin
+        const c = nodeById('carlos');
+        const el = nodeById('elena');
+        const eParents = proto.edges.find((e) => (e.from === 'carlos' && e.to === 'elena'));
+        const eToMartin = proto.edges.filter((e) => (e.from === 'carlos' || e.from === 'elena') && e.to === 'martin');
+        if (c && el && m && eParents && eToMartin.length) {
+          skipIds.add(eParents.id);
+          eToMartin.forEach((pe) => skipIds.add(pe.id));
+          const hubX = (c.x + el.x) / 2;
+          const hubY = c.y;
+          addSvgEdge(`M ${c.x} ${c.y} L ${el.x} ${el.y}`, COLORS.partner, eParents.label, hubX, hubY - 16, eParents);
+          addSvgEdge(`M ${hubX} ${hubY} L ${hubX} ${hubY + 55} L ${m.x} ${hubY + 55} L ${m.x} ${m.y}`, COLORS.family, 'Padres', (hubX + m.x) / 2, hubY + 55, eToMartin[0]);
+        }
+      }
+
+      for (const edge of proto.edges) {
+        if (skipIds.has(edge.id)) continue;
+        const a = nodeById(edge.from);
+        const b = nodeById(edge.to);
+        if (!a || !b) continue;
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        const color = COLORS[edge.category] || '#64748b';
+        addSvgEdge(`M ${a.x} ${a.y} Q ${mx} ${my - 14} ${b.x} ${b.y}`, color, edge.label, mx, my - 7, edge);
+      }
+
+      if (draftLineEl) svg.append(draftLineEl);
+    }
+
+    function renderNodes() {
+      nodesWrap.innerHTML = '';
+      const rect = stage.getBoundingClientRect();
+      const scaleX = rect.width / 580;
+      const scaleY = rect.height / 465;
+
+      for (const n of proto.nodes) {
+        const card = document.createElement('div');
+        card.className = 'node';
+        card.dataset.id = n.id;
+        card.tabIndex = 0;
+        card.setAttribute('role', 'button');
+        if (n.id === proto.selectedId) card.classList.add('is-selected');
+        card.style.left = `${(n.x / 580) * 100}%`;
+        card.style.top = `${(n.y / 465) * 100}%`;
+
+        if (n.pending) {
+          const badge = document.createElement('span');
+          badge.className = 'pending-tag';
+          badge.textContent = 'Pendiente';
+          card.append(badge);
+        }
+
+        const av = document.createElement('div');
+        av.className = 'avatar';
+        av.style.background = n.color;
+        av.textContent = initials(n.name);
+
+        const info = document.createElement('div');
+        info.className = 'node-info';
+        const nm = document.createElement('div');
+        nm.className = 'node-name';
+        nm.textContent = n.name;
+        const rl = document.createElement('div');
+        rl.className = 'node-role';
+        rl.textContent = n.role;
+        info.append(nm, rl);
+        card.append(av, info);
+
+        if (proto.showPorts && n.id === proto.selectedId) {
+          for (const side of ['top', 'right', 'bottom', 'left']) {
+            const port = document.createElement('button');
+            port.type = 'button';
+            port.className = `port port-${side}`;
+            port.textContent = '+';
+            port.setAttribute('aria-label', `Conectar desde ${n.name}`);
+            port.addEventListener('pointerdown', (ev) => startPortDrag(ev, n));
+            card.append(port);
+          }
+        }
+
+        card.addEventListener('click', (ev) => {
+          if (ev.target.classList.contains('port')) return;
+          proto.selectedId = n.id;
+          if (proto.drawerMode) proto.drawerOpen = true;
+          closePopover();
+          renderAll();
+        });
+
+        nodesWrap.append(card);
+      }
+    }
+
+    function startPortDrag(ev, sourceNode) {
+      ev.stopPropagation();
+      ev.preventDefault();
+      draggingPortFrom = sourceNode;
+      const ns = 'http://www.w3.org/2000/svg';
+      draftLineEl = document.createElementNS(ns, 'path');
+      draftLineEl.classList.add('draft-line');
+      svg.append(draftLineEl);
+
+      const move = (e) => {
+        const r = stage.getBoundingClientRect();
+        const tx = ((e.clientX - r.left) / r.width) * 580;
+        const ty = ((e.clientY - r.top) / r.height) * 465;
+        draftLineEl.setAttribute('d', `M ${sourceNode.x} ${sourceNode.y} L ${tx} ${ty}`);
+        nodesWrap.querySelectorAll('.node').forEach((el) => {
+          const nr = el.getBoundingClientRect();
+          const hit = el.dataset.id !== sourceNode.id && e.clientX >= nr.left && e.clientX <= nr.right && e.clientY >= nr.top && e.clientY <= nr.bottom;
+          el.classList.toggle('is-drop-target', hit);
+        });
+      };
+
+      const up = (e) => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        if (draftLineEl) draftLineEl.remove();
+        draftLineEl = null;
+        let droppedNode = null;
+        nodesWrap.querySelectorAll('.node').forEach((el) => {
+          el.classList.remove('is-drop-target');
+          const nr = el.getBoundingClientRect();
+          if (el.dataset.id !== sourceNode.id && e.clientX >= nr.left && e.clientX <= nr.right && e.clientY >= nr.top && e.clientY <= nr.bottom) {
+            droppedNode = nodeById(el.dataset.id);
+          }
+        });
+        draggingPortFrom = null;
+        if (droppedNode) {
+          openNewEdgePopover(sourceNode, droppedNode);
+        } else {
+          // Clicking + without dragging opens quick connect to first unconnected neighbor
+          const fallback = proto.nodes.find((x) => x.id !== sourceNode.id && !proto.edges.some((ed) => (ed.from === sourceNode.id && ed.to === x.id) || (ed.to === sourceNode.id && ed.from === x.id))) || proto.nodes.find((x) => x.id !== sourceNode.id);
+          if (fallback) openNewEdgePopover(sourceNode, fallback);
+        }
+      };
+
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    }
+
+    function positionPopover(svgX, svgY) {
+      const r = stage.getBoundingClientRect();
+      const px = Math.min(r.width - 234, Math.max(10, (svgX / 580) * r.width - 112));
+      const py = Math.min(r.height - 205, Math.max(10, (svgY / 465) * r.height + 12));
+      popover.style.left = `${px}px`;
+      popover.style.top = `${py}px`;
+      popover.hidden = false;
+    }
+
+    function openEdgePopover(edge, svgX, svgY) {
+      activePopoverEdgeId = edge.id;
+      activePopoverPair = null;
+      const a = nodeById(edge.from);
+      const b = nodeById(edge.to);
+      popTitle.textContent = `${a?.name} ↔ ${b?.name}`;
+      popSub.textContent = `Actual: ${edge.label} / ${edge.inverse}`;
+      popDisconnectBtn.hidden = false;
+      renderQuickChoices((choice) => {
+        edge.label = choice.label;
+        edge.inverse = choice.inverse;
+        edge.category = choice.category;
+        if (a) a.pending = true;
+        if (b) b.pending = true;
+        closePopover();
+        renderAll();
+      });
+      positionPopover(svgX, svgY);
+    }
+
+    function openNewEdgePopover(fromNode, toNode) {
+      activePopoverEdgeId = null;
+      activePopoverPair = { from: fromNode, to: toNode };
+      popTitle.textContent = `Conectar ${fromNode.name.split(' ')[0]} y ${toNode.name.split(' ')[0]}`;
+      popSub.textContent = 'Elegí el vínculo y se escribe en ambas fichas:';
+      popDisconnectBtn.hidden = true;
+      renderQuickChoices((choice) => {
+        proto.edges = proto.edges.filter((e) => !((e.from === fromNode.id && e.to === toNode.id) || (e.to === fromNode.id && e.from === toNode.id)));
+        proto.edges.push({
+          id: 'e-' + Date.now(),
+          from: fromNode.id,
+          to: toNode.id,
+          label: choice.label,
+          inverse: choice.inverse,
+          category: choice.category
+        });
+        fromNode.pending = true;
+        toNode.pending = true;
+        closePopover();
+        renderAll();
+      });
+      positionPopover((fromNode.x + toNode.x) / 2, (fromNode.y + toNode.y) / 2);
+    }
+
+    function renderQuickChoices(onPick) {
+      popChoices.innerHTML = '';
+      for (const c of QUICK_RELATIONS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'quick-choice';
+        btn.textContent = c.label;
+        btn.addEventListener('click', () => onPick(c));
+        popChoices.append(btn);
+      }
+    }
+
+    function closePopover() {
+      popover.hidden = true;
+      activePopoverEdgeId = null;
+      activePopoverPair = null;
+    }
+
+    popDisconnectBtn.addEventListener('click', () => {
+      if (!activePopoverEdgeId) return;
+      const edge = proto.edges.find((e) => e.id === activePopoverEdgeId);
+      if (!edge) return;
+      proto.lastDeletedEdge = edge;
+      proto.edges = proto.edges.filter((e) => e.id !== edge.id);
+      closePopover();
+      undoText.textContent = `Se quitó el vínculo "${edge.label}".`;
+      undoBar.hidden = false;
+      renderAll();
+    });
+
+    document.getElementById('undo-btn').addEventListener('click', () => {
+      if (proto.lastDeletedEdge) {
+        proto.edges.push(proto.lastDeletedEdge);
+        proto.lastDeletedEdge = null;
+      }
+      undoBar.hidden = true;
+      renderAll();
+    });
+
+    document.getElementById('pop-close-btn').addEventListener('click', closePopover);
+    stage.addEventListener('click', closePopover);
+
+    modeFamilyBtn.addEventListener('click', () => {
+      proto.coupleMode = true;
+      modeFamilyBtn.classList.add('is-active');
+      modeDirectBtn.classList.remove('is-active');
+      renderEdges();
+    });
+
+    modeDirectBtn.addEventListener('click', () => {
+      proto.coupleMode = false;
+      modeDirectBtn.classList.add('is-active');
+      modeFamilyBtn.classList.remove('is-active');
+      renderEdges();
+    });
+
+    closeDrawerBtn.addEventListener('click', () => {
+      proto.drawerOpen = false;
+      renderInspector();
+    });
+
+    drawerReopenBtn.addEventListener('click', () => {
+      proto.drawerOpen = true;
+      renderInspector();
+    });
+
+    document.getElementById('mock-save-btn').addEventListener('click', () => {
+      const n = nodeById(proto.selectedId);
+      if (!n) return;
+      n.name = document.getElementById('mock-name').value.trim() || n.name;
+      n.pending = true;
+      renderAll();
+    });
+
+    document.querySelectorAll('[data-quick-add]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const src = nodeById(proto.selectedId);
+        const target = proto.nodes.find((n) => n.id !== proto.selectedId);
+        if (src && target) openNewEdgePopover(src, target);
+      });
+    });
+
+    // Pin clicks highlight matching decision box
+    document.querySelectorAll('.pin').forEach((pin) => {
+      pin.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const num = pin.dataset.pin;
+        document.querySelectorAll('.decision-card').forEach((c) => {
+          c.classList.toggle('is-highlighted', c.dataset.decision === num);
+        });
+        const card = document.querySelector(`.decision-card[data-decision="${num}"]`);
+        card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    });
+
+    // Decision choice buttons update BOTH the live prototype AND the summary
+    function updateSummary() {
+      const entries = Object.entries(proto.decisions).sort((a, b) => Number(a[0]) - Number(b[0]));
+      document.getElementById('answered-count').textContent = String(entries.length);
+      const summaryEl = document.getElementById('summary-text');
+      if (entries.length === 0) {
+        summaryEl.textContent = 'Elegí una opción en los cuadros 1 al 5 para armar tu resumen de decisiones.';
+        return;
+      }
+      summaryEl.textContent = entries.map(([q, val]) => `${q}) ${val}`).join(' · ');
+    }
+
+    document.querySelectorAll('.choice-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const q = btn.dataset.q;
+        const val = btn.dataset.val;
+        proto.decisions[q] = val;
+
+        // Live preview of the user's pick directly in the prototype
+        if (q === '1') proto.showTray = val.startsWith('Con');
+        if (q === '2') proto.showPorts = val.startsWith('Arrastrar');
+        if (q === '3') {
+          proto.coupleMode = val.startsWith('Bloque');
+          modeFamilyBtn.classList.toggle('is-active', proto.coupleMode);
+          modeDirectBtn.classList.toggle('is-active', !proto.coupleMode);
+        }
+        if (q === '4') proto.clickableEdges = val.startsWith('Sí');
+        if (q === '5') {
+          proto.drawerMode = val.startsWith('Ficha deslizable');
+          proto.drawerOpen = true;
+        }
+
+        const card = btn.closest('.decision-card');
+        card.classList.add('is-answered');
+        card.classList.remove('is-highlighted');
+        card.querySelectorAll('.choice-btn').forEach((b) => b.classList.toggle('is-picked', b === btn));
+        document.querySelector(`.pin[data-pin="${q}"]`)?.classList.add('is-answered');
+
+        updateSummary();
+        renderAll();
+      });
+    });
+
+    document.getElementById('toggle-pins-btn').addEventListener('click', (ev) => {
+      const hidden = document.getElementById('proto-shell').classList.toggle('hide-pins');
+      ev.currentTarget.textContent = hidden ? 'Mostrar números' : 'Ocultar números';
+    });
+
+    async function copyDecisions() {
+      const text = document.getElementById('summary-text').textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        undoText.textContent = 'Resumen copiado al portapapeles.';
+        undoBar.hidden = false;
+      } catch {
+        undoText.textContent = 'Seleccioná el resumen de abajo para copiarlo.';
+        undoBar.hidden = false;
+      }
+    }
+
+    document.getElementById('copy-summary-btn').addEventListener('click', copyDecisions);
+    document.getElementById('copy-summary-top-btn').addEventListener('click', copyDecisions);
+
+    function renderAll() {
+      renderTray();
+      renderEdges();
+      renderNodes();
+      renderInspector();
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>
