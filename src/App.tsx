@@ -1,4 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { StoredContactGraph, VerifiedSocialLinksMap } from './adapters';
+import { CloudAccountCard, useCloudGraph, type UseCloudGraphOptions } from './auth';
 import {
   computeAutoPositions,
   computeCoupleBranchGeometry,
@@ -24,7 +26,11 @@ import {
 
 type LayoutMode = 'graph' | 'tree';
 type TrayFilter = 'unlinked' | 'all';
-type AccountSource = 'google' | 'vcard' | null;
+type AccountSource = 'google' | 'vcard' | 'cloud' | null;
+
+export interface AppProps {
+  cloudOptions?: UseCloudGraphOptions;
+}
 
 const GOOGLE_CLIENT_ID_STORAGE_KEY = 'contacts-tree:google-client-id';
 
@@ -72,10 +78,11 @@ function matchesSearchQuery(contact: Contact, normalizedQuery: string): boolean 
   return searchableFields.some((field) => field.toLowerCase().includes(normalizedQuery));
 }
 
-export function App() {
+export function App({ cloudOptions }: AppProps = {}) {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [edges, setEdges] = useState<RelationshipEdge[]>([]);
   const [positions, setPositions] = useState<NodePositionMap>({});
+  const [socialLinks, setSocialLinks] = useState<VerifiedSocialLinksMap>({});
   const [activeSource, setActiveSource] = useState<AccountSource>(null);
   const [selectedContactId, setSelectedContactId] = useState<string>('');
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('graph');
@@ -229,7 +236,50 @@ export function App() {
     viewport.scrollLeft = Math.round((viewport.scrollWidth - viewport.clientWidth) / 2);
   }, [layoutMode, contacts.length]);
 
-  function loadContactsIntoGraph(rawContacts: Contact[], source: Exclude<AccountSource, null>) {
+  const handleRemoteGraphLoaded = useCallback(
+    (graph: StoredContactGraph, meta: { initialized: boolean }) => {
+      setSocialLinks(graph.socialLinks);
+      if (graph.contacts.length === 0) {
+        if (meta.initialized) {
+          setStatusMessage('Grafo inicializado en Firestore sin contactos.');
+        }
+        return;
+      }
+
+      const resolvedEdges =
+        graph.edges.length > 0 ? graph.edges : inferEdgesFromRelations(graph.contacts);
+      const syncedContacts = syncRelationsFromEdges(graph.contacts, resolvedEdges);
+      const linkedIds = new Set<string>();
+      for (const edge of resolvedEdges) {
+        linkedIds.add(edge.fromId);
+        linkedIds.add(edge.toId);
+      }
+      const resolvedPositions = computeAutoPositions(
+        syncedContacts.filter((contact) => linkedIds.has(contact.id)),
+        resolvedEdges,
+        graph.positions,
+      );
+      const firstConnected = syncedContacts.find((contact) => linkedIds.has(contact.id));
+
+      setContacts(syncedContacts);
+      setEdges(resolvedEdges);
+      setPositions(resolvedPositions);
+      setActiveSource('cloud');
+      setSelectedContactId(firstConnected?.id ?? syncedContacts[0]?.id ?? '');
+      setTrayFilter(resolvedEdges.length > 0 ? 'unlinked' : 'all');
+      setSearchQuery('');
+      setErrorMessage('');
+      setStatusMessage(`Se cargaron ${syncedContacts.length} contactos desde Firebase.`);
+    },
+    [],
+  );
+
+  const cloud = useCloudGraph({
+    ...cloudOptions,
+    onRemoteGraphLoaded: handleRemoteGraphLoaded,
+  });
+
+  function loadContactsIntoGraph(rawContacts: Contact[], source: 'google' | 'vcard') {
     const inferredEdges = inferEdgesFromRelations(rawContacts);
     const syncedContacts = syncRelationsFromEdges(rawContacts, inferredEdges);
     const linkedIds = new Set<string>();
@@ -251,6 +301,12 @@ export function App() {
     setTrayFilter(inferredEdges.length > 0 ? 'unlinked' : 'all');
     setSearchQuery('');
     setErrorMessage('');
+    void cloud.saveGraph({
+      contacts: syncedContacts,
+      edges: inferredEdges,
+      positions: initialPositions,
+      socialLinks,
+    });
   }
 
   async function handleConnectGoogle(event?: React.FormEvent<HTMLFormElement>) {
@@ -335,13 +391,18 @@ export function App() {
     if (activeSource === 'google') {
       signOutGoogle();
     }
+    if (cloud.user) {
+      void cloud.signOut();
+    }
     setContacts([]);
     setEdges([]);
     setPositions({});
+    setSocialLinks({});
     setActiveSource(null);
     setSelectedContactId('');
     setSearchQuery('');
     setErrorMessage('');
+    cloud.clearCloudError();
     setStatusMessage('Cuenta desconectada.');
   }
 
@@ -350,7 +411,11 @@ export function App() {
       ? 'Google Contacts'
       : activeSource === 'vcard'
         ? 'Apple vCard'
-        : null;
+        : activeSource === 'cloud'
+          ? 'Firebase Firestore'
+          : null;
+
+  const activeErrorMessage = errorMessage || cloud.cloudError;
 
   return (
     <div className="app-shell">
@@ -383,6 +448,13 @@ export function App() {
             <div className="brand-meta">
               <span>{contacts.length} contactos</span>
               {sourceLabel ? <span className="source-pill">{sourceLabel}</span> : null}
+              {cloud.user ? (
+                <span className="source-pill cloud-pill-connected">
+                  {cloud.syncState === 'saving'
+                    ? 'Guardando…'
+                    : cloud.user.displayName || cloud.user.email || 'Nube activa'}
+                </span>
+              ) : null}
             </div>
           </div>
         </div>
@@ -483,13 +555,16 @@ export function App() {
         ) : null}
       </header>
 
-      {errorMessage ? (
+      {activeErrorMessage ? (
         <div role="alert" className="error-banner">
-          <span>{errorMessage}</span>
+          <span>{activeErrorMessage}</span>
           <button
             type="button"
             className="btn-inline"
-            onClick={() => setErrorMessage('')}
+            onClick={() => {
+              setErrorMessage('');
+              cloud.clearCloudError();
+            }}
           >
             Cerrar
           </button>
@@ -502,10 +577,13 @@ export function App() {
             <div className="connect-intro">
               <h2 className="connect-heading">Conectá tus cuentas</h2>
               <p className="connect-copy">
-                Conectá Google Contacts o importá un archivo Apple vCard (<code>.vcf</code>) para
-                trabajar directamente con tus contactos reales.
+                Iniciá sesión con Google en Firebase Spark para guardar tu grafo privado, conectá
+                Google Contacts o importá un archivo Apple vCard (<code>.vcf</code>) con tus
+                contactos reales.
               </p>
             </div>
+
+            <CloudAccountCard cloud={cloud} />
 
             <div className="connect-grid">
               <section className="connect-card" aria-labelledby="google-connect-heading">
