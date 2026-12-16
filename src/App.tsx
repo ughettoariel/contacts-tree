@@ -1,8 +1,12 @@
 import { useCallback, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  InMemoryPhotoStore,
   sanitizeContactPhotoBase64,
   sanitizeContactPhotoUrl,
+  type ArchivedPhoto,
+  type PhotoStore,
   type StoredContactGraph,
+  type VerifiedSocialLink,
   type VerifiedSocialLinksMap,
 } from './adapters';
 import { useCloudGraph, type UseCloudGraphOptions } from './auth';
@@ -25,6 +29,7 @@ import { AgendaTray, type TrayFilter } from './components/AgendaTray';
 import { hasContactPhoto } from './components/avatarUtils';
 import { ContactInspector } from './components/ContactInspector';
 import { computeInitialGraphPositions, findOpenSpotNear } from './components/layoutHelpers';
+import { SocialImportDialog, type SocialDialogTab } from './components/SocialImportDialog';
 import { TreeCanvas, type LayoutMode } from './components/TreeCanvas';
 import { UndoToast, type ToastNotice } from './components/UndoToast';
 import {
@@ -32,11 +37,20 @@ import {
   requestGoogleAccessToken,
   signOutGoogle,
 } from './integrations/googleContacts';
+import {
+  archiveSocialAvatar,
+  buildSocialMatchSuggestions,
+  getSocialPlatformLabel,
+  sanitizeHttpsProfileUrl,
+  type ParsedSocialProfile,
+  type SocialMatchSuggestion,
+} from './social';
 
 type AccountSource = 'google' | 'vcard' | 'cloud' | null;
 
 export interface AppProps {
   cloudOptions?: UseCloudGraphOptions;
+  photoStore?: PhotoStore;
 }
 
 const GOOGLE_CLIENT_ID_STORAGE_KEY = 'contacts-tree:google-client-id';
@@ -67,11 +81,18 @@ function matchesSearchQuery(contact: Contact, normalizedQuery: string): boolean 
   return searchableFields.some((field) => field.toLowerCase().includes(normalizedQuery));
 }
 
-export function App({ cloudOptions }: AppProps = {}) {
+export function App({ cloudOptions, photoStore: injectedPhotoStore }: AppProps = {}) {
+  const defaultPhotoStore = useMemo(() => new InMemoryPhotoStore(), []);
+  const activePhotoStore = injectedPhotoStore ?? defaultPhotoStore;
+
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [edges, setEdges] = useState<RelationshipEdge[]>([]);
   const [positions, setPositions] = useState<NodePositionMap>({});
   const [socialLinks, setSocialLinks] = useState<VerifiedSocialLinksMap>({});
+  const [parsedSocialProfiles, setParsedSocialProfiles] = useState<ParsedSocialProfile[]>([]);
+  const [dismissedSocialIds, setDismissedSocialIds] = useState<Set<string>>(() => new Set());
+  const [isSocialDialogOpen, setIsSocialDialogOpen] = useState(false);
+  const [socialDialogInitialTab, setSocialDialogInitialTab] = useState<SocialDialogTab>('exports');
   const [pinnedContactIds, setPinnedContactIds] = useState<Set<string>>(() => new Set());
   const [activeSource, setActiveSource] = useState<AccountSource>(null);
   const [selectedContactId, setSelectedContactId] = useState('');
@@ -95,6 +116,8 @@ export function App({ cloudOptions }: AppProps = {}) {
   const vcardInputRef = useRef<HTMLInputElement | null>(null);
   const toastCounterRef = useRef(0);
   const focusCounterRef = useRef(0);
+  const latestSocialLinksRef = useRef<VerifiedSocialLinksMap>(socialLinks);
+  latestSocialLinksRef.current = socialLinks;
 
   const handleRemoteGraphLoaded = useCallback(
     (graph: StoredContactGraph, meta: { initialized: boolean }) => {
@@ -251,6 +274,21 @@ export function App({ cloudOptions }: AppProps = {}) {
   }, [contacts, linkedContactIds, matchingIds, trayFilter]);
 
   const selectedContact = contactsById.get(selectedContactId) ?? contacts[0] ?? null;
+  const selectedContactSocialLinks = useMemo(
+    () => (selectedContact ? (socialLinks[selectedContact.id] ?? []) : []),
+    [selectedContact, socialLinks],
+  );
+
+  const pendingSocialSuggestions = useMemo(
+    () =>
+      buildSocialMatchSuggestions(
+        contacts,
+        parsedSocialProfiles,
+        socialLinks,
+        dismissedSocialIds,
+      ),
+    [contacts, dismissedSocialIds, parsedSocialProfiles, socialLinks],
+  );
 
   const showToast = useCallback((message: string, onUndo?: () => void) => {
     toastCounterRef.current += 1;
@@ -271,6 +309,7 @@ export function App({ cloudOptions }: AppProps = {}) {
     nextContacts: Contact[],
     nextEdges: RelationshipEdge[],
     nextPositions: NodePositionMap,
+    nextSocialLinks: VerifiedSocialLinksMap = latestSocialLinksRef.current,
   ) {
     if (!cloud.user) {
       return;
@@ -279,7 +318,7 @@ export function App({ cloudOptions }: AppProps = {}) {
       contacts: nextContacts,
       edges: nextEdges,
       positions: nextPositions,
-      socialLinks,
+      socialLinks: nextSocialLinks,
     });
   }
 
@@ -406,6 +445,9 @@ export function App({ cloudOptions }: AppProps = {}) {
     setEdges([]);
     setPositions({});
     setSocialLinks({});
+    setParsedSocialProfiles([]);
+    setDismissedSocialIds(new Set());
+    setIsSocialDialogOpen(false);
     setPinnedContactIds(new Set());
     setActiveSource(null);
     setSelectedContactId('');
@@ -710,6 +752,165 @@ export function App({ cloudOptions }: AppProps = {}) {
     });
   }
 
+  function handleOpenSocialImporter(initialTab: SocialDialogTab = 'exports') {
+    setSocialDialogInitialTab(initialTab);
+    setIsSocialDialogOpen(true);
+  }
+
+  function handleAddParsedSocialProfiles(incomingProfiles: ParsedSocialProfile[]) {
+    setParsedSocialProfiles((current) => {
+      const seen = new Set(
+        current.map((item) =>
+          [
+            item.platform,
+            item.handle.toLowerCase(),
+            item.displayName.toLowerCase(),
+            item.url.toLowerCase(),
+          ].join('|'),
+        ),
+      );
+      const merged = [...current];
+      for (const profile of incomingProfiles) {
+        const key = [
+          profile.platform,
+          profile.handle.toLowerCase(),
+          profile.displayName.toLowerCase(),
+          profile.url.toLowerCase(),
+        ].join('|');
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push(profile);
+        }
+      }
+      return merged;
+    });
+  }
+
+  function handleClearParsedSocialProfiles() {
+    setParsedSocialProfiles([]);
+    setDismissedSocialIds(new Set());
+  }
+
+  function handleConfirmSocialLink(contactId: string, rawLink: VerifiedSocialLink) {
+    const targetContact = contactsById.get(contactId);
+    if (!targetContact) {
+      return;
+    }
+    const safeUrl = sanitizeHttpsProfileUrl(rawLink.url);
+    const cleanHandle = rawLink.handle.trim();
+    if (!cleanHandle && !safeUrl) {
+      return;
+    }
+
+    const sanitizedLink: VerifiedSocialLink = {
+      platform: rawLink.platform,
+      handle: cleanHandle,
+      url: safeUrl,
+      verifiedAt: rawLink.verifiedAt || new Date().toISOString(),
+    };
+
+    const previousSocialLinks = socialLinks;
+    const currentList = socialLinks[contactId] ?? [];
+    const filteredList = currentList.filter(
+      (existing) =>
+        !(
+          existing.platform === sanitizedLink.platform &&
+          ((sanitizedLink.url && existing.url.toLowerCase() === sanitizedLink.url.toLowerCase()) ||
+            (sanitizedLink.handle &&
+              existing.handle.toLowerCase() === sanitizedLink.handle.toLowerCase()))
+        ),
+    );
+    const nextSocialLinks: VerifiedSocialLinksMap = {
+      ...socialLinks,
+      [contactId]: [...filteredList, sanitizedLink],
+    };
+
+    latestSocialLinksRef.current = nextSocialLinks;
+    setSocialLinks(nextSocialLinks);
+    persistGraphToCloud(contacts, edges, positions, nextSocialLinks);
+
+    const platformLabel = getSocialPlatformLabel(sanitizedLink.platform);
+    const contactName = getContactFullName(targetContact);
+    showToast(`Se vinculó ${platformLabel} a ${contactName}.`, () => {
+      latestSocialLinksRef.current = previousSocialLinks;
+      setSocialLinks(previousSocialLinks);
+      persistGraphToCloud(contacts, edges, positions, previousSocialLinks);
+      setStatusMessage(`Se deshizo el vínculo de ${platformLabel} en ${contactName}.`);
+    });
+  }
+
+  function handleConfirmSocialSuggestion(suggestion: SocialMatchSuggestion) {
+    handleConfirmSocialLink(suggestion.contactId, {
+      platform: suggestion.profile.platform,
+      handle: suggestion.profile.handle,
+      url: suggestion.profile.url,
+      verifiedAt: new Date().toISOString(),
+    });
+  }
+
+  function handleDismissSocialSuggestion(suggestionId: string) {
+    setDismissedSocialIds((current) => {
+      const next = new Set(current);
+      next.add(suggestionId);
+      return next;
+    });
+    setStatusMessage('Sugerencia descartada sin modificar el contacto.');
+  }
+
+  function handleRemoveSocialLink(contactId: string, targetLink: VerifiedSocialLink) {
+    const targetContact = contactsById.get(contactId);
+    if (!targetContact) {
+      return;
+    }
+    const previousSocialLinks = socialLinks;
+    const currentList = socialLinks[contactId] ?? [];
+    const remaining = currentList.filter(
+      (item) =>
+        !(
+          item.platform === targetLink.platform &&
+          item.handle === targetLink.handle &&
+          item.url === targetLink.url
+        ),
+    );
+
+    const nextSocialLinks: VerifiedSocialLinksMap = { ...socialLinks };
+    if (remaining.length > 0) {
+      nextSocialLinks[contactId] = remaining;
+    } else {
+      delete nextSocialLinks[contactId];
+    }
+
+    latestSocialLinksRef.current = nextSocialLinks;
+    setSocialLinks(nextSocialLinks);
+    persistGraphToCloud(contacts, edges, positions, nextSocialLinks);
+
+    const platformLabel = getSocialPlatformLabel(targetLink.platform);
+    const contactName = getContactFullName(targetContact);
+    showToast(`Se quitó ${platformLabel} de ${contactName}.`, () => {
+      latestSocialLinksRef.current = previousSocialLinks;
+      setSocialLinks(previousSocialLinks);
+      persistGraphToCloud(contacts, edges, positions, previousSocialLinks);
+      setStatusMessage(`Se restauró ${platformLabel} en ${contactName}.`);
+    });
+  }
+
+  async function handleArchiveSocialAvatar(
+    contactId: string,
+    avatarUrl: string,
+  ): Promise<ArchivedPhoto> {
+    const userId = cloud.user?.uid ?? 'local-session';
+    const archived = await archiveSocialAvatar({
+      photoStore: activePhotoStore,
+      userId,
+      contactId,
+      avatarUrl,
+    });
+    if (archived.dataUrl) {
+      handleUpdateContactPhoto(contactId, archived.dataUrl);
+    }
+    return archived;
+  }
+
   const sourceLabel =
     activeSource === 'google'
       ? 'Google Contacts'
@@ -827,6 +1028,17 @@ export function App({ cloudOptions }: AppProps = {}) {
 
             <button
               type="button"
+              className={`btn ${pendingSocialSuggestions.length > 0 ? 'btn-active' : ''}`}
+              onClick={() => handleOpenSocialImporter('exports')}
+            >
+              Redes sociales
+              {pendingSocialSuggestions.length > 0 ? (
+                <span className="topbar-count-pill">{pendingSocialSuggestions.length}</span>
+              ) : null}
+            </button>
+
+            <button
+              type="button"
               className="btn"
               onClick={() => vcardInputRef.current?.click()}
             >
@@ -923,6 +1135,7 @@ export function App({ cloudOptions }: AppProps = {}) {
             allContacts={contacts}
             allContactsById={contactsById}
             edges={edges}
+            socialLinks={selectedContactSocialLinks}
             onSelectContact={setSelectedContactId}
             onCreateEdge={handleCreateEdge}
             onDeleteEdge={handleDeleteEdge}
@@ -930,10 +1143,31 @@ export function App({ cloudOptions }: AppProps = {}) {
             onUpdateContact={handleUpdateContact}
             onUpdateContactPhoto={handleUpdateContactPhoto}
             onRemoveContactPhoto={handleRemoveContactPhoto}
+            onRemoveSocialLink={handleRemoveSocialLink}
+            onOpenSocialImporter={handleOpenSocialImporter}
             onReportError={setErrorMessage}
           />
         </div>
       )}
+
+      {hasContacts ? (
+        <SocialImportDialog
+          isOpen={isSocialDialogOpen}
+          initialTab={socialDialogInitialTab}
+          contacts={contacts}
+          contactsById={contactsById}
+          selectedContactId={selectedContact?.id ?? ''}
+          parsedProfiles={parsedSocialProfiles}
+          suggestions={pendingSocialSuggestions}
+          onClose={() => setIsSocialDialogOpen(false)}
+          onAddParsedProfiles={handleAddParsedSocialProfiles}
+          onClearParsedProfiles={handleClearParsedSocialProfiles}
+          onConfirmSuggestion={handleConfirmSocialSuggestion}
+          onDismissSuggestion={handleDismissSocialSuggestion}
+          onConfirmManualLink={handleConfirmSocialLink}
+          onArchiveSocialAvatar={handleArchiveSocialAvatar}
+        />
+      ) : null}
 
       <UndoToast toast={toast} onDismiss={dismissToast} />
 
