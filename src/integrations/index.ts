@@ -48,3 +48,22 @@ export {
   type DecodedImageSource,
   type SquareCropRect,
 } from './photoCropper';
+export {
+  canonicalizeCapturedProfileUrl,
+  EXTENSION_CAPTURE_MESSAGE_SOURCE,
+  EXTENSION_CAPTURE_MESSAGE_TYPE,
+  EXTENSION_CAPTURE_VERSION,
+  formatExtensionPlatformLabel,
+  MAX_EXTENSION_CAPTURE_JSON_CHARS,
+  mergeVerifiedSocialLink,
+  parseCapturedProfileJson,
+  parseExtensionCaptureMessageEvent,
+  rankContactsForCapturedProfile,
+  SUPPORTED_EXTENSION_PLATFORMS,
+  validateCapturedProfilePayload,
+  type CandidateContactPhoto,
+  type CapturedProfilePayload,
+  type CapturedProfilePhoto,
+  type ExtensionPlatform,
+  type RankedCaptureContactMatch,
+} from './extensionCapture';

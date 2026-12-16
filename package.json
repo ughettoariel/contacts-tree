@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "npm run typecheck && npm run lint && npm test && npm run build"
+    "verify:extension": "node scripts/verify-extension.mjs",
+    "check": "npm run typecheck && npm run lint && npm run verify:extension && npm test && npm run build"
   },
   "dependencies": {
     "fflate": "^0.8.4",

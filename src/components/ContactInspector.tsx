@@ -19,6 +19,10 @@ import {
   type RelationshipEdge,
 } from '../core';
 import {
+  formatExtensionPlatformLabel,
+  type CandidateContactPhoto,
+} from '../integrations';
+import {
   formatSocialBadgeText,
   getSocialPlatformLabel,
   sanitizeHttpsProfileUrl,
@@ -47,6 +51,7 @@ interface ContactInspectorProps {
   edges: readonly RelationshipEdge[];
   socialLinks: readonly VerifiedSocialLink[];
   pendingDiff?: PendingContactDiff | null;
+  candidatePhotos?: readonly CandidateContactPhoto[];
   isGoogleConnected?: boolean;
   isUploadingPhoto?: boolean;
   onSelectContact: (contactId: string) => void;
@@ -57,6 +62,9 @@ interface ContactInspectorProps {
   onUpdateContactPhoto: (contactId: string, photoBase64: string) => void;
   onProcessContactPhotoFile?: (contactId: string, file: File) => Promise<void>;
   onRemoveContactPhoto: (contactId: string) => void;
+  onApplyCandidatePhoto?: (contactId: string, candidateId: string) => Promise<void>;
+  onDismissCandidatePhoto?: (contactId: string, candidateId: string) => void;
+  onOpenExtensionCapture?: () => void;
   onRemoveSocialLink: (contactId: string, link: VerifiedSocialLink) => void;
   onOpenSocialImporter: (initialTab?: 'exports' | 'lookup') => void;
   onReportError: (message: string) => void;
@@ -102,6 +110,7 @@ export function ContactInspector({
   edges,
   socialLinks,
   pendingDiff,
+  candidatePhotos = [],
   isGoogleConnected = false,
   isUploadingPhoto = false,
   onSelectContact,
@@ -112,6 +121,9 @@ export function ContactInspector({
   onUpdateContactPhoto,
   onProcessContactPhotoFile,
   onRemoveContactPhoto,
+  onApplyCandidatePhoto,
+  onDismissCandidatePhoto,
+  onOpenExtensionCapture,
   onRemoveSocialLink,
   onOpenSocialImporter,
   onReportError,
@@ -882,6 +894,16 @@ export function ContactInspector({
             >
               Pegar desde portapapeles
             </button>
+            {onOpenExtensionCapture ? (
+              <button
+                type="button"
+                className="btn btn-full"
+                disabled={isProcessingPhoto || isUploadingPhoto}
+                onClick={onOpenExtensionCapture}
+              >
+                Recibir captura de extensión
+              </button>
+            ) : null}
             <button
               type="button"
               className="btn btn-full"
@@ -901,6 +923,67 @@ export function ContactInspector({
               </button>
             ) : null}
           </div>
+
+          {candidatePhotos.length > 0 ? (
+            <section
+              className="inspector-section inspector-divider"
+              aria-labelledby={`${fieldIdPrefix}-candidates-heading`}
+            >
+              <h3 id={`${fieldIdPrefix}-candidates-heading`} className="subsection-heading">
+                Fotos candidatas ({candidatePhotos.length})
+              </h3>
+              <ul className="candidate-photos-list" role="list">
+                {candidatePhotos.map((candidate) => (
+                  <li key={candidate.id} className="candidate-photo-card">
+                    <div className="candidate-photo-head">
+                      <img
+                        src={candidate.photoDataUrl}
+                        alt={`Foto candidata de ${fullName} desde ${formatExtensionPlatformLabel(candidate.platform)}`}
+                        width={52}
+                        height={52}
+                        className="candidate-photo-thumb"
+                      />
+                      <div className="candidate-photo-copy">
+                        <p className="candidate-photo-title">
+                          {formatExtensionPlatformLabel(candidate.platform)} · @{candidate.handle}
+                        </p>
+                        <p className="muted-text">
+                          {candidate.width}×{candidate.height} JPEG archivada en{' '}
+                          {candidate.archivedPhoto.provider === 'google-drive'
+                            ? 'Google Drive'
+                            : 'PhotoStore'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="candidate-photo-actions">
+                      {onApplyCandidatePhoto ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-compact"
+                          disabled={isProcessingPhoto || isUploadingPhoto}
+                          onClick={() => {
+                            void onApplyCandidatePhoto(selectedContact.id, candidate.id);
+                          }}
+                        >
+                          {isGoogleConnected ? 'Aplicar en Google Contacts' : 'Aplicar foto'}
+                        </button>
+                      ) : null}
+                      {onDismissCandidatePhoto ? (
+                        <button
+                          type="button"
+                          className="btn btn-compact btn-danger-subtle"
+                          disabled={isProcessingPhoto || isUploadingPhoto}
+                          onClick={() => onDismissCandidatePhoto(selectedContact.id, candidate.id)}
+                        >
+                          Descartar
+                        </button>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
         </div>
       </div>
     </aside>
