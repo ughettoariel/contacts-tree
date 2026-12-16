@@ -196,29 +196,37 @@ function buildContactIndex(
   });
 }
 
-function isAlreadyLinked(
-  contactId: string,
+function isLinkedOnAnyContact(
   profile: ParsedSocialProfile,
   existingSocialLinks: VerifiedSocialLinksMap,
 ): boolean {
-  const existing = existingSocialLinks[contactId] ?? [];
   const profileHandleToken = normalizeHandleToken(profile.handle);
   const profileUrlComparable = normalizeComparableUrl(profile.url);
 
-  return existing.some((link) => {
-    if (link.platform !== profile.platform) {
+  for (const links of Object.values(existingSocialLinks)) {
+    const matched = links.some((link) => {
+      if (link.platform !== profile.platform) {
+        return false;
+      }
+      const existingHandleToken = normalizeHandleToken(link.handle);
+      const existingUrlComparable = normalizeComparableUrl(link.url);
+      if (
+        profileUrlComparable &&
+        existingUrlComparable &&
+        profileUrlComparable === existingUrlComparable
+      ) {
+        return true;
+      }
+      if (profileHandleToken && existingHandleToken && profileHandleToken === existingHandleToken) {
+        return true;
+      }
       return false;
-    }
-    const existingHandleToken = normalizeHandleToken(link.handle);
-    const existingUrlComparable = normalizeComparableUrl(link.url);
-    if (profileUrlComparable && existingUrlComparable && profileUrlComparable === existingUrlComparable) {
+    });
+    if (matched) {
       return true;
     }
-    if (profileHandleToken && existingHandleToken && profileHandleToken === existingHandleToken) {
-      return true;
-    }
-    return false;
-  });
+  }
+  return false;
 }
 
 function scoreProfileAgainstContact(
@@ -283,15 +291,10 @@ function scoreProfileAgainstContact(
       consider(0.9, 'handle-name');
     } else if (indexed.initialPlusFamily && handleToken === indexed.initialPlusFamily) {
       consider(0.78, 'handle-name');
-    } else {
-      const handleAsWords = normalizeMatchText(profile.handle.replace(/[._-]+/g, ' '));
-      if (handleAsWords && handleAsWords === indexed.normalizedFullName) {
-        consider(0.91, 'handle-name');
-      } else if (handleToken.length >= 6 && indexed.compactFullName.length >= 6) {
-        const compactSimilarity = computeStringSimilarity(handleToken, indexed.compactFullName);
-        if (compactSimilarity >= 0.84) {
-          consider(Number((0.72 + (compactSimilarity - 0.84) * 1.1).toFixed(2)), 'handle-name');
-        }
+    } else if (handleToken.length >= 6 && indexed.compactFullName.length >= 6) {
+      const compactSimilarity = computeStringSimilarity(handleToken, indexed.compactFullName);
+      if (compactSimilarity >= 0.84) {
+        consider(Number((0.72 + (compactSimilarity - 0.84) * 1.1).toFixed(2)), 'handle-name');
       }
     }
   }
@@ -374,13 +377,13 @@ export function buildSocialMatchSuggestions(
   const suggestionsById = new Map<string, SocialMatchSuggestion>();
 
   for (const profile of profiles) {
+    if (isLinkedOnAnyContact(profile, existingSocialLinks)) {
+      continue;
+    }
+
     let bestForProfile: SocialMatchSuggestion | null = null;
 
     for (const indexed of indexedContacts) {
-      if (isAlreadyLinked(indexed.contact.id, profile, existingSocialLinks)) {
-        continue;
-      }
-
       const suggestionId = createSocialSuggestionId(indexed.contact.id, profile);
       if (dismissedIds.has(suggestionId)) {
         continue;

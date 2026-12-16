@@ -169,4 +169,55 @@ describe('social matching engine', () => {
     );
     expect(afterDismiss).toEqual([]);
   });
+
+  it('matches reversed accent-normalized names and handle-to-name patterns while ignoring synthetic X IDs', () => {
+    const contacts: Contact[] = [
+      makeContact({
+        id: 'c-sofia',
+        givenName: 'Sofía',
+        familyName: 'Méndez',
+      }),
+      makeContact({
+        id: 'c-martin',
+        givenName: 'Martín',
+        familyName: 'Ríos',
+      }),
+    ];
+    const snapshotBefore = structuredClone(contacts);
+
+    const profiles: ParsedSocialProfile[] = [
+      {
+        platform: 'facebook',
+        handle: 'Rios Martin',
+        displayName: 'Rios Martin',
+        url: 'https://www.facebook.com/search/people/?q=Rios%20Martin',
+      },
+      {
+        platform: 'instagram',
+        handle: 'smendez',
+        displayName: 'smendez',
+        url: 'https://www.instagram.com/smendez',
+      },
+      {
+        platform: 'x',
+        handle: 'id:987654321',
+        displayName: 'id:987654321',
+        url: 'https://twitter.com/intent/user?user_id=987654321',
+      },
+    ];
+
+    const suggestions = buildSocialMatchSuggestions(contacts, profiles, {});
+    expect(suggestions).toHaveLength(2);
+    expect(suggestions[0]).toMatchObject({
+      contactId: 'c-martin',
+      reason: 'exact-name',
+      score: 0.93,
+    });
+    expect(suggestions[1]).toMatchObject({
+      contactId: 'c-sofia',
+      reason: 'handle-name',
+      score: 0.78,
+    });
+    expect(contacts).toEqual(snapshotBefore);
+  });
 });

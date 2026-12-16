@@ -147,4 +147,47 @@ describe('GitHub and Bluesky public lookup and PhotoStore avatar archival', () =
       }),
     ).rejects.toThrow(/HTTPS permitido/i);
   });
+
+  it('sanitizes untrusted GitHub API URLs, handles 404/403 errors, and rejects spoofed non-JPEG avatar payloads', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            login: 'octocat',
+            name: 'Octo',
+            html_url: 'javascript:alert(1)',
+            avatar_url: 'https://media.licdn.com/dms/image/hotlink.jpg',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(new Response('{}', { status: 404 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 403 }))
+      .mockResolvedValueOnce(
+        new Response(new TextEncoder().encode('<svg><script>alert(1)</script></svg>'), {
+          status: 200,
+          headers: { 'Content-Type': 'image/jpeg' },
+        }),
+      );
+
+    const profile = await fetchGitHubProfile('octocat', fetchMock);
+    expect(profile.url).toBe('https://github.com/octocat');
+    expect(profile.avatarUrl).toBeNull();
+
+    await expect(fetchGitHubProfile('missing-user', fetchMock)).rejects.toThrow(/No se encontró/i);
+    await expect(fetchGitHubProfile('rate-limited', fetchMock)).rejects.toThrow(/limitó/i);
+
+    const photoStore = new InMemoryPhotoStore();
+    await expect(
+      archiveSocialAvatar({
+        photoStore,
+        userId: 'uid-alice',
+        contactId: 'contact-headerless',
+        avatarUrl: 'https://avatars.githubusercontent.com/u/999?v=4',
+        fetchImpl: fetchMock,
+      }),
+    ).rejects.toThrow(/JPEG de 512/i);
+    expect(await photoStore.listByUser('uid-alice')).toEqual([]);
+  });
 });

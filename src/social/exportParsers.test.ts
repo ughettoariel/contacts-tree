@@ -2,6 +2,8 @@ import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import {
   decodeMetaMojibake,
+  MAX_EXTRACTED_ENTRIES,
+  MAX_EXTRACTED_ENTRY_BYTES,
   parseFacebookFriendsJson,
   parseInstagramFollowingJson,
   parseLinkedInConnectionsCsv,
@@ -227,5 +229,133 @@ describe('social privacy export parsers', () => {
 
     const corruptZip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0x01, 0x02]);
     expect(parseSocialExportBytes('broken.zip', corruptZip).warnings[0]).toMatch(/ZIP/i);
+  });
+
+  it('handles Instagram empty title, Meta mojibake, credentialed hrefs, and Facebook legacy/invalid entries', () => {
+    const instagramRaw = JSON.stringify({
+      relationships_following: [
+        {
+          title: '',
+          string_list_data: [
+            {
+              href: 'http://www.instagram.com/solo_valor',
+              value: 'solo_valor',
+            },
+          ],
+        },
+        {
+          title: 'Sof\u00c3\u00ada M\u00c3\u00a9ndez',
+          string_list_data: [
+            {
+              href: 'https://user:pass@www.instagram.com/sofia_ok',
+              value: 'sofia_ok',
+            },
+          ],
+        },
+        null,
+      ],
+    });
+
+    const igResult = parseInstagramFollowingJson(`\uFEFF${instagramRaw}`);
+    expect(igResult.profiles).toHaveLength(2);
+    expect(igResult.profiles[0]).toMatchObject({
+      handle: 'solo_valor',
+      displayName: 'solo_valor',
+      url: 'https://www.instagram.com/solo_valor',
+    });
+    expect(igResult.profiles[1]).toMatchObject({
+      handle: 'sofia_ok',
+      displayName: 'Sofía Méndez',
+      url: 'https://www.instagram.com/sofia_ok',
+    });
+    expect(igResult.warnings).toHaveLength(1);
+
+    const fbRaw = JSON.stringify({
+      friends: [
+        { name: 'Ana \u00f0\u009f\u0098\u0080' },
+        { name: '' },
+      ],
+    });
+    const fbResult = parseFacebookFriendsJson(fbRaw);
+    expect(fbResult.profiles).toHaveLength(1);
+    expect(fbResult.profiles[0].displayName).toBe('Ana 😀');
+    expect(fbResult.warnings[0]).toMatch(/omitieron 1 registros/i);
+  });
+
+  it('handles LinkedIn escaped quotes, multiline fields, Spanish headers, deleted-account rows, and X part1 edge cases', () => {
+    const spanishCsv = [
+      '\uFEFFNombre,Apellidos,URL,Dirección de correo electrónico,Empresa,Cargo,Conectado el',
+      'Ana,"De la ""Cruz""",https://www.linkedin.com/in/ana-cruz,ana@ejemplo.ar,"Estudio\nNorte",Socia,01 Oct 2025',
+      ',,,,,,02 Oct 2025',
+    ].join('\n');
+
+    const linkedInResult = parseLinkedInConnectionsCsv(spanishCsv);
+    expect(linkedInResult.profiles).toHaveLength(1);
+    expect(linkedInResult.profiles[0]).toMatchObject({
+      handle: 'ana-cruz',
+      displayName: 'Ana De la "Cruz"',
+      company: 'Estudio\nNorte',
+      position: 'Socia',
+      email: 'ana@ejemplo.ar',
+    });
+    expect(linkedInResult.warnings[0]).toMatch(/omitieron 1 filas/i);
+
+    const xPart1 = `window.YTD.following.part1 = [
+      { "following": { "accountId": "111", "screenName": "@sofia_dev" } },
+      { "following": { "accountId": "../evil", "userLink": "javascript:alert(1)" } }
+    ];`;
+    const xResult = parseXFollowingJs(xPart1);
+    expect(xResult.profiles).toHaveLength(2);
+    expect(xResult.profiles[0]).toMatchObject({
+      handle: 'sofia_dev',
+      url: 'https://x.com/sofia_dev',
+    });
+    expect(xResult.profiles[1].url).toBe('');
+    expect(parseXFollowingJs('window.YTD.following.part0 = {"not":"array"}').warnings[0]).toMatch(
+      /lista válida/i,
+    );
+  });
+
+  it('enforces ZIP bomb entry size limits, entry count limits, and warns on empty or unrelated archives', () => {
+    expect(parseSocialExportBytes('empty.json', new Uint8Array()).warnings[0]).toMatch(/vacío/i);
+
+    const unrelatedZip = zipSync({
+      'notes/readme.txt': strToU8('hola'),
+    });
+    expect(parseSocialExportBytes('unrelated.zip', unrelatedZip).warnings[0]).toMatch(
+      /No se encontró/i,
+    );
+
+    // Highly compressible payload exceeding MAX_EXTRACTED_ENTRY_BYTES (ZIP bomb simulation)
+    const oversizedPayload = new Uint8Array(MAX_EXTRACTED_ENTRY_BYTES + 1024);
+    oversizedPayload.fill(0x20);
+    const bombZip = zipSync({
+      'connections/following.json': oversizedPayload,
+    });
+    expect(bombZip.byteLength).toBeLessThan(100_000);
+
+    const bombResult = parseSocialExportBytes('bomb.zip', bombZip);
+    expect(bombResult.profiles).toEqual([]);
+    expect(bombResult.warnings[0]).toMatch(/límite seguro de tamaño/i);
+
+    const manyEntries: Record<string, Uint8Array> = {};
+    for (let index = 0; index < MAX_EXTRACTED_ENTRIES + 2; index += 1) {
+      manyEntries[`dir${index}/following.json`] = strToU8(
+        JSON.stringify({
+          relationships_following: [
+            {
+              title: `user_${index}`,
+              string_list_data: [{ href: `https://www.instagram.com/_u/user_${index}` }],
+            },
+          ],
+        }),
+      );
+    }
+    const manyEntriesZip = zipSync(manyEntries);
+    const manyResult = parseSocialExportBytes('many.zip', manyEntriesZip);
+    expect(manyResult.profiles).toHaveLength(MAX_EXTRACTED_ENTRIES);
+    expect(manyResult.warnings.some((warning) => /límite de extracción segura/i.test(warning))).toBe(
+      true,
+    );
   });
 });

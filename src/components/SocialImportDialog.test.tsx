@@ -287,4 +287,85 @@ describe('Social export importer, confirmation queue, GitHub/Bluesky lookup, and
       'https://github.com/safeuser',
     );
   });
+
+  it('fetches Bluesky public profile, archives cdn.bsky.app avatar via PhotoStore without hotlinking, and renders safe badge', async () => {
+    const repository = new InMemoryGraphRepository();
+    const photoStore = new InMemoryPhotoStore();
+    const fixture = createSampleGraphFixture();
+    await repository.save('uid-bsky', {
+      ...createEmptyStoredGraph('2026-12-16T15:00:00.000Z'),
+      contacts: fixture.contacts.slice(0, 2),
+      edges: fixture.edges.slice(0, 1),
+      positions: {
+        'contact-1': { x: 200, y: 200 },
+        'contact-2': { x: 460, y: 200 },
+      },
+      socialLinks: {},
+    });
+
+    const authService = createSignedInAuth({
+      uid: 'uid-bsky',
+      displayName: 'Ariel',
+      email: 'ariel@example.com',
+      photoURL: null,
+    });
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            handle: 'sofia.bsky.social',
+            displayName: 'Sofía Méndez',
+            description: 'Editora',
+            avatar: 'https://cdn.bsky.app/img/avatar/plain/did:plc:sofia/cid@jpeg',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(VALID_JPEG_BYTES, {
+          status: 200,
+          headers: { 'Content-Type': 'image/jpeg' },
+        }),
+      );
+
+    render(<App cloudOptions={{ authService, graphRepository: repository }} photoStore={photoStore} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('2 contactos')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Vincular' }));
+    fireEvent.change(screen.getByLabelText('Red pública'), { target: { value: 'bluesky' } });
+    fireEvent.change(screen.getByLabelText('Handle o usuario público'), {
+      target: { value: 'sofia' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar perfil público' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('@sofia.bsky.social')).toBeInTheDocument();
+      expect(screen.getByLabelText('Contacto a vincular')).toHaveValue('contact-2');
+    });
+
+    // Matching engine pre-selects Sofía Méndez (contact-2)
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar vínculo' }));
+
+    await waitFor(async () => {
+      const archived = await photoStore.listByUser('uid-bsky');
+      expect(archived).toHaveLength(1);
+      expect(archived[0].contactId).toBe('contact-2');
+
+      const saved = await repository.load('uid-bsky');
+      const sofia = saved?.contacts.find((contact) => contact.id === 'contact-2');
+      expect(sofia?.photoUrl).toBeNull();
+      expect(sofia?.photoBase64).toMatch(/^data:image\/jpeg;base64,/);
+      expect(saved?.socialLinks['contact-2']?.[0]).toMatchObject({
+        platform: 'bluesky',
+        handle: 'sofia.bsky.social',
+        url: 'https://bsky.app/profile/sofia.bsky.social',
+      });
+    });
+
+    expect(document.querySelector('img[src*="cdn.bsky.app"]')).toBeNull();
+  });
 });
