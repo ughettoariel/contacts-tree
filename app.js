@@ -10,7 +10,7 @@ import {
   findCoupleBranches,
   isPartnerLabel,
   createInitialDemoData
-} from './data-model.js';
+} from './data-model.js?v=3';
 import {
   hasActiveGoogleToken,
   requestGoogleAccessToken,
@@ -112,7 +112,7 @@ document.addEventListener('invalid', (event) => {
 // localStorage keys (only non-sensitive UI state and public Client ID; never OAuth tokens)
 const STORAGE_KEYS = {
   clientId: 'contacts_tree_google_client_id',
-  demoBucket: 'contacts_tree_demo_v2',
+  demoBucket: 'contacts_tree_demo_v4',
   googlePositions: 'contacts_tree_google_positions_v1',
   googleEdges: 'contacts_tree_google_edges_v1',
   googleOnMap: 'contacts_tree_google_onmap_v1',
@@ -174,6 +174,7 @@ const buckets = {
 const state = {
   activeMode: 'demo',
   layoutMode: 'graph',
+  inspectorTab: 'relations',
   coupleBranchesEnabled: true,
   trayOpen: true,
   trayFilter: 'unlinked',
@@ -266,6 +267,10 @@ const inspectorAvatar = document.getElementById('inspector-avatar');
 const inspectorName = document.getElementById('inspector-name');
 const inspectorSubtitle = document.getElementById('inspector-subtitle');
 const inspectorAccount = document.getElementById('inspector-account');
+const tabRelationsBtn = document.getElementById('tab-relations-btn');
+const tabDetailsBtn = document.getElementById('tab-details-btn');
+const panelRelations = document.getElementById('panel-relations');
+const panelDetails = document.getElementById('panel-details');
 const relationsList = document.getElementById('relations-list');
 const relationsCount = document.getElementById('relations-count');
 const relationsEmpty = document.getElementById('relations-empty');
@@ -443,6 +448,9 @@ function ensureOnMap(contactId, dropCoords = null) {
 
 function applyCamera() {
   world.style.transform = `translate(${state.camera.x}px, ${state.camera.y}px) scale(${state.camera.scale})`;
+  // Keep + port controls at least 24px physical target size even when canvas is zoomed out
+  const portScale = Math.min(1.45, Math.max(1, 0.98 / Math.max(state.camera.scale, 0.5)));
+  world.style.setProperty('--port-scale', portScale.toFixed(3));
 }
 
 function screenToWorld(clientX, clientY) {
@@ -584,20 +592,24 @@ function fitToView() {
   for (const c of contacts) {
     const p = positions[c.id];
     if (!p) continue;
-    minX = Math.min(minX, p.x - 110);
-    maxX = Math.max(maxX, p.x + 110);
-    minY = Math.min(minY, p.y - 50);
-    maxY = Math.max(maxY, p.y + 50);
+    minX = Math.min(minX, p.x - 102);
+    maxX = Math.max(maxX, p.x + 102);
+    minY = Math.min(minY, p.y - 44);
+    maxY = Math.max(maxY, p.y + 44);
   }
   if (!Number.isFinite(minX)) return;
   const rect = viewport.getBoundingClientRect();
-  const pad = 64;
+  const padX = 36;
+  const padTop = 36;
+  const padBottom = 86;
   const width = Math.max(maxX - minX, 260);
   const height = Math.max(maxY - minY, 200);
-  const scale = Math.min(1.12, Math.max(0.35, Math.min((rect.width - pad * 2) / width, (rect.height - pad * 2) / height)));
+  const availW = Math.max(rect.width - padX * 2, 200);
+  const availH = Math.max(rect.height - padTop - padBottom, 200);
+  const scale = Math.min(1.04, Math.max(0.55, Math.min(availW / width, availH / height)));
   state.camera.scale = scale;
-  state.camera.x = Math.round((rect.width - width * scale) / 2 - minX * scale);
-  state.camera.y = Math.round((rect.height - height * scale) / 2 - minY * scale);
+  state.camera.x = Math.round(padX + (availW - width * scale) / 2 - minX * scale);
+  state.camera.y = Math.round(padTop + (availH - height * scale) / 2 - minY * scale);
   applyCamera();
 }
 
@@ -613,6 +625,7 @@ function renderTray() {
   toggleTrayBtn.setAttribute('aria-pressed', String(state.trayOpen));
 
   const bucket = currentBucket();
+  traySearchInput.hidden = bucket.contacts.length <= 18;
   const connectedIds = new Set();
   for (const e of bucket.edges) {
     connectedIds.add(e.fromId);
@@ -767,7 +780,7 @@ function renderEdges() {
       );
       const cls = touchesPartner ? 'is-highlighted' : selectedId ? 'is-dimmed' : '';
 
-      // Partner horizontal bar
+      // Partner horizontal bar (place label cleanly above the center hub dot)
       const partnerLabel = getRelationInfo(branch.partnerEdge.fromLabel).label;
       edgesSvg.append(createSvgEdgeGroup(
         svgNS,
@@ -775,7 +788,7 @@ function renderEdges() {
         EDGE_COLORS.partner,
         partnerLabel,
         hubX,
-        hubY - 18,
+        hubY - 22,
         branch.partnerEdge,
         cls
       ));
@@ -784,8 +797,8 @@ function renderEdges() {
       const avgChildY = childPositions.reduce((sum, p) => sum + p.y, 0) / childPositions.length;
       const goingDown = avgChildY >= hubY;
       const branchY = Math.round(goingDown
-        ? hubY + Math.max(58, (Math.min(...childPositions.map((p) => p.y)) - hubY) * 0.52)
-        : hubY - Math.max(58, (hubY - Math.max(...childPositions.map((p) => p.y))) * 0.52));
+        ? hubY + Math.max(58, (Math.min(...childPositions.map((p) => p.y)) - hubY) * 0.54)
+        : hubY - Math.max(58, (hubY - Math.max(...childPositions.map((p) => p.y))) * 0.54));
 
       const xs = childPositions.map((p) => p.x);
       const leftX = Math.min(...xs, hubX);
@@ -797,7 +810,9 @@ function renderEdges() {
         familyPath += ` M ${cp.x} ${branchY} L ${cp.x} ${cp.y}`;
       }
 
-      const childrenLabel = childPositions.length > 1 ? 'Hijos' : getRelationInfo(branch.sampleChildEdge?.fromLabel || 'Hijo').label;
+      const childrenLabel = childPositions.length > 1
+        ? 'Hijos'
+        : (branch.childIds.includes(selectedId) ? 'Padres' : 'Hijo/a');
       edgesSvg.append(createSvgEdgeGroup(
         svgNS,
         familyPath,
@@ -1322,6 +1337,9 @@ function renderInspector() {
       if (state.layoutMode === 'tree') {
         state.treeRootId = other.id;
         renderAll({ autoFit: true });
+setInspectorTab('relations');
+requestAnimationFrame(() => fitToView());
+window.addEventListener('resize', () => fitToView());
       }
     });
 
@@ -1416,6 +1434,9 @@ function setLayoutMode(mode) {
   }
   closeInlinePopover();
   renderAll({ autoFit: true });
+setInspectorTab('relations');
+requestAnimationFrame(() => fitToView());
+window.addEventListener('resize', () => fitToView());
 }
 
 function enterConnectMode(fromId, presetKey = null) {
@@ -1485,6 +1506,9 @@ async function doGooglePull({ interactive = false } = {}) {
   state.trayOpen = true;
   persistActiveBucket();
   renderAll({ autoFit: true });
+setInspectorTab('relations');
+requestAnimationFrame(() => fitToView());
+window.addEventListener('resize', () => fitToView());
 }
 
 function openGoogleConnectDialog() {
@@ -1518,6 +1542,9 @@ async function importVCardFile(file) {
   state.trayOpen = true;
   persistActiveBucket();
   renderAll({ autoFit: true });
+setInspectorTab('relations');
+requestAnimationFrame(() => fitToView());
+window.addEventListener('resize', () => fitToView());
   showToast(`Se importaron ${parsed.length} contactos desde vCard.`);
 }
 
@@ -1894,9 +1921,25 @@ confirmSyncBtn.addEventListener('click', async () => {
 });
 
 // Controls & event listeners
+function setInspectorTab(tab) {
+  state.inspectorTab = tab === 'details' ? 'details' : 'relations';
+  const showRelations = state.inspectorTab === 'relations';
+  tabRelationsBtn.classList.toggle('is-active', showRelations);
+  tabRelationsBtn.setAttribute('aria-selected', String(showRelations));
+  panelRelations.hidden = !showRelations;
+
+  tabDetailsBtn.classList.toggle('is-active', !showRelations);
+  tabDetailsBtn.setAttribute('aria-selected', String(!showRelations));
+  panelDetails.hidden = showRelations;
+}
+
+tabRelationsBtn.addEventListener('click', () => setInspectorTab('relations'));
+tabDetailsBtn.addEventListener('click', () => setInspectorTab('details'));
+
 toggleTrayBtn.addEventListener('click', () => {
   state.trayOpen = !state.trayOpen;
   renderTray();
+  requestAnimationFrame(fitToView);
 });
 
 traySearchInput.addEventListener('input', () => {
@@ -1922,6 +1965,9 @@ sourceSelect.addEventListener('change', () => {
     }
     state.activeMode = 'google';
     renderAll({ autoFit: true });
+setInspectorTab('relations');
+requestAnimationFrame(() => fitToView());
+window.addEventListener('resize', () => fitToView());
     return;
   }
   if (mode === 'vcard') {
@@ -1931,10 +1977,16 @@ sourceSelect.addEventListener('change', () => {
     }
     state.activeMode = 'vcard';
     renderAll({ autoFit: true });
+setInspectorTab('relations');
+requestAnimationFrame(() => fitToView());
+window.addEventListener('resize', () => fitToView());
     return;
   }
   state.activeMode = 'demo';
   renderAll({ autoFit: true });
+setInspectorTab('relations');
+requestAnimationFrame(() => fitToView());
+window.addEventListener('resize', () => fitToView());
 });
 
 document.querySelectorAll('input[name="layout-mode"]').forEach((input) => {
@@ -1972,6 +2024,9 @@ document.getElementById('reset-demo-btn').addEventListener('click', () => {
   buckets.demo = fresh;
   persistActiveBucket();
   renderAll({ autoFit: true });
+setInspectorTab('relations');
+requestAnimationFrame(() => fitToView());
+window.addEventListener('resize', () => fitToView());
   showToast('Datos de prueba restaurados.');
 });
 
@@ -1992,6 +2047,9 @@ document.getElementById('signout-google-btn').addEventListener('click', () => {
   buckets.google.baselineContacts = [];
   state.activeMode = 'demo';
   renderAll({ autoFit: true });
+setInspectorTab('relations');
+requestAnimationFrame(() => fitToView());
+window.addEventListener('resize', () => fitToView());
   showToast('Sesión de Google cerrada.');
 });
 
@@ -2089,6 +2147,9 @@ searchInput.addEventListener('input', () => {
       if (state.layoutMode === 'tree') {
         state.treeRootId = contact.id;
         renderAll({ autoFit: true });
+setInspectorTab('relations');
+requestAnimationFrame(() => fitToView());
+window.addEventListener('resize', () => fitToView());
       } else {
         const pos = currentBucket().positions[contact.id];
         if (pos) {
@@ -2192,3 +2253,6 @@ if (urlClientId) {
 }
 
 renderAll({ autoFit: true });
+setInspectorTab('relations');
+requestAnimationFrame(() => fitToView());
+window.addEventListener('resize', () => fitToView());

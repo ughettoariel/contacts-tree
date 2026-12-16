@@ -518,17 +518,17 @@ export function createInitialDemoData() {
   ];
 
   const positions = {
-    'demo-1': { x: 460, y: 290 },
-    'demo-2': { x: 750, y: 290 },
-    'demo-3': { x: 510, y: 475 },
-    'demo-11': { x: 705, y: 475 },
-    'demo-4': { x: 215, y: 235 },
-    'demo-5': { x: 355, y: 95 },
-    'demo-6': { x: 615, y: 95 },
-    'demo-7': { x: 225, y: 425 },
-    'demo-8': { x: 335, y: 555 },
-    'demo-9': { x: 70, y: 545 },
-    'demo-10': { x: 985, y: 290 }
+    'demo-5': { x: 340, y: 90 },
+    'demo-6': { x: 600, y: 90 },
+    'demo-4': { x: 185, y: 245 },
+    'demo-1': { x: 470, y: 270 },
+    'demo-2': { x: 755, y: 270 },
+    'demo-10': { x: 830, y: 115 },
+    'demo-3': { x: 510, y: 455 },
+    'demo-11': { x: 715, y: 455 },
+    'demo-7': { x: 215, y: 410 },
+    'demo-8': { x: 335, y: 545 },
+    'demo-9': { x: 120, y: 545 }
   };
 
   syncRelationsArrayFromEdges(contacts, edges);

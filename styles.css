@@ -289,16 +289,20 @@ textarea:focus-visible,
 }
 
 .btn-primary:disabled {
-  opacity: 0.45;
+  background: var(--bg-subtle);
+  border-color: var(--border);
+  color: var(--text-secondary);
+  opacity: 1;
   cursor: not-allowed;
 }
 
 .btn-secondary {
   height: 36px;
   padding: 0 12px;
-  border: 1px solid var(--border-control);
+  border: 1px solid var(--border-strong);
   background: var(--bg-surface);
   color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .btn-text {
@@ -322,9 +326,10 @@ textarea:focus-visible,
   height: 34px;
   min-width: 34px;
   padding: 0 8px;
-  border: 1px solid var(--border-control);
+  border: 1px solid var(--border-strong);
   background: var(--bg-surface);
   color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .icon-btn[aria-pressed="true"] {
@@ -495,7 +500,7 @@ textarea:focus-visible,
   height: 30px;
   padding: 0 9px;
   border-radius: 7px;
-  border: 1px solid var(--border-control);
+  border: 1px solid var(--border-strong);
   background: var(--bg-surface);
   color: var(--accent);
   font-size: var(--text-sm);
@@ -592,7 +597,7 @@ textarea:focus-visible,
 }
 
 .edge-group.is-dimmed .edge-path {
-  opacity: 0.18;
+  opacity: 0.34;
 }
 
 .edge-group.is-highlighted .edge-path {
@@ -683,7 +688,7 @@ textarea:focus-visible,
 }
 
 .node-card.is-dimmed {
-  opacity: 0.36;
+  opacity: 0.62;
 }
 
 .node-card.has-pending {
@@ -714,16 +719,16 @@ textarea:focus-visible,
   line-height: 18px;
 }
 
-/* Magnetic + ports on selected node */
+/* Magnetic + ports on selected node: keep >= 24px physical hit area even when zoomed out */
 .node-port {
   position: absolute;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   border: 1.5px solid var(--accent);
   background: var(--bg-surface);
   color: var(--accent);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   line-height: 1;
   display: flex;
@@ -731,20 +736,21 @@ textarea:focus-visible,
   justify-content: center;
   cursor: crosshair;
   padding: 0;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
+  transform: scale(var(--port-scale, 1));
   transition: transform 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease);
 }
 
-.node-port-top { top: -13px; left: calc(50% - 12px); }
-.node-port-right { right: -13px; top: calc(50% - 12px); }
-.node-port-bottom { bottom: -13px; left: calc(50% - 12px); }
-.node-port-left { left: -13px; top: calc(50% - 12px); }
+.node-port-top { top: -18px; left: calc(50% - 13px); }
+.node-port-right { right: -18px; top: calc(50% - 13px); }
+.node-port-bottom { bottom: -18px; left: calc(50% - 13px); }
+.node-port-left { left: -18px; top: calc(50% - 13px); }
 
 @media (hover: hover) and (pointer: fine) {
   .node-port:hover {
     background: var(--accent);
     color: #ffffff;
-    transform: scale(1.12);
+    transform: scale(calc(var(--port-scale, 1) * 1.12));
   }
 }
 
@@ -1012,6 +1018,45 @@ textarea:focus-visible,
   color: var(--text-secondary);
 }
 
+.inspector-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--border);
+  margin: 4px 0 0;
+}
+
+.inspector-tab {
+  position: relative;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 10px 8px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: color 150ms var(--ease), border-color 150ms var(--ease);
+}
+
+.inspector-tab.is-active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.tab-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.inspector-tab.is-active .tab-count {
+  color: var(--accent);
+}
+
 .inspector-section {
   padding: 14px 0;
   border-bottom: 1px solid var(--border);
@@ -1048,7 +1093,6 @@ textarea:focus-visible,
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 
 .relation-row {
@@ -1056,9 +1100,12 @@ textarea:focus-visible,
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--bg-canvas);
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.relation-row:last-child {
+  border-bottom: 0;
 }
 
 .relation-info {

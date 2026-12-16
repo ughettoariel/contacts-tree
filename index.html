@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=2">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -82,7 +82,7 @@
         <legend class="visually-hidden">Filtro de bandeja</legend>
         <label class="segmented-option">
           <input type="radio" name="tray-filter" value="unlinked" checked>
-          <span>Sin vínculos</span>
+          <span>Libres</span>
         </label>
         <label class="segmented-option">
           <input type="radio" name="tray-filter" value="nophoto">
@@ -170,35 +170,43 @@
           </div>
         </div>
 
-        <section class="inspector-section" aria-labelledby="quick-connect-heading">
-          <div class="section-header-row">
-            <h3 class="subsection-title" id="quick-connect-heading">Conectar rápido</h3>
-            <button type="button" class="btn-text btn-compact" id="focus-tree-btn">Centrar árbol</button>
-          </div>
-          <div class="quick-rel-buttons">
-            <button type="button" class="btn-secondary" data-quick-rel="father">+ Padre</button>
-            <button type="button" class="btn-secondary" data-quick-rel="spouse">+ Pareja</button>
-            <button type="button" class="btn-secondary" data-quick-rel="Hijo">+ Hijo</button>
-            <button type="button" class="btn-secondary" data-quick-rel="friend">+ Amigo</button>
-          </div>
-        </section>
+        <div class="inspector-tabs" role="tablist" aria-label="Secciones de la ficha">
+          <button type="button" class="inspector-tab is-active" role="tab" id="tab-relations-btn" aria-selected="true" aria-controls="panel-relations">
+            Conexiones <span class="tab-count" id="relations-count">0</span>
+          </button>
+          <button type="button" class="inspector-tab" role="tab" id="tab-details-btn" aria-selected="false" aria-controls="panel-details">
+            Editar ficha <span class="dirty-indicator" id="card-dirty-indicator" hidden>Sin guardar</span>
+          </button>
+        </div>
 
-        <section class="inspector-section" aria-labelledby="relations-heading">
-          <div class="section-header-row">
-            <h3 class="subsection-title" id="relations-heading">Conexiones bidireccionales</h3>
-            <span class="count-meta" id="relations-count">0</span>
-          </div>
-          <ul class="relations-list" id="relations-list"></ul>
-          <p class="muted-copy" id="relations-empty" hidden>Todavía no tiene conexiones. Arrastrá desde un botón + de su tarjeta o tocá un botón de arriba.</p>
-        </section>
+        <div id="panel-relations" role="tabpanel" aria-labelledby="tab-relations-btn">
+          <section class="inspector-section" aria-labelledby="quick-connect-heading">
+            <div class="section-header-row">
+              <h3 class="subsection-title" id="quick-connect-heading">Conectar rápido</h3>
+              <button type="button" class="btn-text btn-compact" id="focus-tree-btn">Centrar árbol</button>
+            </div>
+            <div class="quick-rel-buttons">
+              <button type="button" class="btn-secondary" data-quick-rel="father">+ Padre</button>
+              <button type="button" class="btn-secondary" data-quick-rel="spouse">+ Pareja</button>
+              <button type="button" class="btn-secondary" data-quick-rel="Hijo">+ Hijo</button>
+              <button type="button" class="btn-secondary" data-quick-rel="friend">+ Amigo</button>
+            </div>
+          </section>
 
-        <section class="inspector-section" aria-labelledby="card-form-heading">
-          <div class="section-header-row">
-            <h3 class="subsection-title" id="card-form-heading">Datos de la ficha</h3>
-            <span class="dirty-indicator" id="card-dirty-indicator" hidden>Sin guardar</span>
-          </div>
+          <section class="inspector-section" aria-labelledby="relations-heading">
+            <div class="section-header-row">
+              <h3 class="subsection-title" id="relations-heading">Vínculos bidireccionales</h3>
+            </div>
+            <ul class="relations-list" id="relations-list"></ul>
+            <p class="muted-copy" id="relations-empty" hidden>Todavía no tiene conexiones. Arrastrá desde un botón + de su tarjeta o tocá un botón de arriba.</p>
+          </section>
+        </div>
 
-          <form id="card-form" class="card-form" novalidate>
+        <div id="panel-details" role="tabpanel" aria-labelledby="tab-details-btn" hidden>
+          <section class="inspector-section" aria-labelledby="card-form-heading">
+            <h3 class="visually-hidden" id="card-form-heading">Datos de la ficha</h3>
+
+            <form id="card-form" class="card-form" novalidate>
             <div class="field-row">
               <div class="field">
                 <label for="field-given-name">Nombre</label>
@@ -261,6 +269,7 @@
             </div>
           </form>
         </section>
+        </div>
 
         <div class="inspector-footer" id="demo-footer">
           <button type="button" class="btn-text" id="reset-demo-btn">Restaurar datos de prueba</button>
@@ -463,6 +472,6 @@
   <p class="visually-hidden">Anuncios de estado</p>
   <div id="live-announcer" class="visually-hidden" aria-live="polite"></div>
 
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=3"></script>
 </body>
 </html>
