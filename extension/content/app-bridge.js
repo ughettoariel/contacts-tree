@@ -45,12 +45,21 @@
     if (typeof payload.profileUrl !== 'string' || containsBlockedCdnUrl(payload.profileUrl)) {
       return false;
     }
-    if ('photoUrl' in payload || 'avatarUrl' in payload || 'imageUrl' in payload) {
+    if (
+      'photoUrl' in payload ||
+      'avatarUrl' in payload ||
+      'imageUrl' in payload ||
+      'cdnUrl' in payload
+    ) {
       return false;
     }
     if (payload.photo !== null && payload.photo !== undefined) {
       if (
         typeof payload.photo !== 'object' ||
+        'photoUrl' in payload.photo ||
+        'avatarUrl' in payload.photo ||
+        'imageUrl' in payload.photo ||
+        'cdnUrl' in payload.photo ||
         payload.photo.mimeType !== 'image/jpeg' ||
         !Number.isInteger(payload.photo.width) ||
         !Number.isInteger(payload.photo.height) ||

@@ -101,6 +101,17 @@ describe('extensionCapture boundary validation and security', () => {
     );
     expect(wrongSourceResult).toBeNull();
 
+    const opaqueOriginResult = parseExtensionCaptureMessageEvent(
+      {
+        origin: 'null',
+        source: window,
+        data: validEnvelope,
+      },
+      'null',
+      window,
+    );
+    expect(opaqueOriginResult).toBeNull();
+
     const accepted = parseExtensionCaptureMessageEvent(
       {
         origin: 'https://contacts-tree.vercel.app',

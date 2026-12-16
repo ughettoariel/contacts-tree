@@ -177,22 +177,124 @@
     }
   }
 
-  function waitForTabComplete(tabId) {
+  function createTabAndWaitForComplete(url) {
     return new Promise((resolve, reject) => {
+      const completedTabIds = new Set();
+      let targetTabId = null;
+      let createdTabRef = null;
+      let settled = false;
+
       const timeoutId = window.setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        settled = true;
         chrome.tabs.onUpdated.removeListener(onUpdated);
         reject(new Error('Contacts Tree tardó demasiado en abrirse.'));
       }, 12000);
 
+      function finish(tab) {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        window.clearTimeout(timeoutId);
+        chrome.tabs.onUpdated.removeListener(onUpdated);
+        resolve(tab);
+      }
+
+      function fail(error) {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        window.clearTimeout(timeoutId);
+        chrome.tabs.onUpdated.removeListener(onUpdated);
+        reject(error);
+      }
+
+      function onUpdated(updatedTabId, changeInfo) {
+        if (changeInfo.status !== 'complete') {
+          return;
+        }
+        if (targetTabId !== null && updatedTabId === targetTabId) {
+          finish(createdTabRef || { id: targetTabId, status: 'complete' });
+        } else {
+          completedTabIds.add(updatedTabId);
+        }
+      }
+
+      // Attach listener before tabs.create so fast-loading tabs cannot miss the complete event.
+      chrome.tabs.onUpdated.addListener(onUpdated);
+
+      Promise.resolve(chrome.tabs.create({ url, active: false }))
+        .then((createdTab) => {
+          if (!createdTab || typeof createdTab.id !== 'number') {
+            fail(new Error('No se pudo abrir la pestaña de Contacts Tree.'));
+            return;
+          }
+          createdTabRef = createdTab;
+          targetTabId = createdTab.id;
+          if (createdTab.status === 'complete' || completedTabIds.has(createdTab.id)) {
+            finish(createdTab);
+          }
+        })
+        .catch((error) => {
+          fail(error);
+        });
+    });
+  }
+
+  function waitForTabComplete(tab) {
+    if (!tab || typeof tab.id !== 'number') {
+      return Promise.reject(new Error('No se pudo abrir la pestaña de Contacts Tree.'));
+    }
+    if (tab.status === 'complete') {
+      return Promise.resolve();
+    }
+
+    const tabId = tab.id;
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timeoutId = window.setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        chrome.tabs.onUpdated.removeListener(onUpdated);
+        reject(new Error('Contacts Tree tardó demasiado en abrirse.'));
+      }, 12000);
+
+      function finish() {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        window.clearTimeout(timeoutId);
+        chrome.tabs.onUpdated.removeListener(onUpdated);
+        resolve();
+      }
+
       function onUpdated(updatedTabId, changeInfo) {
         if (updatedTabId === tabId && changeInfo.status === 'complete') {
-          window.clearTimeout(timeoutId);
-          chrome.tabs.onUpdated.removeListener(onUpdated);
-          resolve();
+          finish();
         }
       }
 
       chrome.tabs.onUpdated.addListener(onUpdated);
+
+      // Guard against the tab finishing before the listener attached.
+      if (typeof chrome.tabs.get === 'function') {
+        Promise.resolve(chrome.tabs.get(tabId))
+          .then((currentTab) => {
+            if (currentTab && currentTab.status === 'complete') {
+              finish();
+            }
+          })
+          .catch(() => {
+            // Rely on onUpdated or timeout if get is unavailable.
+          });
+      }
     });
   }
 
@@ -215,13 +317,11 @@
       const matchingTabs = await chrome.tabs.query({ url: `${targetOrigin}/*` });
       let destinationTab = matchingTabs[0] || null;
 
-      if (destinationTab && typeof destinationTab.id === 'number') {
-        await chrome.tabs.update(destinationTab.id, { active: true });
-      } else {
-        destinationTab = await chrome.tabs.create({ url: `${targetOrigin}/` });
-        if (typeof destinationTab.id === 'number') {
-          await waitForTabComplete(destinationTab.id);
-        }
+      // Keep the popup open until delivery succeeds; activating another tab closes MV3 popups.
+      if (!destinationTab || typeof destinationTab.id !== 'number') {
+        destinationTab = await createTabAndWaitForComplete(`${targetOrigin}/`);
+      } else if (destinationTab.status && destinationTab.status !== 'complete') {
+        await waitForTabComplete(destinationTab);
       }
 
       if (!destinationTab || typeof destinationTab.id !== 'number') {
@@ -238,6 +338,7 @@
         );
       }
 
+      await chrome.tabs.update(destinationTab.id, { active: true });
       showFeedback('Captura enviada a Contacts Tree. Revisala y vinculala en la app.', 'success');
     } catch (error) {
       showFeedback(

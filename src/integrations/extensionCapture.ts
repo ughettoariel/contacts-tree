@@ -378,8 +378,8 @@ export function parseExtensionCaptureMessageEvent(
   expectedOrigin: string,
   expectedSource: Window | null,
 ): CapturedProfilePayload | null {
-  // Reject any cross-origin frame or popup message; extension bridge posts strictly to same-origin window.
-  if (!expectedOrigin || event.origin !== expectedOrigin) {
+  // Reject any cross-origin, opaque ("null"), frame, or popup message; extension bridge posts strictly to same-origin window.
+  if (!expectedOrigin || expectedOrigin === 'null' || event.origin !== expectedOrigin) {
     return null;
   }
   if (!expectedSource || event.source !== expectedSource) {
