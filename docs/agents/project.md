@@ -1,16 +1,17 @@
 # Project
 
-Checks: node --check data-model.js && node --check vcard.js && node --check google-api.js && node --check app.js
-Fast checks: node --check data-model.js && node --check vcard.js && node --check google-api.js && node --check app.js
-UI paths: src/, index.html, styles.css, app.js
+Checks: npm run check
+Fast checks: npm run typecheck && npm run lint && npm test
+Worktree install: npm ci
+UI paths: src/, index.html, public/
 Tickets: github
 Sensitive paths: .github/workflows, firestore.rules, src/adapters/, src/auth/, extension/manifest.json, package.json, AGENTS.md, docs/agents/project.md, docs/product-decisions.md
-Run: python3 -m http.server 0 --bind 127.0.0.1
+Run: npm run dev
 Max concurrent workers: 2
 
 ## Known behaviors
 
-- Until issue #1 scaffolds the React, TypeScript, Vite, and Vitest project, syntax checks run directly with `node --check` on the root static prototype files. Issue #1 updates `Checks:`, `Fast checks:`, `Worktree install:`, and `Run:` to the npm/Vite toolchain.
+- `npm run check` runs TypeScript typechecking (`tsc`), ESLint, Vitest unit tests, and `vite build`.
 - User-facing UI text is written in Spanish; code, tests, docs, commits, and GitHub issues are written in English.
 - Contact sync uses Google People API (`https://www.googleapis.com/auth/contacts`, Sensitive scope, no CASA audit) and archives profile photos via `PhotoStore` (defaulting to Google Drive `drive.file`) so external social CDN URLs are never hotlinked.
 
