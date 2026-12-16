@@ -1171,16 +1171,23 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     contactId: string,
     avatarUrl: string,
   ): Promise<ArchivedPhoto> {
-    const archived = await archiveSocialAvatar({
-      photoStore: activePhotoStore,
-      userId: activePhotoUserId,
-      contactId,
-      avatarUrl,
-    });
-    if (archived.dataUrl) {
-      handleUpdateContactPhoto(contactId, archived.dataUrl);
+    try {
+      const archived = await archiveSocialAvatar({
+        photoStore: activePhotoStore,
+        userId: activePhotoUserId,
+        contactId,
+        avatarUrl,
+      });
+      if (archived.dataUrl) {
+        handleUpdateContactPhoto(contactId, archived.dataUrl);
+      }
+      return archived;
+    } catch (error) {
+      if (isGoogleTokenExpiredError(error)) {
+        setGoogleTokenExpired(true);
+      }
+      throw error;
     }
-    return archived;
   }
 
   useEffect(() => {

@@ -190,4 +190,26 @@ describe('GitHub and Bluesky public lookup and PhotoStore avatar archival', () =
     ).rejects.toThrow(/JPEG de 512/i);
     expect(await photoStore.listByUser('uid-alice')).toEqual([]);
   });
+
+  it('normalizes Google People resourceName contact IDs (people/c1) before archiving avatars via PhotoStore', async () => {
+    const photoStore = new InMemoryPhotoStore();
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(VALID_JPEG_BYTES, {
+        status: 200,
+        headers: { 'Content-Type': 'image/jpeg' },
+      }),
+    );
+
+    const archived = await archiveSocialAvatar({
+      photoStore,
+      userId: 'uid-google',
+      contactId: 'people/c1',
+      avatarUrl: 'https://avatars.githubusercontent.com/u/42?v=4',
+      fetchImpl: fetchMock,
+    });
+
+    expect(archived.contactId).toBe('people_c1');
+    expect(archived.dataUrl).toMatch(/^data:image\/jpeg;base64,/);
+    expect(await photoStore.listByUser('uid-google')).toHaveLength(1);
+  });
 });

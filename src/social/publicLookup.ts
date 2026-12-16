@@ -1,5 +1,6 @@
 import {
   isBlockedSocialCdnUrl,
+  normalizePhotoContactId,
   PHOTO_MAX_BYTES,
   PHOTO_MAX_DIMENSION,
   PHOTO_MIME_TYPE,
@@ -403,7 +404,7 @@ export async function archiveSocialAvatar(
 
   return photoStore.archive({
     userId,
-    contactId,
+    contactId: normalizePhotoContactId(contactId),
     bytes: converted.bytes,
     mimeType: PHOTO_MIME_TYPE,
     width: converted.width,

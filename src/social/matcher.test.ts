@@ -220,4 +220,39 @@ describe('social matching engine', () => {
     });
     expect(contacts).toEqual(snapshotBefore);
   });
+
+  it('does not re-suggest a profile already confirmed on another contact with a similar name', () => {
+    const contacts: Contact[] = [
+      makeContact({
+        id: 'c-martin-1',
+        givenName: 'Martín',
+        familyName: 'Ríos',
+      }),
+      makeContact({
+        id: 'c-martin-2',
+        givenName: 'Martín',
+        familyName: 'Ríos López',
+      }),
+    ];
+
+    const profile: ParsedSocialProfile = {
+      platform: 'instagram',
+      handle: 'martin_rios',
+      displayName: 'Martin Rios',
+      url: 'https://www.instagram.com/martin_rios',
+    };
+
+    const existingLinks: VerifiedSocialLinksMap = {
+      'c-martin-1': [
+        {
+          platform: 'instagram',
+          handle: 'martin_rios',
+          url: 'https://www.instagram.com/martin_rios',
+          verifiedAt: '2026-12-16T00:00:00.000Z',
+        },
+      ],
+    };
+
+    expect(buildSocialMatchSuggestions(contacts, [profile], existingLinks)).toEqual([]);
+  });
 });

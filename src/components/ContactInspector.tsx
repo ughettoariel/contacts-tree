@@ -885,7 +885,7 @@ export function ContactInspector({
             <button
               type="button"
               className="btn btn-full"
-              disabled={isProcessingPhoto}
+              disabled={isProcessingPhoto || isUploadingPhoto}
               onClick={() => onOpenSocialImporter('lookup')}
             >
               Buscar avatar en GitHub o Bluesky
