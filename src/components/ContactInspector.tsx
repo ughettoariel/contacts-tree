@@ -8,6 +8,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
+import type { VerifiedSocialLink } from '../adapters';
 import {
   getContactFullName,
   getInverseRelationKey,
@@ -17,6 +18,11 @@ import {
   type PendingContactDiff,
   type RelationshipEdge,
 } from '../core';
+import {
+  formatExtensionPlatformLabel,
+  type CandidateContactPhoto,
+  type ExtensionPlatform,
+} from '../integrations';
 import { cropImageBlobToSquareJpeg, hasContactPhoto } from './avatarUtils';
 import { ContactAvatar } from './ContactAvatar';
 
@@ -40,6 +46,8 @@ interface ContactInspectorProps {
   allContactsById: ReadonlyMap<string, Contact>;
   edges: readonly RelationshipEdge[];
   pendingDiff?: PendingContactDiff | null;
+  verifiedSocialLinks?: readonly VerifiedSocialLink[];
+  candidatePhotos?: readonly CandidateContactPhoto[];
   isGoogleConnected?: boolean;
   isUploadingPhoto?: boolean;
   onSelectContact: (contactId: string) => void;
@@ -50,6 +58,9 @@ interface ContactInspectorProps {
   onUpdateContactPhoto: (contactId: string, photoBase64: string) => void;
   onProcessContactPhotoFile?: (contactId: string, file: File) => Promise<void>;
   onRemoveContactPhoto: (contactId: string) => void;
+  onApplyCandidatePhoto?: (contactId: string, candidateId: string) => Promise<void>;
+  onDismissCandidatePhoto?: (contactId: string, candidateId: string) => void;
+  onOpenExtensionCapture?: () => void;
   onReportError: (message: string) => void;
 }
 
@@ -92,6 +103,8 @@ export function ContactInspector({
   allContactsById,
   edges,
   pendingDiff,
+  verifiedSocialLinks = [],
+  candidatePhotos = [],
   isGoogleConnected = false,
   isUploadingPhoto = false,
   onSelectContact,
@@ -102,6 +115,9 @@ export function ContactInspector({
   onUpdateContactPhoto,
   onProcessContactPhotoFile,
   onRemoveContactPhoto,
+  onApplyCandidatePhoto,
+  onDismissCandidatePhoto,
+  onOpenExtensionCapture,
   onReportError,
 }: ContactInspectorProps) {
   const [activeTab, setActiveTab] = useState<InspectorTab>('connections');
@@ -806,6 +822,16 @@ export function ContactInspector({
             >
               Pegar desde portapapeles
             </button>
+            {onOpenExtensionCapture ? (
+              <button
+                type="button"
+                className="btn btn-full"
+                disabled={isProcessingPhoto || isUploadingPhoto}
+                onClick={onOpenExtensionCapture}
+              >
+                Recibir captura de extensión
+              </button>
+            ) : null}
             {contactHasPhoto ? (
               <button
                 type="button"
@@ -817,6 +843,109 @@ export function ContactInspector({
               </button>
             ) : null}
           </div>
+
+          {candidatePhotos.length > 0 ? (
+            <section
+              className="inspector-section inspector-divider"
+              aria-labelledby={`${fieldIdPrefix}-candidates-heading`}
+            >
+              <h3 id={`${fieldIdPrefix}-candidates-heading`} className="subsection-heading">
+                Fotos candidatas ({candidatePhotos.length})
+              </h3>
+              <ul className="candidate-photos-list" role="list">
+                {candidatePhotos.map((candidate) => (
+                  <li key={candidate.id} className="candidate-photo-card">
+                    <div className="candidate-photo-head">
+                      <img
+                        src={candidate.photoDataUrl}
+                        alt={`Foto candidata de ${fullName} desde ${formatExtensionPlatformLabel(candidate.platform)}`}
+                        width={52}
+                        height={52}
+                        className="candidate-photo-thumb"
+                      />
+                      <div className="candidate-photo-copy">
+                        <p className="candidate-photo-title">
+                          {formatExtensionPlatformLabel(candidate.platform)} · @{candidate.handle}
+                        </p>
+                        <p className="muted-text">
+                          {candidate.width}×{candidate.height} JPEG archivada en{' '}
+                          {candidate.archivedPhoto.provider === 'google-drive'
+                            ? 'Google Drive'
+                            : 'PhotoStore'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="candidate-photo-actions">
+                      {onApplyCandidatePhoto ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-compact"
+                          disabled={isProcessingPhoto || isUploadingPhoto}
+                          onClick={() => {
+                            void onApplyCandidatePhoto(selectedContact.id, candidate.id);
+                          }}
+                        >
+                          {isGoogleConnected ? 'Aplicar en Google Contacts' : 'Aplicar foto'}
+                        </button>
+                      ) : null}
+                      {onDismissCandidatePhoto ? (
+                        <button
+                          type="button"
+                          className="btn btn-compact btn-danger-subtle"
+                          disabled={isProcessingPhoto || isUploadingPhoto}
+                          onClick={() => onDismissCandidatePhoto(selectedContact.id, candidate.id)}
+                        >
+                          Descartar
+                        </button>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {verifiedSocialLinks.length > 0 ? (
+            <section
+              className="inspector-section inspector-divider"
+              aria-labelledby={`${fieldIdPrefix}-social-links-heading`}
+            >
+              <h3 id={`${fieldIdPrefix}-social-links-heading`} className="subsection-heading">
+                Perfiles vinculados ({verifiedSocialLinks.length})
+              </h3>
+              <ul className="verified-social-list" role="list">
+                {verifiedSocialLinks.map((socialLink) => {
+                  const platformLabel =
+                    socialLink.platform === 'instagram' ||
+                    socialLink.platform === 'linkedin' ||
+                    socialLink.platform === 'x' ||
+                    socialLink.platform === 'facebook'
+                      ? formatExtensionPlatformLabel(socialLink.platform as ExtensionPlatform)
+                      : socialLink.platform;
+                  return (
+                    <li
+                      key={`${socialLink.platform}-${socialLink.url || socialLink.handle}`}
+                      className="verified-social-item"
+                    >
+                      <span className="source-pill">{platformLabel}</span>
+                      {socialLink.url ? (
+                        <a
+                          href={socialLink.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="verified-social-link"
+                        >
+                          @{socialLink.handle || socialLink.url}
+                        </a>
+                      ) : (
+                        <span className="muted-text">@{socialLink.handle}</span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
         </div>
       </div>
     </aside>
