@@ -1,0 +1,191 @@
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import {
+  getContactFullName,
+  getInverseRelationKey,
+  getRelationInfo,
+  RELATION_CATALOG,
+  type Contact,
+  type RelationshipEdge,
+} from '../core';
+
+interface EdgeEditPopoverProps {
+  edge: RelationshipEdge;
+  fromContact: Contact;
+  toContact: Contact;
+  anchorX: number;
+  anchorY: number;
+  onUpdateEdge: (edgeId: string, fromLabel: string, toLabel: string) => void;
+  onInvertEdge: (edgeId: string) => void;
+  onDeleteEdge: (edgeId: string) => void;
+  onClose: () => void;
+}
+
+export function EdgeEditPopover({
+  edge,
+  fromContact,
+  toContact,
+  anchorX,
+  anchorY,
+  onUpdateEdge,
+  onInvertEdge,
+  onDeleteEdge,
+  onClose,
+}: EdgeEditPopoverProps) {
+  const [fromLabel, setFromLabel] = useState(edge.fromLabel);
+  const [toLabel, setToLabel] = useState(edge.toLabel);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const headingId = useId();
+  const presetSelectId = useId();
+  const fromInputId = useId();
+  const toInputId = useId();
+
+  useEffect(() => {
+    setFromLabel(edge.fromLabel);
+    setToLabel(edge.toLabel);
+  }, [edge.id, edge.fromLabel, edge.toLabel]);
+
+  useEffect(() => {
+    const firstFocusable = popoverRef.current?.querySelector<HTMLElement>(
+      'select, input, button',
+    );
+    firstFocusable?.focus();
+  }, [edge.id]);
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
+
+  const fromName = getContactFullName(fromContact);
+  const toName = getContactFullName(toContact);
+  const matchedCatalogKey =
+    RELATION_CATALOG.find(
+      (entry) => entry.key.toLowerCase() === fromLabel.trim().toLowerCase(),
+    )?.key ?? '__custom__';
+
+  function handlePresetChange(selectedKey: string) {
+    if (selectedKey === '__custom__') {
+      return;
+    }
+    const nextInverse = getInverseRelationKey(selectedKey);
+    setFromLabel(selectedKey);
+    setToLabel(nextInverse);
+    onUpdateEdge(edge.id, selectedKey, nextInverse);
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const cleanedFrom = fromLabel.trim() || edge.fromLabel;
+    const cleanedTo = toLabel.trim() || getInverseRelationKey(cleanedFrom);
+    onUpdateEdge(edge.id, cleanedFrom, cleanedTo);
+    onClose();
+  }
+
+  return (
+    <div
+      ref={popoverRef}
+      role="dialog"
+      aria-labelledby={headingId}
+      className="canvas-popover"
+      style={{
+        left: `${anchorX}px`,
+        top: `${anchorY}px`,
+      }}
+    >
+      <div className="popover-header">
+        <div>
+          <h3 id={headingId} className="popover-title">
+            Editar vínculo
+          </h3>
+          <p className="popover-subtitle">
+            {fromName} y {toName}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn-icon-close"
+          aria-label="Cerrar editor de vínculo"
+          onClick={onClose}
+        >
+          ×
+        </button>
+      </div>
+
+      <form className="popover-custom-form" onSubmit={handleSubmit}>
+        <div className="form-field">
+          <label htmlFor={presetSelectId} className="field-label">
+            Tipo de vínculo
+          </label>
+          <select
+            id={presetSelectId}
+            className="field-input"
+            value={matchedCatalogKey}
+            onChange={(event) => handlePresetChange(event.target.value)}
+          >
+            {RELATION_CATALOG.map((entry) => (
+              <option key={entry.key} value={entry.key}>
+                {entry.label}
+              </option>
+            ))}
+            <option value="__custom__">Personalizado</option>
+          </select>
+        </div>
+
+        <div className="form-field">
+          <label htmlFor={fromInputId} className="field-label">
+            En {fromContact.givenName || fromName} ({getRelationInfo(fromLabel).label})
+          </label>
+          <input
+            id={fromInputId}
+            type="text"
+            className="field-input"
+            value={fromLabel}
+            onChange={(event) => setFromLabel(event.target.value)}
+            required
+          />
+        </div>
+
+        <div className="form-field">
+          <label htmlFor={toInputId} className="field-label">
+            En {toContact.givenName || toName} ({getRelationInfo(toLabel).label})
+          </label>
+          <input
+            id={toInputId}
+            type="text"
+            className="field-input"
+            value={toLabel}
+            onChange={(event) => setToLabel(event.target.value)}
+            required
+          />
+        </div>
+
+        <div className="popover-actions-row">
+          <button type="submit" className="btn btn-primary">
+            Guardar
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => onInvertEdge(edge.id)}
+          >
+            Invertir
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={() => onDeleteEdge(edge.id)}
+          >
+            Eliminar
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

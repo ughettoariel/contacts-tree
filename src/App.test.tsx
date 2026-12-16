@@ -309,9 +309,10 @@ describe('App account connection flows without demo data', () => {
       expect(screen.getByText('2 contactos')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Agregar vínculo' }));
-    fireEvent.change(screen.getByLabelText(/En Ana/i), { target: { value: 'manager' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Guardar vínculo' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Nuevo' }));
+    fireEvent.change(screen.getByLabelText('Contacto'), { target: { value: 'people/c2' } });
+    fireEvent.change(screen.getByLabelText('Tipo de vínculo'), { target: { value: 'manager' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear vínculo' }));
 
     expect(screen.getByText('2 pendientes')).toBeInTheDocument();
     expect(screen.getByText('Cambios sin sincronizar')).toBeInTheDocument();
@@ -498,6 +499,8 @@ describe('App account connection flows without demo data', () => {
       expect(screen.getByRole('heading', { level: 2, name: 'Ana Pérez' })).toBeInTheDocument();
     });
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Fotos' }));
+
     // Verify mobile camera capture input is present.
     const cameraInput = screen.getByLabelText('Sacar foto con cámara para Ana Pérez');
     expect(cameraInput).toHaveAttribute('capture', 'user');
@@ -633,10 +636,10 @@ describe('App account connection flows without demo data', () => {
       expect(screen.getByRole('heading', { level: 2, name: 'Ana Pérez' })).toBeInTheDocument();
     });
 
-    // Edit the existing relationship via RelationshipEditor.
+    // Edit the existing relationship via the interactive EdgeEditPopover.
     fireEvent.click(screen.getByRole('button', { name: 'Editar vínculo con Bruno Díaz' }));
-    fireEvent.change(screen.getByLabelText(/En Ana/i), { target: { value: 'mother' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Actualizar vínculo' }));
+    const editDialog = screen.getByRole('dialog', { name: 'Editar vínculo' });
+    fireEvent.change(editDialog.querySelector('select')!, { target: { value: 'mother' } });
 
     expect(screen.getByText('2 pendientes')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Guardar en Google (2)' }));
@@ -658,7 +661,8 @@ describe('App account connection flows without demo data', () => {
     expect(secondPatch.etag).toBe('etag-bruno-1');
     expect(secondPatch.relations).toEqual([{ type: 'child', person: 'Ana Pérez' }]);
 
-    // Upload a photo without an injected PhotoStore so the default GoogleDrivePhotoStore runs.
+    // Switch to Fotos tab and upload a photo without an injected PhotoStore so the default GoogleDrivePhotoStore runs.
+    fireEvent.click(screen.getByRole('tab', { name: 'Fotos' }));
     const uploadFile = new File([new Uint8Array(TEST_CROPPED_PHOTO.bytes)], 'ana.jpg', {
       type: 'image/jpeg',
     });

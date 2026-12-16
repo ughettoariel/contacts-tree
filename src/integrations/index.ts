@@ -1,14 +1,4 @@
 export {
-  ContactPhotoEditor,
-  type ContactPhotoEditorProps,
-} from './ContactPhotoEditor';
-export {
-  RelationshipEditor,
-  type BidirectionalLinkItem,
-  type RelationshipEditorProps,
-  type SaveRelationshipPayload,
-} from './RelationshipEditor';
-export {
   applyGoogleDiffs,
   archiveAndUploadContactPhoto,
   assertValidGoogleResourceName,
