@@ -1,36 +1,38 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   sanitizeContactPhotoBase64,
   sanitizeContactPhotoUrl,
   type StoredContactGraph,
   type VerifiedSocialLinksMap,
 } from './adapters';
-import { CloudAccountCard, useCloudGraph, type UseCloudGraphOptions } from './auth';
+import { useCloudGraph, type UseCloudGraphOptions } from './auth';
 import {
   computeAutoPositions,
-  computeCoupleBranchGeometry,
   computeTreeLayout,
+  createBidirectionalEdge,
   exportContactsToVCard,
-  findCoupleBranches,
   getContactFullName,
-  getContactInitials,
-  getRelationInfo,
   inferEdgesFromRelations,
   parseVCardText,
   syncRelationsFromEdges,
   type Contact,
+  type NodePosition,
   type NodePositionMap,
-  type RelationCategory,
   type RelationshipEdge,
 } from './core';
+import { AccountConnectView } from './components/AccountConnectView';
+import { AgendaTray, type TrayFilter } from './components/AgendaTray';
+import { hasContactPhoto } from './components/avatarUtils';
+import { ContactInspector } from './components/ContactInspector';
+import { computeInitialGraphPositions, findOpenSpotNear } from './components/layoutHelpers';
+import { TreeCanvas, type LayoutMode } from './components/TreeCanvas';
+import { UndoToast, type ToastNotice } from './components/UndoToast';
 import {
   pullGoogleContacts,
   requestGoogleAccessToken,
   signOutGoogle,
 } from './integrations/googleContacts';
 
-type LayoutMode = 'graph' | 'tree';
-type TrayFilter = 'unlinked' | 'all';
 type AccountSource = 'google' | 'vcard' | 'cloud' | null;
 
 export interface AppProps {
@@ -38,16 +40,6 @@ export interface AppProps {
 }
 
 const GOOGLE_CLIENT_ID_STORAGE_KEY = 'contacts-tree:google-client-id';
-
-const EDGE_COLORS: Record<RelationCategory, string> = {
-  partner: '#c23b5a',
-  family: '#0f766e',
-  work: '#2347d5',
-  social: '#b45309',
-  custom: '#64748b',
-};
-
-const AVATAR_PALETTE = ['#0f766e', '#2347d5', '#9a3412', '#6d28d9', '#be123c', '#334155'];
 
 function readInitialGoogleClientId(): string {
   const envClientId = String(import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '').trim();
@@ -59,14 +51,6 @@ function readInitialGoogleClientId(): string {
   } catch {
     return '';
   }
-}
-
-function getAvatarColor(contactId: string): string {
-  let hash = 0;
-  for (let index = 0; index < contactId.length; index += 1) {
-    hash = (hash * 31 + contactId.charCodeAt(index)) % AVATAR_PALETTE.length;
-  }
-  return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
 }
 
 function matchesSearchQuery(contact: Contact, normalizedQuery: string): boolean {
@@ -88,22 +72,83 @@ export function App({ cloudOptions }: AppProps = {}) {
   const [edges, setEdges] = useState<RelationshipEdge[]>([]);
   const [positions, setPositions] = useState<NodePositionMap>({});
   const [socialLinks, setSocialLinks] = useState<VerifiedSocialLinksMap>({});
+  const [pinnedContactIds, setPinnedContactIds] = useState<Set<string>>(() => new Set());
   const [activeSource, setActiveSource] = useState<AccountSource>(null);
-  const [selectedContactId, setSelectedContactId] = useState<string>('');
+  const [selectedContactId, setSelectedContactId] = useState('');
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('graph');
   const [coupleBranchesEnabled, setCoupleBranchesEnabled] = useState(true);
   const [trayFilter, setTrayFilter] = useState<TrayFilter>('unlinked');
+  const [isTrayCollapsed, setIsTrayCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [draggingTrayContactId, setDraggingTrayContactId] = useState<string | null>(null);
+  const [activeEdgeEditId, setActiveEdgeEditId] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ contactId: string; nonce: number } | null>(
+    null,
+  );
+  const [datasetNonce, setDatasetNonce] = useState(0);
   const [googleClientId, setGoogleClientId] = useState<string>(() => readInitialGoogleClientId());
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
+  const [toast, setToast] = useState<ToastNotice | null>(null);
 
-  const searchInputId = useId();
-  const googleClientInputId = useId();
-  const googleHintId = useId();
   const vcardInputRef = useRef<HTMLInputElement | null>(null);
-  const canvasViewportRef = useRef<HTMLDivElement | null>(null);
+  const toastCounterRef = useRef(0);
+  const focusCounterRef = useRef(0);
+
+  const handleRemoteGraphLoaded = useCallback(
+    (graph: StoredContactGraph, meta: { initialized: boolean }) => {
+      setSocialLinks(graph.socialLinks);
+      if (graph.contacts.length === 0) {
+        if (meta.initialized) {
+          setStatusMessage('Grafo inicializado en Firestore sin contactos.');
+        }
+        return;
+      }
+
+      const sanitizedContacts = graph.contacts.map((contact) => ({
+        ...contact,
+        photoUrl: sanitizeContactPhotoUrl(contact.photoUrl),
+        photoBase64: sanitizeContactPhotoBase64(contact.photoBase64),
+      }));
+      const resolvedEdges =
+        graph.edges.length > 0 ? graph.edges : inferEdgesFromRelations(sanitizedContacts);
+      const syncedContacts = syncRelationsFromEdges(sanitizedContacts, resolvedEdges);
+      const linkedIds = new Set<string>();
+      for (const edge of resolvedEdges) {
+        linkedIds.add(edge.fromId);
+        linkedIds.add(edge.toId);
+      }
+      const connectedContacts = syncedContacts.filter((contact) => linkedIds.has(contact.id));
+      const resolvedPositions = computeInitialGraphPositions(
+        connectedContacts,
+        resolvedEdges,
+        graph.positions,
+      );
+      const firstConnected = connectedContacts[0];
+
+      setContacts(syncedContacts);
+      setEdges(resolvedEdges);
+      setPositions(resolvedPositions);
+      setPinnedContactIds(new Set());
+      setActiveSource('cloud');
+      setSelectedContactId(firstConnected?.id ?? syncedContacts[0]?.id ?? '');
+      setLayoutMode('graph');
+      setTrayFilter(resolvedEdges.length > 0 ? 'unlinked' : 'all');
+      setSearchQuery('');
+      setActiveEdgeEditId(null);
+      setErrorMessage('');
+      setToast(null);
+      setDatasetNonce((count) => count + 1);
+      setStatusMessage(`Se cargaron ${syncedContacts.length} contactos desde Firebase.`);
+    },
+    [],
+  );
+
+  const cloud = useCloudGraph({
+    ...cloudOptions,
+    onRemoteGraphLoaded: handleRemoteGraphLoaded,
+  });
 
   const hasContacts = contacts.length > 0;
 
@@ -136,7 +181,11 @@ export function App({ cloudOptions }: AppProps = {}) {
 
   const visibleGraph = useMemo(() => {
     if (!hasContacts) {
-      return { contacts: [] as Contact[], edges: [] as RelationshipEdge[], positions: {} };
+      return {
+        contacts: [] as Contact[],
+        edges: [] as RelationshipEdge[],
+        positions: {} as NodePositionMap,
+      };
     }
 
     if (layoutMode === 'tree') {
@@ -149,7 +198,9 @@ export function App({ cloudOptions }: AppProps = {}) {
       };
     }
 
-    const graphContacts = contacts.filter((contact) => linkedContactIds.has(contact.id));
+    const graphContacts = contacts.filter(
+      (contact) => linkedContactIds.has(contact.id) || pinnedContactIds.has(contact.id),
+    );
     const graphPositions = computeAutoPositions(graphContacts, edges, positions);
 
     return {
@@ -157,48 +208,41 @@ export function App({ cloudOptions }: AppProps = {}) {
       edges,
       positions: graphPositions,
     };
-  }, [contacts, edges, hasContacts, layoutMode, linkedContactIds, positions, selectedContactId]);
+  }, [
+    contacts,
+    edges,
+    hasContacts,
+    layoutMode,
+    linkedContactIds,
+    pinnedContactIds,
+    positions,
+    selectedContactId,
+  ]);
 
-  const canvasBounds = useMemo(() => {
-    const coordinates = visibleGraph.contacts
-      .map((contact) => visibleGraph.positions[contact.id])
-      .filter((position): position is { x: number; y: number } => Boolean(position));
+  const visibleOnCanvasIds = useMemo(
+    () => new Set(visibleGraph.contacts.map((contact) => contact.id)),
+    [visibleGraph.contacts],
+  );
 
-    if (coordinates.length === 0) {
-      return { minX: 0, minY: 0, width: 940, height: 590 };
-    }
+  const unlinkedCount = useMemo(
+    () => contacts.filter((contact) => !linkedContactIds.has(contact.id)).length,
+    [contacts, linkedContactIds],
+  );
 
-    const rawMinX = Math.min(...coordinates.map((point) => point.x));
-    const rawMaxX = Math.max(...coordinates.map((point) => point.x));
-    const rawMinY = Math.min(...coordinates.map((point) => point.y));
-    const rawMaxY = Math.max(...coordinates.map((point) => point.y));
-
-    const minX = rawMinX - 110;
-    const minY = rawMinY - 65;
-    const width = Math.max(760, rawMaxX - rawMinX + 220);
-    const height = Math.max(460, rawMaxY - rawMinY + 130);
-
-    return { minX, minY, width, height };
-  }, [visibleGraph]);
-
-  const coupleRenderData = useMemo(() => {
-    if (!coupleBranchesEnabled) {
-      return { geometries: [], consumedEdgeIds: new Set<string>() };
-    }
-    const result = findCoupleBranches(visibleGraph.contacts, visibleGraph.edges);
-    const geometries = result.branches
-      .map((branch) =>
-        computeCoupleBranchGeometry(branch, visibleGraph.positions, selectedContactId),
-      )
-      .filter((geometry): geometry is NonNullable<typeof geometry> => Boolean(geometry));
-    return { geometries, consumedEdgeIds: result.consumedEdgeIds };
-  }, [coupleBranchesEnabled, visibleGraph, selectedContactId]);
+  const noPhotoCount = useMemo(
+    () => contacts.filter((contact) => !hasContactPhoto(contact)).length,
+    [contacts],
+  );
 
   const trayContacts = useMemo(() => {
-    const baseList =
-      trayFilter === 'unlinked'
-        ? contacts.filter((contact) => !linkedContactIds.has(contact.id))
-        : contacts;
+    let baseList: Contact[];
+    if (trayFilter === 'unlinked') {
+      baseList = contacts.filter((contact) => !linkedContactIds.has(contact.id));
+    } else if (trayFilter === 'no-photo') {
+      baseList = contacts.filter((contact) => !hasContactPhoto(contact));
+    } else {
+      baseList = contacts;
+    }
 
     if (!matchingIds) {
       return baseList;
@@ -207,86 +251,37 @@ export function App({ cloudOptions }: AppProps = {}) {
   }, [contacts, linkedContactIds, matchingIds, trayFilter]);
 
   const selectedContact = contactsById.get(selectedContactId) ?? contacts[0] ?? null;
-  const selectedContactAvatarSrc = selectedContact
-    ? (sanitizeContactPhotoBase64(selectedContact.photoBase64) ??
-      sanitizeContactPhotoUrl(selectedContact.photoUrl))
-    : null;
 
-  const selectedBidirectionalLinks = useMemo(() => {
-    if (!selectedContact) {
-      return [];
-    }
-    return edges
-      .filter((edge) => edge.fromId === selectedContact.id || edge.toId === selectedContact.id)
-      .map((edge) => {
-        const isOrigin = edge.fromId === selectedContact.id;
-        const otherId = isOrigin ? edge.toId : edge.fromId;
-        const otherContact = contactsById.get(otherId);
-        if (!otherContact) {
-          return null;
-        }
-        return {
-          edgeId: edge.id,
-          otherId,
-          otherName: getContactFullName(otherContact),
-          otherGivenName: otherContact.givenName || getContactFullName(otherContact),
-          forwardLabel: getRelationInfo(isOrigin ? edge.fromLabel : edge.toLabel).label,
-          inverseLabel: getRelationInfo(isOrigin ? edge.toLabel : edge.fromLabel).label,
-        };
-      })
-      .filter((item): item is NonNullable<typeof item> => Boolean(item));
-  }, [contactsById, edges, selectedContact]);
+  const showToast = useCallback((message: string, onUndo?: () => void) => {
+    toastCounterRef.current += 1;
+    setToast({
+      id: toastCounterRef.current,
+      message,
+      undoLabel: onUndo ? 'Deshacer' : undefined,
+      onUndo,
+    });
+    setStatusMessage(message);
+  }, []);
 
-  useEffect(() => {
-    const viewport = canvasViewportRef.current;
-    if (!viewport || viewport.scrollWidth <= viewport.clientWidth) {
+  const dismissToast = useCallback(() => {
+    setToast(null);
+  }, []);
+
+  function persistGraphToCloud(
+    nextContacts: Contact[],
+    nextEdges: RelationshipEdge[],
+    nextPositions: NodePositionMap,
+  ) {
+    if (!cloud.user) {
       return;
     }
-    viewport.scrollLeft = Math.round((viewport.scrollWidth - viewport.clientWidth) / 2);
-  }, [layoutMode, contacts.length]);
-
-  const handleRemoteGraphLoaded = useCallback(
-    (graph: StoredContactGraph, meta: { initialized: boolean }) => {
-      setSocialLinks(graph.socialLinks);
-      if (graph.contacts.length === 0) {
-        if (meta.initialized) {
-          setStatusMessage('Grafo inicializado en Firestore sin contactos.');
-        }
-        return;
-      }
-
-      const resolvedEdges =
-        graph.edges.length > 0 ? graph.edges : inferEdgesFromRelations(graph.contacts);
-      const syncedContacts = syncRelationsFromEdges(graph.contacts, resolvedEdges);
-      const linkedIds = new Set<string>();
-      for (const edge of resolvedEdges) {
-        linkedIds.add(edge.fromId);
-        linkedIds.add(edge.toId);
-      }
-      const resolvedPositions = computeAutoPositions(
-        syncedContacts.filter((contact) => linkedIds.has(contact.id)),
-        resolvedEdges,
-        graph.positions,
-      );
-      const firstConnected = syncedContacts.find((contact) => linkedIds.has(contact.id));
-
-      setContacts(syncedContacts);
-      setEdges(resolvedEdges);
-      setPositions(resolvedPositions);
-      setActiveSource('cloud');
-      setSelectedContactId(firstConnected?.id ?? syncedContacts[0]?.id ?? '');
-      setTrayFilter(resolvedEdges.length > 0 ? 'unlinked' : 'all');
-      setSearchQuery('');
-      setErrorMessage('');
-      setStatusMessage(`Se cargaron ${syncedContacts.length} contactos desde Firebase.`);
-    },
-    [],
-  );
-
-  const cloud = useCloudGraph({
-    ...cloudOptions,
-    onRemoteGraphLoaded: handleRemoteGraphLoaded,
-  });
+    void cloud.saveGraph({
+      contacts: nextContacts,
+      edges: nextEdges,
+      positions: nextPositions,
+      socialLinks,
+    });
+  }
 
   function loadContactsIntoGraph(rawContacts: Contact[], source: 'google' | 'vcard') {
     const sanitizedRawContacts = rawContacts.map((contact) => ({
@@ -301,29 +296,28 @@ export function App({ cloudOptions }: AppProps = {}) {
       linkedIds.add(edge.fromId);
       linkedIds.add(edge.toId);
     }
-    const initialPositions = computeAutoPositions(
-      syncedContacts.filter((contact) => linkedIds.has(contact.id)),
-      inferredEdges,
-    );
-    const firstConnected = syncedContacts.find((contact) => linkedIds.has(contact.id));
+
+    const connectedContacts = syncedContacts.filter((contact) => linkedIds.has(contact.id));
+    const initialPositions = computeInitialGraphPositions(connectedContacts, inferredEdges);
+    const firstConnected = connectedContacts[0];
 
     setContacts(syncedContacts);
     setEdges(inferredEdges);
     setPositions(initialPositions);
+    setPinnedContactIds(new Set());
     setActiveSource(source);
     setSelectedContactId(firstConnected?.id ?? syncedContacts[0]?.id ?? '');
+    setLayoutMode('graph');
     setTrayFilter(inferredEdges.length > 0 ? 'unlinked' : 'all');
     setSearchQuery('');
+    setActiveEdgeEditId(null);
     setErrorMessage('');
-    void cloud.saveGraph({
-      contacts: syncedContacts,
-      edges: inferredEdges,
-      positions: initialPositions,
-      socialLinks,
-    });
+    setToast(null);
+    setDatasetNonce((count) => count + 1);
+    persistGraphToCloud(syncedContacts, inferredEdges, initialPositions);
   }
 
-  async function handleConnectGoogle(event?: React.FormEvent<HTMLFormElement>) {
+  async function handleConnectGoogle(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     const trimmedClientId = googleClientId.trim();
     if (!trimmedClientId) {
@@ -358,7 +352,7 @@ export function App({ cloudOptions }: AppProps = {}) {
     }
   }
 
-  async function handleImportVCardFile(event: React.ChangeEvent<HTMLInputElement>) {
+  async function handleImportVCardFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) {
@@ -412,12 +406,308 @@ export function App({ cloudOptions }: AppProps = {}) {
     setEdges([]);
     setPositions({});
     setSocialLinks({});
+    setPinnedContactIds(new Set());
     setActiveSource(null);
     setSelectedContactId('');
     setSearchQuery('');
+    setActiveEdgeEditId(null);
     setErrorMessage('');
     cloud.clearCloudError();
+    setToast(null);
     setStatusMessage('Cuenta desconectada.');
+  }
+
+  function requestFocusOnContact(contactId: string) {
+    focusCounterRef.current += 1;
+    setFocusRequest({ contactId, nonce: focusCounterRef.current });
+  }
+
+  function handleBringToCanvas(contactId: string) {
+    const targetContact = contactsById.get(contactId);
+    if (!targetContact) {
+      return;
+    }
+    setSelectedContactId(contactId);
+    if (layoutMode === 'tree') {
+      requestFocusOnContact(contactId);
+      setStatusMessage(`Mostrando árbol enfocado en ${getContactFullName(targetContact)}.`);
+      return;
+    }
+    const alreadyVisible = linkedContactIds.has(contactId) || pinnedContactIds.has(contactId);
+    if (!alreadyVisible) {
+      const anchorPosition = positions[selectedContactId];
+      const nextSpot = findOpenSpotNear(anchorPosition, visibleGraph.positions);
+      const nextPositions = { ...positions, [contactId]: nextSpot };
+      setPositions(nextPositions);
+      setPinnedContactIds((current) => {
+        const next = new Set(current);
+        next.add(contactId);
+        return next;
+      });
+      persistGraphToCloud(contacts, edges, nextPositions);
+      setStatusMessage(`Se trajo a ${getContactFullName(targetContact)} al mapa.`);
+    }
+    requestFocusOnContact(contactId);
+  }
+
+  function handleDropTrayContactOnCanvas(contactId: string, worldPosition: NodePosition) {
+    const contact = contactsById.get(contactId);
+    if (!contact) {
+      return;
+    }
+    if (layoutMode === 'tree') {
+      setLayoutMode('graph');
+    }
+    const nextPositions = { ...positions, [contactId]: worldPosition };
+    setPositions(nextPositions);
+    setPinnedContactIds((current) => {
+      const next = new Set(current);
+      next.add(contactId);
+      return next;
+    });
+    setSelectedContactId(contactId);
+    persistGraphToCloud(contacts, edges, nextPositions);
+    setStatusMessage(`Se ubicó a ${getContactFullName(contact)} en el mapa.`);
+  }
+
+  function handleDropTrayContactOnCard(draggedContactId: string, targetContactId: string) {
+    if (draggedContactId === targetContactId) {
+      return;
+    }
+    if (layoutMode === 'tree') {
+      setLayoutMode('graph');
+    }
+    if (!positions[draggedContactId]) {
+      const targetPosition = visibleGraph.positions[targetContactId];
+      const adjacentSpot = findOpenSpotNear(targetPosition, visibleGraph.positions);
+      const nextPositions = { ...positions, [draggedContactId]: adjacentSpot };
+      setPositions(nextPositions);
+      persistGraphToCloud(contacts, edges, nextPositions);
+    }
+    setPinnedContactIds((current) => {
+      const next = new Set(current);
+      next.add(draggedContactId);
+      return next;
+    });
+    setSelectedContactId(draggedContactId);
+  }
+
+  function handleMoveNode(contactId: string, position: NodePosition) {
+    setPositions((current) => ({
+      ...current,
+      [contactId]: position,
+    }));
+  }
+
+  function handleMoveNodeEnd(contactId: string, position: NodePosition) {
+    const nextPositions = {
+      ...positions,
+      [contactId]: position,
+    };
+    setPositions(nextPositions);
+    persistGraphToCloud(contacts, edges, nextPositions);
+  }
+
+  function handleCreateEdge(
+    fromId: string,
+    toId: string,
+    fromLabel: string,
+    toLabel: string,
+  ) {
+    if (fromId === toId) {
+      return;
+    }
+    const fromContact = contactsById.get(fromId);
+    const toContact = contactsById.get(toId);
+    if (!fromContact || !toContact) {
+      return;
+    }
+
+    const previousEdges = edges;
+    const existingIndex = edges.findIndex(
+      (edge) =>
+        (edge.fromId === fromId && edge.toId === toId) ||
+        (edge.fromId === toId && edge.toId === fromId),
+    );
+
+    let nextEdges: RelationshipEdge[];
+    if (existingIndex >= 0) {
+      const existing = edges[existingIndex];
+      const updatedEdge: RelationshipEdge =
+        existing.fromId === fromId
+          ? { ...existing, fromLabel, toLabel }
+          : { ...existing, fromLabel: toLabel, toLabel: fromLabel };
+      nextEdges = edges.map((edge, index) => (index === existingIndex ? updatedEdge : edge));
+    } else {
+      const created = createBidirectionalEdge(fromId, toId, fromLabel, toLabel);
+      nextEdges = [...edges, created];
+    }
+
+    const nextContacts = syncRelationsFromEdges(contacts, nextEdges);
+    const nextPositions = { ...positions };
+    if (!nextPositions[fromId]) {
+      nextPositions[fromId] = findOpenSpotNear(nextPositions[toId], nextPositions);
+    }
+    if (!nextPositions[toId]) {
+      nextPositions[toId] = findOpenSpotNear(nextPositions[fromId], nextPositions);
+    }
+
+    setEdges(nextEdges);
+    setContacts(nextContacts);
+    setPositions(nextPositions);
+    persistGraphToCloud(nextContacts, nextEdges, nextPositions);
+
+    showToast(
+      `Vínculo creado entre ${getContactFullName(fromContact)} y ${getContactFullName(toContact)}.`,
+      () => {
+        const restoredContacts = syncRelationsFromEdges(contacts, previousEdges);
+        setEdges(previousEdges);
+        setContacts(restoredContacts);
+        persistGraphToCloud(restoredContacts, previousEdges, nextPositions);
+        setStatusMessage('Se deshizo el último vínculo.');
+      },
+    );
+  }
+
+  function handleUpdateEdge(edgeId: string, fromLabel: string, toLabel: string) {
+    const previousEdges = edges;
+    const targetEdge = edges.find((edge) => edge.id === edgeId);
+    if (!targetEdge) {
+      return;
+    }
+
+    const nextEdges = edges.map((edge) =>
+      edge.id === edgeId ? { ...edge, fromLabel, toLabel } : edge,
+    );
+    const nextContacts = syncRelationsFromEdges(contacts, nextEdges);
+    setEdges(nextEdges);
+    setContacts(nextContacts);
+    persistGraphToCloud(nextContacts, nextEdges, positions);
+
+    showToast('Vínculo actualizado.', () => {
+      const restoredContacts = syncRelationsFromEdges(contacts, previousEdges);
+      setEdges(previousEdges);
+      setContacts(restoredContacts);
+      persistGraphToCloud(restoredContacts, previousEdges, positions);
+      setStatusMessage('Se restauró el vínculo anterior.');
+    });
+  }
+
+  function handleInvertEdge(edgeId: string) {
+    const previousEdges = edges;
+    const targetEdge = edges.find((edge) => edge.id === edgeId);
+    if (!targetEdge) {
+      return;
+    }
+
+    const nextEdges = edges.map((edge) =>
+      edge.id === edgeId
+        ? { ...edge, fromLabel: edge.toLabel, toLabel: edge.fromLabel }
+        : edge,
+    );
+    const nextContacts = syncRelationsFromEdges(contacts, nextEdges);
+    setEdges(nextEdges);
+    setContacts(nextContacts);
+    persistGraphToCloud(nextContacts, nextEdges, positions);
+
+    showToast('Se invirtió la dirección del vínculo.', () => {
+      const restoredContacts = syncRelationsFromEdges(contacts, previousEdges);
+      setEdges(previousEdges);
+      setContacts(restoredContacts);
+      persistGraphToCloud(restoredContacts, previousEdges, positions);
+      setStatusMessage('Se restauró la dirección anterior.');
+    });
+  }
+
+  function handleDeleteEdge(edgeId: string) {
+    const removedEdge = edges.find((edge) => edge.id === edgeId);
+    if (!removedEdge) {
+      return;
+    }
+    const previousEdges = edges;
+    const nextEdges = edges.filter((edge) => edge.id !== edgeId);
+    const nextContacts = syncRelationsFromEdges(contacts, nextEdges);
+    const fromName = getContactFullName(contactsById.get(removedEdge.fromId));
+    const toName = getContactFullName(contactsById.get(removedEdge.toId));
+
+    setEdges(nextEdges);
+    setContacts(nextContacts);
+    if (activeEdgeEditId === edgeId) {
+      setActiveEdgeEditId(null);
+    }
+    persistGraphToCloud(nextContacts, nextEdges, positions);
+
+    showToast(`Se eliminó el vínculo entre ${fromName} y ${toName}.`, () => {
+      const restoredContacts = syncRelationsFromEdges(contacts, previousEdges);
+      setEdges(previousEdges);
+      setContacts(restoredContacts);
+      persistGraphToCloud(restoredContacts, previousEdges, positions);
+      setStatusMessage(`Se restauró el vínculo entre ${fromName} y ${toName}.`);
+    });
+  }
+
+  function handleUpdateContact(contactId: string, updatedContact: Contact) {
+    const replaced = contacts.map((contact) =>
+      contact.id === contactId ? updatedContact : contact,
+    );
+    const nextContacts = syncRelationsFromEdges(replaced, edges);
+    setContacts(nextContacts);
+    persistGraphToCloud(nextContacts, edges, positions);
+    setStatusMessage(`Se guardaron los cambios de ${getContactFullName(updatedContact)}.`);
+  }
+
+  function handleUpdateContactPhoto(contactId: string, photoBase64: string) {
+    const target = contactsById.get(contactId);
+    if (!target) {
+      return;
+    }
+    const sanitizedPhoto = sanitizeContactPhotoBase64(photoBase64);
+    if (!sanitizedPhoto) {
+      setErrorMessage('Formato de imagen no válido.');
+      return;
+    }
+    const nextContacts = contacts.map((contact) =>
+      contact.id === contactId
+        ? { ...contact, photoBase64: sanitizedPhoto, photoUrl: null, photoRemoved: false }
+        : contact,
+    );
+    setContacts(nextContacts);
+    persistGraphToCloud(nextContacts, edges, positions);
+    setStatusMessage(`Foto actualizada para ${getContactFullName(target)}.`);
+  }
+
+  function handleRemoveContactPhoto(contactId: string) {
+    const target = contactsById.get(contactId);
+    if (!target) {
+      return;
+    }
+    const previousPhotoBase64 = target.photoBase64;
+    const previousPhotoUrl = target.photoUrl;
+    const previousPhotoRemoved = target.photoRemoved;
+
+    const nextContacts = contacts.map((contact) =>
+      contact.id === contactId
+        ? { ...contact, photoBase64: null, photoUrl: null, photoRemoved: true }
+        : contact,
+    );
+    setContacts(nextContacts);
+    persistGraphToCloud(nextContacts, edges, positions);
+
+    showToast(`Se quitó la foto de ${getContactFullName(target)}.`, () => {
+      const restoredContacts = contacts.map((contact) =>
+        contact.id === contactId
+          ? {
+              ...contact,
+              photoBase64: previousPhotoBase64,
+              photoUrl: previousPhotoUrl,
+              photoRemoved: previousPhotoRemoved,
+            }
+          : contact,
+      );
+      setContacts(restoredContacts);
+      persistGraphToCloud(restoredContacts, edges, positions);
+      setStatusMessage(`Se restauró la foto de ${getContactFullName(target)}.`);
+    });
   }
 
   const sourceLabel =
@@ -461,9 +751,9 @@ export function App({ cloudOptions }: AppProps = {}) {
             <h1 className="brand-title">Contacts Tree</h1>
             <div className="brand-meta">
               <span>{contacts.length} contactos</span>
-              {sourceLabel ? <span className="source-pill">{sourceLabel}</span> : null}
+              {sourceLabel ? <span className="source-label">{sourceLabel}</span> : null}
               {cloud.user ? (
-                <span className="source-pill cloud-pill-connected">
+                <span className="source-label cloud-status-connected">
                   {cloud.syncState === 'saving'
                     ? 'Guardando…'
                     : cloud.user.displayName || cloud.user.email || 'Nube activa'}
@@ -474,98 +764,83 @@ export function App({ cloudOptions }: AppProps = {}) {
         </div>
 
         {hasContacts ? (
-          <>
-            <search className="topbar-search">
-              <label htmlFor={searchInputId} className="visually-hidden">
-                Buscar contacto por nombre o empresa
+          <div className="topbar-controls">
+            <fieldset className="segmented" aria-label="Vista del mapa">
+              <legend className="visually-hidden">Vista del mapa</legend>
+              <label className="segmented-option">
+                <input
+                  type="radio"
+                  name="layout-mode"
+                  value="graph"
+                  checked={layoutMode === 'graph'}
+                  onChange={() => {
+                    setLayoutMode('graph');
+                    setStatusMessage('Vista cambiada a grafo completo.');
+                  }}
+                />
+                <span>Grafo</span>
               </label>
-              <input
-                id={searchInputId}
-                type="search"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Buscar por nombre o empresa"
-              />
-            </search>
+              <label className="segmented-option">
+                <input
+                  type="radio"
+                  name="layout-mode"
+                  value="tree"
+                  checked={layoutMode === 'tree'}
+                  onChange={() => {
+                    setLayoutMode('tree');
+                    setStatusMessage('Vista cambiada a árbol enfocado.');
+                  }}
+                />
+                <span>Árbol</span>
+              </label>
+            </fieldset>
 
-            <div className="topbar-controls">
-              <fieldset className="segmented" aria-label="Vista del mapa">
-                <legend className="visually-hidden">Vista del mapa</legend>
-                <label className="segmented-option">
-                  <input
-                    type="radio"
-                    name="layout-mode"
-                    value="graph"
-                    checked={layoutMode === 'graph'}
-                    onChange={() => {
-                      setLayoutMode('graph');
-                      setStatusMessage('Vista cambiada a grafo completo.');
-                    }}
-                  />
-                  <span>Grafo</span>
-                </label>
-                <label className="segmented-option">
-                  <input
-                    type="radio"
-                    name="layout-mode"
-                    value="tree"
-                    checked={layoutMode === 'tree'}
-                    onChange={() => {
-                      setLayoutMode('tree');
-                      setStatusMessage('Vista cambiada a árbol enfocado.');
-                    }}
-                  />
-                  <span>Árbol</span>
-                </label>
-              </fieldset>
+            <button
+              type="button"
+              className={`btn ${coupleBranchesEnabled ? 'btn-active' : ''}`}
+              aria-pressed={coupleBranchesEnabled}
+              onClick={() => {
+                const nextValue = !coupleBranchesEnabled;
+                setCoupleBranchesEnabled(nextValue);
+                setStatusMessage(
+                  nextValue
+                    ? 'Ramas de parejas activadas.'
+                    : 'Mostrando vínculos directos entre parejas e hijos.',
+                );
+              }}
+            >
+              {coupleBranchesEnabled ? 'Parejas: ramas' : 'Parejas: directas'}
+            </button>
 
+            {activeSource === 'google' ? (
               <button
                 type="button"
-                className={`btn ${coupleBranchesEnabled ? 'btn-active' : ''}`}
-                aria-pressed={coupleBranchesEnabled}
+                className="btn"
+                disabled={isConnectingGoogle}
                 onClick={() => {
-                  const nextValue = !coupleBranchesEnabled;
-                  setCoupleBranchesEnabled(nextValue);
-                  setStatusMessage(
-                    nextValue
-                      ? 'Ramas de parejas activadas.'
-                      : 'Mostrando vínculos directos entre parejas e hijos.',
-                  );
+                  void handleConnectGoogle();
                 }}
               >
-                {coupleBranchesEnabled ? 'Parejas: ramas' : 'Parejas: directas'}
+                {isConnectingGoogle ? 'Sincronizando…' : 'Sincronizar'}
               </button>
+            ) : null}
 
-              {activeSource === 'google' ? (
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={isConnectingGoogle}
-                  onClick={() => {
-                    void handleConnectGoogle();
-                  }}
-                >
-                  {isConnectingGoogle ? 'Sincronizando…' : 'Sincronizar'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => vcardInputRef.current?.click()}
-                >
-                  Importar .vcf
-                </button>
-              )}
+            <button
+              type="button"
+              className="btn"
+              onClick={() => vcardInputRef.current?.click()}
+            >
+              Importar .vcf
+            </button>
 
-              <button type="button" className="btn btn-primary" onClick={handleExportVCard}>
-                Exportar .vcf
-              </button>
+            <button type="button" className="btn btn-primary" onClick={handleExportVCard}>
+              Exportar .vcf
+            </button>
 
-              <button type="button" className="btn" onClick={handleDisconnect}>
-                Desconectar
-              </button>
-            </div>
-          </>
+            <button type="button" className="btn" onClick={handleDisconnect}>
+              Desconectar
+            </button>
+          </div>
         ) : null}
       </header>
 
@@ -586,494 +861,81 @@ export function App({ cloudOptions }: AppProps = {}) {
       ) : null}
 
       {!hasContacts ? (
-        <main id="contenido-principal" tabIndex={-1} className="connect-stage">
-          <div className="connect-shell">
-            <div className="connect-intro">
-              <h2 className="connect-heading">Conectá tus cuentas</h2>
-              <p className="connect-copy">
-                Iniciá sesión con Google en Firebase Spark para guardar tu grafo privado, conectá
-                Google Contacts o importá un archivo Apple vCard (<code>.vcf</code>) con tus
-                contactos reales.
-              </p>
-            </div>
-
-            <CloudAccountCard cloud={cloud} />
-
-            <div className="connect-grid">
-              <section className="connect-card" aria-labelledby="google-connect-heading">
-                <h3 id="google-connect-heading" className="connect-card-title">
-                  Google Contacts
-                </h3>
-                <p className="muted-text">
-                  Iniciá sesión con OAuth de Google People API para traer tus contactos y sus
-                  vínculos directamente en el navegador.
-                </p>
-
-                <form
-                  className="connect-form"
-                  onSubmit={(event) => {
-                    void handleConnectGoogle(event);
-                  }}
-                >
-                  <label htmlFor={googleClientInputId} className="field-label">
-                    Google OAuth Client ID
-                  </label>
-                  <p id={googleHintId} className="field-hint">
-                    El token de acceso queda solo en memoria. También podés definir{' '}
-                    <code>VITE_GOOGLE_CLIENT_ID</code> en tu entorno.
-                  </p>
-                  <input
-                    id={googleClientInputId}
-                    type="text"
-                    className="field-input"
-                    value={googleClientId}
-                    onChange={(event) => setGoogleClientId(event.target.value)}
-                    aria-describedby={googleHintId}
-                    placeholder="1234567890-xxxx.apps.googleusercontent.com"
-                  />
-                  <button
-                    type="submit"
-                    className="btn btn-primary btn-full"
-                    disabled={isConnectingGoogle}
-                  >
-                    {isConnectingGoogle ? 'Conectando…' : 'Conectar Google Contacts'}
-                  </button>
-                </form>
-              </section>
-
-              <section className="connect-card" aria-labelledby="apple-connect-heading">
-                <h3 id="apple-connect-heading" className="connect-card-title">
-                  Apple Contacts / iCloud (.vcf)
-                </h3>
-                <p className="muted-text">
-                  Importá tu exportación <code>.vcf</code> de iCloud o la app Contactos de macOS e
-                  iOS conservando <code>X-ABRELATEDNAMES</code> y etiquetas personalizadas.
-                </p>
-                <div className="connect-card-actions">
-                  <button
-                    type="button"
-                    className="btn btn-full"
-                    onClick={() => vcardInputRef.current?.click()}
-                  >
-                    Importar archivo .vcf
-                  </button>
-                </div>
-              </section>
-            </div>
-          </div>
-        </main>
+        <AccountConnectView
+          cloud={cloud}
+          googleClientId={googleClientId}
+          isConnectingGoogle={isConnectingGoogle}
+          onGoogleClientIdChange={setGoogleClientId}
+          onConnectGoogle={(event) => {
+            void handleConnectGoogle(event);
+          }}
+          onTriggerVCardImport={() => vcardInputRef.current?.click()}
+        />
       ) : (
-        <div className="workspace">
-          <aside className="tray" aria-label="Bandeja de agenda">
-            <div className="tray-header">
-              <h2 className="panel-heading">Agenda</h2>
-              <span className="count-badge">{trayContacts.length}</span>
-            </div>
+        <div className={`workspace ${isTrayCollapsed ? 'is-tray-collapsed' : ''}`}>
+          <AgendaTray
+            contacts={trayContacts}
+            totalCount={contacts.length}
+            unlinkedCount={unlinkedCount}
+            noPhotoCount={noPhotoCount}
+            trayFilter={trayFilter}
+            searchQuery={searchQuery}
+            selectedContactId={selectedContact?.id ?? ''}
+            visibleOnCanvasIds={visibleOnCanvasIds}
+            isCollapsed={isTrayCollapsed}
+            onToggleCollapse={() => setIsTrayCollapsed((current) => !current)}
+            onTrayFilterChange={setTrayFilter}
+            onSearchQueryChange={setSearchQuery}
+            onSelectContact={setSelectedContactId}
+            onBringToCanvas={handleBringToCanvas}
+            onTrayDragStart={setDraggingTrayContactId}
+            onTrayDragEnd={() => setDraggingTrayContactId(null)}
+          />
 
-            <fieldset className="segmented segmented-full" aria-label="Filtro de agenda">
-              <legend className="visually-hidden">Filtro de agenda</legend>
-              <label className="segmented-option">
-                <input
-                  type="radio"
-                  name="tray-filter"
-                  value="unlinked"
-                  checked={trayFilter === 'unlinked'}
-                  onChange={() => setTrayFilter('unlinked')}
-                />
-                <span>Libres</span>
-              </label>
-              <label className="segmented-option">
-                <input
-                  type="radio"
-                  name="tray-filter"
-                  value="all"
-                  checked={trayFilter === 'all'}
-                  onChange={() => setTrayFilter('all')}
-                />
-                <span>Todos</span>
-              </label>
-            </fieldset>
+          <TreeCanvas
+            visibleContacts={visibleGraph.contacts}
+            allContactsById={contactsById}
+            edges={visibleGraph.edges}
+            positions={visibleGraph.positions}
+            layoutMode={layoutMode}
+            coupleBranchesEnabled={coupleBranchesEnabled}
+            selectedContactId={selectedContact?.id ?? ''}
+            matchingIds={matchingIds}
+            draggingTrayContactId={draggingTrayContactId}
+            activeEdgeEditId={activeEdgeEditId}
+            focusRequest={focusRequest}
+            datasetNonce={datasetNonce}
+            totalContactCount={contacts.length}
+            onSelectContact={setSelectedContactId}
+            onMoveNode={handleMoveNode}
+            onMoveNodeEnd={handleMoveNodeEnd}
+            onCreateEdge={handleCreateEdge}
+            onUpdateEdge={handleUpdateEdge}
+            onInvertEdge={handleInvertEdge}
+            onDeleteEdge={handleDeleteEdge}
+            onDropTrayContactOnCanvas={handleDropTrayContactOnCanvas}
+            onDropTrayContactOnCard={handleDropTrayContactOnCard}
+            onRequestEdgeEdit={setActiveEdgeEditId}
+          />
 
-            <p className="muted-text">
-              {trayFilter === 'unlinked'
-                ? 'Contactos sin vínculos detectados todavía.'
-                : 'Todos los contactos cargados desde tu cuenta.'}
-            </p>
-
-            {trayContacts.length > 0 ? (
-              <ul className="tray-list" role="list">
-                {trayContacts.map((contact) => {
-                  const contactName = getContactFullName(contact);
-                  const isSelected = contact.id === selectedContact?.id;
-                  return (
-                    <li key={contact.id}>
-                      <button
-                        type="button"
-                        className={`tray-card ${isSelected ? 'is-selected' : ''}`}
-                        aria-pressed={isSelected}
-                        onClick={() => setSelectedContactId(contact.id)}
-                      >
-                        <span
-                          className="avatar"
-                          aria-hidden="true"
-                          style={
-                            { '--avatar-bg': getAvatarColor(contact.id) } as React.CSSProperties
-                          }
-                        >
-                          {getContactInitials(contact)}
-                        </span>
-                        <span className="tray-card-body">
-                          <span className="tray-card-name">{contactName}</span>
-                          <span className="tray-card-sub">
-                            {contact.organizationName || contact.jobTitle || 'Sin organización'}
-                          </span>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="empty-state">No hay contactos en este filtro.</p>
-            )}
-          </aside>
-
-          <main className="canvas-stage" aria-labelledby="contenido-principal">
-            <h2 id="contenido-principal" tabIndex={-1} className="visually-hidden">
-              Mapa visual de contactos
-            </h2>
-
-            {visibleGraph.contacts.length === 0 ? (
-              <div className="stage-empty">
-                <p className="stage-empty-title">Todavía no hay vínculos en esta cuenta</p>
-                <p className="muted-text">
-                  Tus {contacts.length} contactos están listos en la Agenda. Elegí cualquier persona
-                  para ver su ficha o cambiá a vista Árbol.
-                </p>
-              </div>
-            ) : (
-              <div className="canvas-viewport" ref={canvasViewportRef}>
-                <div className="canvas-board">
-                  <svg
-                    className="edges-svg"
-                    role="img"
-                    aria-label={`Red de ${visibleGraph.contacts.length} contactos y ${visibleGraph.edges.length} vínculos`}
-                    viewBox={`${canvasBounds.minX} ${canvasBounds.minY} ${canvasBounds.width} ${canvasBounds.height}`}
-                    preserveAspectRatio="none"
-                  >
-                    {coupleRenderData.geometries.map((geometry) => {
-                      const isHighlighted = Boolean(
-                        selectedContact &&
-                          (geometry.branch.partnerA === selectedContact.id ||
-                            geometry.branch.partnerB === selectedContact.id ||
-                            geometry.branch.childIds.includes(selectedContact.id)),
-                      );
-                      const stateClass = isHighlighted
-                        ? 'is-highlighted'
-                        : selectedContact
-                          ? 'is-dimmed'
-                          : '';
-                      const partnerPillWidth = Math.max(58, geometry.partnerLabel.length * 7.6 + 18);
-                      const familyPillWidth = Math.max(58, geometry.familyLabel.length * 7.6 + 18);
-
-                      return (
-                        <g
-                          key={geometry.branch.partnerEdge.id}
-                          className={`edge-group ${stateClass}`}
-                        >
-                          <path
-                            d={geometry.partnerPath}
-                            stroke={EDGE_COLORS.partner}
-                            className="edge-path"
-                          />
-                          <rect
-                            x={geometry.partnerLabelPoint.x - partnerPillWidth / 2}
-                            y={geometry.partnerLabelPoint.y - 12}
-                            width={partnerPillWidth}
-                            height={24}
-                            rx={12}
-                            className="edge-label-bg"
-                          />
-                          <text
-                            x={geometry.partnerLabelPoint.x}
-                            y={geometry.partnerLabelPoint.y}
-                            className="edge-label-text"
-                          >
-                            {geometry.partnerLabel}
-                          </text>
-
-                          <path
-                            d={geometry.familyPath}
-                            stroke={EDGE_COLORS.family}
-                            className="edge-path"
-                          />
-                          <rect
-                            x={geometry.familyLabelPoint.x - familyPillWidth / 2}
-                            y={geometry.familyLabelPoint.y - 12}
-                            width={familyPillWidth}
-                            height={24}
-                            rx={12}
-                            className="edge-label-bg"
-                          />
-                          <text
-                            x={geometry.familyLabelPoint.x}
-                            y={geometry.familyLabelPoint.y}
-                            className="edge-label-text"
-                          >
-                            {geometry.familyLabel}
-                          </text>
-
-                          <circle
-                            cx={geometry.hubPoint.x}
-                            cy={geometry.hubPoint.y}
-                            r={5.5}
-                            className="couple-hub"
-                          />
-                        </g>
-                      );
-                    })}
-
-                    {visibleGraph.edges
-                      .filter((edge) => !coupleRenderData.consumedEdgeIds.has(edge.id))
-                      .map((edge) => {
-                        const start = visibleGraph.positions[edge.fromId];
-                        const end = visibleGraph.positions[edge.toId];
-                        if (!start || !end) {
-                          return null;
-                        }
-
-                        const deltaX = end.x - start.x;
-                        const deltaY = end.y - start.y;
-                        const distance = Math.hypot(deltaX, deltaY) || 1;
-                        const midX = (start.x + end.x) / 2;
-                        const midY = (start.y + end.y) / 2;
-                        const curveOffset = Math.min(34, distance * 0.12);
-                        const controlX = midX + (-deltaY / distance) * curveOffset;
-                        const controlY = midY + (deltaX / distance) * curveOffset;
-                        const labelX = 0.25 * start.x + 0.5 * controlX + 0.25 * end.x;
-                        const labelY = 0.25 * start.y + 0.5 * controlY + 0.25 * end.y;
-
-                        const activeLabel =
-                          selectedContact?.id === edge.toId ? edge.toLabel : edge.fromLabel;
-                        const relationInfo = getRelationInfo(activeLabel);
-                        const strokeColor = EDGE_COLORS[relationInfo.category];
-                        const touchesSelected = Boolean(
-                          selectedContact &&
-                            (edge.fromId === selectedContact.id ||
-                              edge.toId === selectedContact.id),
-                        );
-                        const stateClass = touchesSelected
-                          ? 'is-highlighted'
-                          : selectedContact
-                            ? 'is-dimmed'
-                            : '';
-                        const pillWidth = Math.max(58, relationInfo.label.length * 7.6 + 18);
-
-                        return (
-                          <g key={edge.id} className={`edge-group ${stateClass}`}>
-                            <path
-                              d={`M ${start.x} ${start.y} Q ${controlX} ${controlY} ${end.x} ${end.y}`}
-                              stroke={strokeColor}
-                              className="edge-path"
-                            />
-                            <rect
-                              x={labelX - pillWidth / 2}
-                              y={labelY - 12}
-                              width={pillWidth}
-                              height={24}
-                              rx={12}
-                              className="edge-label-bg"
-                            />
-                            <text x={labelX} y={labelY} className="edge-label-text">
-                              {relationInfo.label}
-                            </text>
-                          </g>
-                        );
-                      })}
-                  </svg>
-
-                  <div className="nodes-layer">
-                    {visibleGraph.contacts.map((contact) => {
-                      const position = visibleGraph.positions[contact.id];
-                      if (!position) {
-                        return null;
-                      }
-                      const leftPercent =
-                        ((position.x - canvasBounds.minX) / canvasBounds.width) * 100;
-                      const topPercent =
-                        ((position.y - canvasBounds.minY) / canvasBounds.height) * 100;
-                      const isSelected = contact.id === selectedContact?.id;
-                      const isDimmed = Boolean(matchingIds && !matchingIds.has(contact.id));
-                      const contactName = getContactFullName(contact);
-
-                      return (
-                        <button
-                          key={contact.id}
-                          type="button"
-                          className={`contact-node ${isSelected ? 'is-selected' : ''} ${isDimmed ? 'is-dimmed' : ''}`}
-                          aria-pressed={isSelected}
-                          style={
-                            {
-                              '--node-x': `${leftPercent}%`,
-                              '--node-y': `${topPercent}%`,
-                            } as React.CSSProperties
-                          }
-                          onClick={() => setSelectedContactId(contact.id)}
-                        >
-                          <span
-                            className="avatar"
-                            aria-hidden="true"
-                            style={
-                              { '--avatar-bg': getAvatarColor(contact.id) } as React.CSSProperties
-                            }
-                          >
-                            {getContactInitials(contact)}
-                          </span>
-                          <span className="contact-node-text">
-                            <span className="contact-node-name">{contactName}</span>
-                            <span className="contact-node-role">
-                              {contact.jobTitle || contact.organizationName || 'Contacto'}
-                            </span>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="canvas-hud">
-              <div className="legend" aria-label="Tipos de vínculo">
-                <span className="legend-item">
-                  <span className="legend-dot legend-dot-partner" aria-hidden="true" />
-                  Pareja
-                </span>
-                <span className="legend-item">
-                  <span className="legend-dot legend-dot-family" aria-hidden="true" />
-                  Familia
-                </span>
-                <span className="legend-item">
-                  <span className="legend-dot legend-dot-work" aria-hidden="true" />
-                  Trabajo
-                </span>
-                <span className="legend-item">
-                  <span className="legend-dot legend-dot-social" aria-hidden="true" />
-                  Social
-                </span>
-              </div>
-
-              <div className="canvas-summary">
-                {visibleGraph.contacts.length} en mapa · {visibleGraph.edges.length} vínculos ·{' '}
-                {coupleRenderData.geometries.length} ramas de pareja
-              </div>
-            </div>
-          </main>
-
-          <aside className="inspector" aria-label="Ficha del contacto">
-            {selectedContact ? (
-              <>
-                <div className="inspector-header">
-                  {selectedContactAvatarSrc ? (
-                    <img
-                      src={selectedContactAvatarSrc}
-                      alt=""
-                      width={56}
-                      height={56}
-                      className="avatar-photo"
-                    />
-                  ) : (
-                    <span
-                      className="avatar avatar-lg"
-                      aria-hidden="true"
-                      style={
-                        { '--avatar-bg': getAvatarColor(selectedContact.id) } as React.CSSProperties
-                      }
-                    >
-                      {getContactInitials(selectedContact)}
-                    </span>
-                  )}
-                  <div className="inspector-identity">
-                    <h2 className="inspector-name">{getContactFullName(selectedContact)}</h2>
-                    <p className="muted-text">
-                      {[selectedContact.jobTitle, selectedContact.organizationName]
-                        .filter(Boolean)
-                        .join(', ') || 'Sin datos laborales'}
-                    </p>
-                    <p className="inspector-origin">Origen: {selectedContact.containerName}</p>
-                  </div>
-                </div>
-
-                <section className="inspector-section" aria-labelledby="vinculos-heading">
-                  <h3 id="vinculos-heading" className="subsection-heading">
-                    Vínculos bidireccionales ({selectedBidirectionalLinks.length})
-                  </h3>
-                  {selectedBidirectionalLinks.length > 0 ? (
-                    <ul className="relations-list" role="list">
-                      {selectedBidirectionalLinks.map((link) => (
-                        <li key={link.edgeId}>
-                          <button
-                            type="button"
-                            className="relation-item"
-                            onClick={() => setSelectedContactId(link.otherId)}
-                          >
-                            <span className="relation-main">
-                              {link.forwardLabel}: {link.otherName}
-                            </span>
-                            <span className="relation-inverse">
-                              En {link.otherGivenName}: {link.inverseLabel}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="muted-text">Todavía no tiene vínculos registrados.</p>
-                  )}
-                </section>
-
-                <section className="inspector-section" aria-labelledby="datos-heading">
-                  <h3 id="datos-heading" className="subsection-heading">
-                    Datos de la ficha
-                  </h3>
-                  <dl className="detail-list">
-                    {selectedContact.nickname ? (
-                      <div className="detail-row">
-                        <dt>Apodo</dt>
-                        <dd>{selectedContact.nickname}</dd>
-                      </div>
-                    ) : null}
-                    {selectedContact.phones[0]?.value ? (
-                      <div className="detail-row">
-                        <dt>Teléfono</dt>
-                        <dd>{selectedContact.phones[0].value}</dd>
-                      </div>
-                    ) : null}
-                    {selectedContact.emails[0]?.value ? (
-                      <div className="detail-row">
-                        <dt>Correo</dt>
-                        <dd>{selectedContact.emails[0].value}</dd>
-                      </div>
-                    ) : null}
-                    {selectedContact.birthday ? (
-                      <div className="detail-row">
-                        <dt>Cumpleaños</dt>
-                        <dd>{selectedContact.birthday}</dd>
-                      </div>
-                    ) : null}
-                    {selectedContact.notes ? (
-                      <div className="detail-row">
-                        <dt>Notas</dt>
-                        <dd>{selectedContact.notes}</dd>
-                      </div>
-                    ) : null}
-                  </dl>
-                </section>
-              </>
-            ) : null}
-          </aside>
+          <ContactInspector
+            selectedContact={selectedContact}
+            allContacts={contacts}
+            allContactsById={contactsById}
+            edges={edges}
+            onSelectContact={setSelectedContactId}
+            onCreateEdge={handleCreateEdge}
+            onDeleteEdge={handleDeleteEdge}
+            onEditEdge={(edgeId) => setActiveEdgeEditId(edgeId)}
+            onUpdateContact={handleUpdateContact}
+            onUpdateContactPhoto={handleUpdateContactPhoto}
+            onRemoveContactPhoto={handleRemoveContactPhoto}
+            onReportError={setErrorMessage}
+          />
         </div>
       )}
+
+      <UndoToast toast={toast} onDismiss={dismissToast} />
 
       <p className="visually-hidden" aria-live="polite" aria-atomic="true">
         {statusMessage}
