@@ -49,7 +49,9 @@ export function EdgeEditPopover({
       'select, input, button',
     );
     firstFocusable?.focus();
+  }, [edge.id]);
 
+  useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         event.preventDefault();

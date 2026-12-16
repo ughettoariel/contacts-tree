@@ -499,6 +499,15 @@ export function App({ cloudOptions }: AppProps = {}) {
     }));
   }
 
+  function handleMoveNodeEnd(contactId: string, position: NodePosition) {
+    const nextPositions = {
+      ...positions,
+      [contactId]: position,
+    };
+    setPositions(nextPositions);
+    persistGraphToCloud(contacts, edges, nextPositions);
+  }
+
   function handleCreateEdge(
     fromId: string,
     toId: string,
@@ -899,6 +908,7 @@ export function App({ cloudOptions }: AppProps = {}) {
             totalContactCount={contacts.length}
             onSelectContact={setSelectedContactId}
             onMoveNode={handleMoveNode}
+            onMoveNodeEnd={handleMoveNodeEnd}
             onCreateEdge={handleCreateEdge}
             onUpdateEdge={handleUpdateEdge}
             onInvertEdge={handleInvertEdge}

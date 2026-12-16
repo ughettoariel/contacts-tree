@@ -160,6 +160,22 @@ textarea {
   color: var(--border-control);
 }
 
+.source-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.cloud-pill-connected {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
 .cloud-status-connected {
   color: #065f46;
   font-weight: 600;

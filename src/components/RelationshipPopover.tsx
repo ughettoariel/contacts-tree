@@ -38,7 +38,9 @@ export function RelationshipPopover({
       'button, input, select',
     );
     firstFocusable?.focus();
+  }, []);
 
+  useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         event.preventDefault();

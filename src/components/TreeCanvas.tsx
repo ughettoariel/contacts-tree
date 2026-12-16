@@ -61,6 +61,7 @@ interface TreeCanvasProps {
   totalContactCount: number;
   onSelectContact: (contactId: string) => void;
   onMoveNode: (contactId: string, position: NodePosition) => void;
+  onMoveNodeEnd?: (contactId: string, position: NodePosition) => void;
   onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
   onUpdateEdge: (edgeId: string, fromLabel: string, toLabel: string) => void;
   onInvertEdge: (edgeId: string) => void;
@@ -97,6 +98,7 @@ export function TreeCanvas({
   totalContactCount,
   onSelectContact,
   onMoveNode,
+  onMoveNodeEnd,
   onCreateEdge,
   onUpdateEdge,
   onInvertEdge,
@@ -136,6 +138,7 @@ export function TreeCanvas({
     startClientX: number;
     startClientY: number;
     originWorld: NodePosition;
+    lastWorld: NodePosition;
     hasMoved: boolean;
   } | null>(null);
 
@@ -471,10 +474,12 @@ export function TreeCanvas({
         viewportRef.current?.setPointerCapture?.(event.pointerId);
       }
       if (drag.hasMoved) {
-        onMoveNode(drag.contactId, {
+        const nextPosition = {
           x: Math.round(drag.originWorld.x + dx / transform.scale),
           y: Math.round(drag.originWorld.y + dy / transform.scale),
-        });
+        };
+        drag.lastWorld = nextPosition;
+        onMoveNode(drag.contactId, nextPosition);
       }
       return;
     }
@@ -490,12 +495,15 @@ export function TreeCanvas({
   }
 
   function handleCanvasPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    const isCancelled = event.type === 'pointercancel';
+
     if (wireGestureRef.current && wireGestureRef.current.pointerId === event.pointerId) {
       const gesture = wireGestureRef.current;
       wireGestureRef.current = null;
-      const targetId = gesture.hasDragged
-        ? findCardIdUnderClientPoint(event.clientX, event.clientY, gesture.fromId)
-        : null;
+      const targetId =
+        gesture.hasDragged && !isCancelled
+          ? findCardIdUnderClientPoint(event.clientX, event.clientY, gesture.fromId)
+          : null;
       setWireDrag(null);
       if (gesture.hasDragged) {
         suppressNextPortClickRef.current = true;
@@ -515,6 +523,9 @@ export function TreeCanvas({
       nodeDragRef.current = null;
       setDraggingNodeId(null);
       if (drag.hasMoved) {
+        if (!isCancelled) {
+          onMoveNodeEnd?.(drag.contactId, drag.lastWorld);
+        }
         suppressNextNodeClickRef.current = true;
         window.setTimeout(() => {
           suppressNextNodeClickRef.current = false;
@@ -554,6 +565,7 @@ export function TreeCanvas({
       startClientX: event.clientX,
       startClientY: event.clientY,
       originWorld,
+      lastWorld: originWorld,
       hasMoved: false,
     };
   }

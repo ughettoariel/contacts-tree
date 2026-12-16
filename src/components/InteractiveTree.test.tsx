@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEmptyStoredGraph, InMemoryGraphRepository } from '../adapters';
 import { App } from '../App';
+import type { AuthService, AuthUser } from '../auth';
 import { exportContactsToVCard } from '../core';
 import { resetGoogleSessionForTests } from '../integrations/googleContacts';
 import { createSampleGraphFixture } from '../test/fixtures';
@@ -523,5 +525,81 @@ describe('Interactive contact tree canvas, tray, couple branches, and inspector'
     expect(
       screen.queryByText(/Elegí otro contacto para conectar con Martín Ríos/i),
     ).not.toBeInTheDocument();
+  });
+
+  it('persists dragged node positions to cloud storage and preserves focus inside EdgeEditPopover', async () => {
+    const repository = new InMemoryGraphRepository();
+    const fixture = createSampleGraphFixture();
+    await repository.save('uid-drag', {
+      ...createEmptyStoredGraph('2026-12-16T16:00:00.000Z'),
+      contacts: fixture.contacts.slice(0, 2),
+      edges: fixture.edges.slice(0, 1),
+      positions: {
+        'contact-1': { x: 200, y: 200 },
+        'contact-2': { x: 460, y: 200 },
+      },
+      socialLinks: {},
+    });
+
+    const signedInUser: AuthUser = {
+      uid: 'uid-drag',
+      displayName: 'Ariel',
+      email: 'ariel@example.com',
+      photoURL: null,
+    };
+    const authService: AuthService = {
+      signInWithGoogle: vi.fn(async () => signedInUser),
+      signOut: vi.fn(async () => {}),
+      onAuthStateChanged(callback) {
+        callback(signedInUser);
+        return () => {};
+      },
+    };
+
+    render(<App cloudOptions={{ authService, graphRepository: repository }} />);
+    await waitFor(() => {
+      expect(screen.getByText('2 contactos')).toBeInTheDocument();
+    });
+
+    const canvas = screen.getByRole('main');
+    const viewport = canvas.querySelector<HTMLDivElement>('.canvas-viewport')!;
+    const martinCard = within(canvas).getByRole('button', { name: /^Martín Ríos/i });
+
+    function dispatchPointer(
+      target: Element,
+      type: 'pointerdown' | 'pointermove' | 'pointerup',
+      init: { clientX: number; clientY: number },
+    ) {
+      const event = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        clientX: init.clientX,
+        clientY: init.clientY,
+      });
+      Object.defineProperty(event, 'pointerId', { value: 9 });
+      fireEvent(target, event);
+    }
+
+    dispatchPointer(martinCard, 'pointerdown', { clientX: 100, clientY: 100 });
+    dispatchPointer(viewport, 'pointermove', { clientX: 160, clientY: 140 });
+    dispatchPointer(viewport, 'pointerup', { clientX: 160, clientY: 140 });
+
+    await waitFor(async () => {
+      const saved = await repository.load('uid-drag');
+      expect(saved?.positions['contact-1']).not.toEqual({ x: 200, y: 200 });
+    });
+
+    // EdgeEditPopover keeps focus on Invertir button across parent re-render
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /Editar vínculo Cónyuge entre Martín Ríos y Sofía Méndez/i,
+      }),
+    );
+    const editDialog = screen.getByRole('dialog', { name: 'Editar vínculo' });
+    const invertButton = within(editDialog).getByRole('button', { name: 'Invertir' });
+    invertButton.focus();
+    fireEvent.click(invertButton);
+    expect(document.activeElement).toBe(invertButton);
   });
 });
