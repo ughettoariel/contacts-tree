@@ -2,7 +2,9 @@ export { CloudAccountCard } from './CloudAccountCard';
 export {
   createFirebaseAuthService,
   formatFirebaseAuthError,
+  formatFirebaseError,
   getFirebaseRuntimeServices,
+  LocalizedFirebaseError,
   resetFirebaseRuntimeServicesForTests,
   type AuthService,
   type AuthUser,

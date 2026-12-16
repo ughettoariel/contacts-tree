@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { StoredContactGraph, VerifiedSocialLinksMap } from './adapters';
+import {
+  sanitizeContactPhotoBase64,
+  sanitizeContactPhotoUrl,
+  type StoredContactGraph,
+  type VerifiedSocialLinksMap,
+} from './adapters';
 import { CloudAccountCard, useCloudGraph, type UseCloudGraphOptions } from './auth';
 import {
   computeAutoPositions,
@@ -202,6 +207,10 @@ export function App({ cloudOptions }: AppProps = {}) {
   }, [contacts, linkedContactIds, matchingIds, trayFilter]);
 
   const selectedContact = contactsById.get(selectedContactId) ?? contacts[0] ?? null;
+  const selectedContactAvatarSrc = selectedContact
+    ? (sanitizeContactPhotoBase64(selectedContact.photoBase64) ??
+      sanitizeContactPhotoUrl(selectedContact.photoUrl))
+    : null;
 
   const selectedBidirectionalLinks = useMemo(() => {
     if (!selectedContact) {
@@ -280,8 +289,13 @@ export function App({ cloudOptions }: AppProps = {}) {
   });
 
   function loadContactsIntoGraph(rawContacts: Contact[], source: 'google' | 'vcard') {
-    const inferredEdges = inferEdgesFromRelations(rawContacts);
-    const syncedContacts = syncRelationsFromEdges(rawContacts, inferredEdges);
+    const sanitizedRawContacts = rawContacts.map((contact) => ({
+      ...contact,
+      photoUrl: sanitizeContactPhotoUrl(contact.photoUrl),
+      photoBase64: sanitizeContactPhotoBase64(contact.photoBase64),
+    }));
+    const inferredEdges = inferEdgesFromRelations(sanitizedRawContacts);
+    const syncedContacts = syncRelationsFromEdges(sanitizedRawContacts, inferredEdges);
     const linkedIds = new Set<string>();
     for (const edge of inferredEdges) {
       linkedIds.add(edge.fromId);
@@ -960,9 +974,9 @@ export function App({ cloudOptions }: AppProps = {}) {
             {selectedContact ? (
               <>
                 <div className="inspector-header">
-                  {selectedContact.photoBase64 || selectedContact.photoUrl ? (
+                  {selectedContactAvatarSrc ? (
                     <img
-                      src={selectedContact.photoBase64 ?? selectedContact.photoUrl ?? ''}
+                      src={selectedContactAvatarSrc}
                       alt=""
                       width={56}
                       height={56}

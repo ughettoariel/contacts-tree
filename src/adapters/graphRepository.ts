@@ -1,6 +1,11 @@
 import type { Firestore } from 'firebase/firestore';
 import type { Contact, NodePositionMap, RelationshipEdge } from '../core/types';
-import { assertSafeIdentifier, sanitizeContactPhotoUrl } from './photoStore';
+import {
+  assertSafeIdentifier,
+  sanitizeContactPhotoBase64,
+  sanitizeContactPhotoUrl,
+  sanitizeExternalHttpUrl,
+} from './photoStore';
 
 export const GRAPH_SCHEMA_VERSION = 1 as const;
 export const FIRESTORE_GRAPH_COLLECTION = 'graph';
@@ -116,7 +121,7 @@ function sanitizeContactForStorage(contact: Contact): Contact {
         })
       : [],
     photoUrl: sanitizeContactPhotoUrl(contact.photoUrl),
-    photoBase64: contact.photoBase64 ?? null,
+    photoBase64: sanitizeContactPhotoBase64(contact.photoBase64),
     photoRemoved: Boolean(contact.photoRemoved),
     notes: String(contact.notes ?? ''),
   };
@@ -206,7 +211,7 @@ function sanitizeSocialLinks(rawSocialLinks: unknown): VerifiedSocialLinksMap {
         ? (candidate.platform as SocialPlatform)
         : 'other';
       const handle = String(candidate.handle ?? '').trim();
-      const url = String(candidate.url ?? '').trim();
+      const url = sanitizeExternalHttpUrl(candidate.url);
       if (!handle && !url) {
         continue;
       }

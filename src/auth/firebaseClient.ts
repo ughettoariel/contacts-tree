@@ -27,6 +27,16 @@ export interface FirebaseRuntimeServices {
 
 const FIREBASE_APP_NAME = 'contacts-tree-spark';
 
+export class LocalizedFirebaseError extends Error {
+  readonly code: string;
+
+  constructor(message: string, code = '') {
+    super(message);
+    this.name = 'LocalizedFirebaseError';
+    this.code = code;
+  }
+}
+
 function toAuthUser(user: User): AuthUser {
   return {
     uid: user.uid,
@@ -36,7 +46,11 @@ function toAuthUser(user: User): AuthUser {
   };
 }
 
-export function formatFirebaseAuthError(error: unknown): string {
+export function formatFirebaseError(error: unknown, fallbackMessage: string): string {
+  if (error instanceof LocalizedFirebaseError) {
+    return error.message;
+  }
+
   const code =
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code ?? '')
@@ -54,10 +68,24 @@ export function formatFirebaseAuthError(error: unknown): string {
     case 'auth/unauthorized-domain':
       return 'Este dominio no está autorizado en Firebase Authentication.';
     case 'permission-denied':
+    case 'firestore/permission-denied':
       return 'No tenés permisos para acceder a este documento en Firestore.';
+    case 'unavailable':
+    case 'firestore/unavailable':
+      return 'Firestore no está disponible temporalmente. Volvé a intentar en unos segundos.';
+    case 'unauthenticated':
+    case 'firestore/unauthenticated':
+      return 'Tu sesión expiró. Volvé a iniciar sesión con Google.';
     default:
-      return 'No se pudo completar el inicio de sesión con Google en Firebase.';
+      return fallbackMessage;
   }
+}
+
+export function formatFirebaseAuthError(error: unknown): string {
+  return formatFirebaseError(
+    error,
+    'No se pudo completar el inicio de sesión con Google en Firebase.',
+  );
 }
 
 export function createFirebaseAuthService(auth: Auth): AuthService {
@@ -70,7 +98,11 @@ export function createFirebaseAuthService(auth: Auth): AuthService {
         const credential = await signInWithPopup(auth, provider);
         return toAuthUser(credential.user);
       } catch (error) {
-        throw new Error(formatFirebaseAuthError(error));
+        const code =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? String((error as { code?: unknown }).code ?? '')
+            : '';
+        throw new LocalizedFirebaseError(formatFirebaseAuthError(error), code);
       }
     },
     async signOut() {
@@ -81,14 +113,20 @@ export function createFirebaseAuthService(auth: Auth): AuthService {
       let active = true;
       let unsubscribe: (() => void) | null = null;
 
-      void import('firebase/auth').then(({ onAuthStateChanged }) => {
-        if (!active) {
-          return;
-        }
-        unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
-          callback(firebaseUser ? toAuthUser(firebaseUser) : null);
+      void import('firebase/auth')
+        .then(({ onAuthStateChanged }) => {
+          if (!active) {
+            return;
+          }
+          unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+            callback(firebaseUser ? toAuthUser(firebaseUser) : null);
+          });
+        })
+        .catch(() => {
+          if (active) {
+            callback(null);
+          }
         });
-      });
 
       return () => {
         active = false;

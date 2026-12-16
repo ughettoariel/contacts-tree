@@ -124,6 +124,7 @@ describe('App account connection flows without demo data', () => {
               resourceName: 'people/c1',
               names: [{ givenName: 'Ana', familyName: 'Pérez' }],
               relations: [{ type: 'spouse', person: 'Bruno Díaz' }],
+              photos: [{ url: 'https://media.licdn.com/dms/image/hotlink.jpg', default: false }],
             },
             {
               resourceName: 'people/c2',
@@ -149,6 +150,7 @@ describe('App account connection flows without demo data', () => {
     expect(screen.getByText('Google Contacts')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Ana Pérez' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Cónyuge: Bruno Díaz/i })).toBeInTheDocument();
+    expect(document.querySelector('img[src*="licdn.com"]')).toBeNull();
   });
 
   it('shows a clear Spanish Firebase configuration guide when VITE_FIREBASE_* env vars are missing', () => {

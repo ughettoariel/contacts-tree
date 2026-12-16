@@ -1,6 +1,9 @@
 export const PHOTO_MAX_DIMENSION = 512;
 export const PHOTO_MIME_TYPE = 'image/jpeg' as const;
 export const PHOTO_MAX_BYTES = 512 * 1024;
+export const MAX_IDENTIFIER_LENGTH = 128;
+const PHOTO_ID_PREFIX = 'photo-';
+const MAX_PHOTO_ID_LENGTH = MAX_IDENTIFIER_LENGTH + PHOTO_ID_PREFIX.length;
 
 export const BLOCKED_SOCIAL_CDN_HOSTS = [
   'licdn.com',
@@ -8,7 +11,9 @@ export const BLOCKED_SOCIAL_CDN_HOSTS = [
   'twimg.com',
 ] as const;
 
-const SAFE_SEGMENT_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
+const SAFE_SEGMENT_CHARS = /^[A-Za-z0-9_.:-]+$/;
+const SAFE_RASTER_DATA_URL_PATTERN = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+=*$/;
+const MAX_DATA_URL_LENGTH = Math.ceil((PHOTO_MAX_BYTES * 4) / 3) + 64;
 
 export type PhotoStoreProvider =
   | 'memory'
@@ -46,12 +51,26 @@ export interface PhotoStore {
   listByUser(userId: string): Promise<ArchivedPhoto[]>;
 }
 
-export function assertSafeIdentifier(value: string, fieldName: string): string {
+export function assertSafeIdentifier(
+  value: string,
+  fieldName: string,
+  maxLength = MAX_IDENTIFIER_LENGTH,
+): string {
   const trimmed = value.trim();
-  if (!SAFE_SEGMENT_PATTERN.test(trimmed) || trimmed === '.' || trimmed === '..') {
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > maxLength ||
+    !SAFE_SEGMENT_CHARS.test(trimmed) ||
+    trimmed === '.' ||
+    trimmed === '..'
+  ) {
     throw new Error(`Invalid ${fieldName} identifier.`);
   }
   return trimmed;
+}
+
+function normalizeHostname(hostname: string): string {
+  return hostname.toLowerCase().replace(/\.+$/, '');
 }
 
 export function isBlockedSocialCdnUrl(rawUrl: string | null | undefined): boolean {
@@ -62,13 +81,14 @@ export function isBlockedSocialCdnUrl(rawUrl: string | null | undefined): boolea
   if (!trimmed) {
     return false;
   }
+  const candidate = trimmed.startsWith('//') ? `https:${trimmed}` : trimmed;
   let parsed: URL;
   try {
-    parsed = new URL(trimmed);
+    parsed = new URL(candidate);
   } catch {
     return false;
   }
-  const hostname = parsed.hostname.toLowerCase();
+  const hostname = normalizeHostname(parsed.hostname);
   return BLOCKED_SOCIAL_CDN_HOSTS.some(
     (blockedHost) => hostname === blockedHost || hostname.endsWith(`.${blockedHost}`),
   );
@@ -79,10 +99,57 @@ export function sanitizeContactPhotoUrl(rawUrl: string | null | undefined): stri
     return null;
   }
   const trimmed = rawUrl.trim();
-  if (!trimmed || isBlockedSocialCdnUrl(trimmed)) {
+  if (!trimmed || trimmed.startsWith('//')) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') {
+    return null;
+  }
+  if (isBlockedSocialCdnUrl(parsed.href)) {
+    return null;
+  }
+  return parsed.href;
+}
+
+export function sanitizeContactPhotoBase64(rawDataUrl: string | null | undefined): string | null {
+  if (typeof rawDataUrl !== 'string') {
+    return null;
+  }
+  const trimmed = rawDataUrl.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > MAX_DATA_URL_LENGTH ||
+    !SAFE_RASTER_DATA_URL_PATTERN.test(trimmed)
+  ) {
     return null;
   }
   return trimmed;
+}
+
+export function sanitizeExternalHttpUrl(rawUrl: string | null | undefined): string {
+  if (typeof rawUrl !== 'string') {
+    return '';
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith('//')) {
+    return '';
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return '';
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return '';
+  }
+  return parsed.href;
 }
 
 function hasJpegMagicBytes(bytes: Uint8Array): boolean {
@@ -135,7 +202,7 @@ export class InMemoryPhotoStore implements PhotoStore {
     assertValidArchivePhotoInput(input);
     const userId = assertSafeIdentifier(input.userId, 'userId');
     const contactId = assertSafeIdentifier(input.contactId, 'contactId');
-    const photoId = `photo-${contactId}`;
+    const photoId = `${PHOTO_ID_PREFIX}${contactId}`;
     const archived: ArchivedPhoto = {
       id: photoId,
       contactId,
@@ -160,14 +227,14 @@ export class InMemoryPhotoStore implements PhotoStore {
 
   async get(userId: string, photoId: string): Promise<ArchivedPhoto | null> {
     const safeUserId = assertSafeIdentifier(userId, 'userId');
-    const safePhotoId = assertSafeIdentifier(photoId, 'photoId');
+    const safePhotoId = assertSafeIdentifier(photoId, 'photoId', MAX_PHOTO_ID_LENGTH);
     const record = this.recordsByUser.get(safeUserId)?.get(safePhotoId);
     return record ? { ...record } : null;
   }
 
   async delete(userId: string, photoId: string): Promise<void> {
     const safeUserId = assertSafeIdentifier(userId, 'userId');
-    const safePhotoId = assertSafeIdentifier(photoId, 'photoId');
+    const safePhotoId = assertSafeIdentifier(photoId, 'photoId', MAX_PHOTO_ID_LENGTH);
     this.recordsByUser.get(safeUserId)?.delete(safePhotoId);
   }
 

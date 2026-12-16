@@ -171,7 +171,15 @@ describe('FirestoreGraphRepository', () => {
           id: 'c1',
           givenName: 'Ana',
           familyName: 'Pérez',
-          photoUrl: 'https://cdninstagram.com/pic.jpg',
+          photoUrl: 'https://cdninstagram.com./pic.jpg',
+          photoBase64: 'https://media.licdn.com/hotlink-bypass.jpg',
+        },
+        {
+          id: 'c2',
+          givenName: 'Bruno',
+          familyName: 'Díaz',
+          photoUrl: '//pbs.twimg.com/avatar.jpg',
+          photoBase64: 'data:image/svg+xml;base64,PHN2Zz4=',
         },
         { invalid: true },
       ],
@@ -181,16 +189,23 @@ describe('FirestoreGraphRepository', () => {
         bad: { x: Number.NaN, y: 10 },
       },
       socialLinks: {
-        c1: [{ platform: 'linkedin', handle: 'ana-perez', url: 'https://linkedin.com/in/ana-perez' }],
+        c1: [
+          { platform: 'linkedin', handle: 'ana-perez', url: 'https://linkedin.com/in/ana-perez' },
+          { platform: 'other', handle: '', url: 'javascript:alert(1)' },
+        ],
       },
     });
 
     const loaded = await repository.load('uid-clean');
-    expect(loaded?.contacts).toHaveLength(1);
+    expect(loaded?.contacts).toHaveLength(2);
     expect(loaded?.contacts[0].photoUrl).toBeNull();
+    expect(loaded?.contacts[0].photoBase64).toBeNull();
+    expect(loaded?.contacts[1].photoUrl).toBeNull();
+    expect(loaded?.contacts[1].photoBase64).toBeNull();
     expect(loaded?.contacts[0].phones).toEqual([]);
     expect(loaded?.edges).toHaveLength(1);
     expect(loaded?.positions).toEqual({ c1: { x: 40, y: 80 } });
+    expect(loaded?.socialLinks.c1).toHaveLength(1);
     expect(loaded?.socialLinks.c1?.[0]?.platform).toBe('linkedin');
   });
 
