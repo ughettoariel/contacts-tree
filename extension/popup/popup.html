@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Contacts Tree — Captura de perfil</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup-shell">
+      <header class="popup-header">
+        <img src="../icons/icon-48.png" alt="" width="28" height="28" class="popup-logo" />
+        <div>
+          <h1 class="popup-title">Contacts Tree</h1>
+          <p class="popup-subtitle">Captura manual desde la pestaña activa</p>
+        </div>
+      </header>
+
+      <section class="popup-card" aria-labelledby="tab-status-heading">
+        <div class="status-row">
+          <h2 id="tab-status-heading" class="section-heading">Pestaña actual</h2>
+          <span id="platform-badge" class="badge badge-muted">Sin detectar</span>
+        </div>
+        <p id="tab-hint" class="muted-copy">
+          Abrí un perfil de Instagram, LinkedIn, X o Facebook para capturarlo en un clic.
+        </p>
+        <button id="capture-button" type="button" class="btn btn-primary btn-full" disabled>
+          Capturar perfil
+        </button>
+      </section>
+
+      <section id="result-card" class="popup-card" hidden aria-labelledby="result-heading">
+        <div class="status-row">
+          <h2 id="result-heading" class="section-heading">Perfil capturado</h2>
+          <span id="photo-meta-badge" class="badge badge-accent">512 × 512 JPEG</span>
+        </div>
+
+        <div class="profile-preview">
+          <div class="avatar-frame">
+            <img id="avatar-preview" alt="Vista previa 512x512 JPEG" class="avatar-img" hidden />
+            <span id="avatar-placeholder" class="avatar-placeholder">Sin foto</span>
+          </div>
+          <div class="profile-meta">
+            <p id="profile-name" class="profile-name"></p>
+            <p id="profile-handle" class="profile-handle"></p>
+            <p id="profile-url" class="profile-url"></p>
+          </div>
+        </div>
+
+        <div id="manual-photo-fallback" class="fallback-box" hidden>
+          <p class="muted-copy">
+            No se pudieron leer los bytes de la foto por restricciones del sitio. Podés pegar una
+            imagen con Ctrl+V / Cmd+V o elegir un archivo para recortarla a 512×512 JPEG.
+          </p>
+          <input
+            id="manual-photo-input"
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp"
+            class="file-input"
+          />
+        </div>
+
+        <div class="field-group">
+          <label for="app-origin-select" class="field-label">Destino de Contacts Tree</label>
+          <select id="app-origin-select" class="field-select">
+            <option value="https://contacts-tree.vercel.app">Producción (contacts-tree.vercel.app)</option>
+            <option value="http://localhost:5173">Desarrollo local (localhost:5173)</option>
+            <option value="http://127.0.0.1:5173">Desarrollo local (127.0.0.1:5173)</option>
+          </select>
+        </div>
+
+        <div class="action-stack">
+          <button id="send-button" type="button" class="btn btn-primary btn-full">
+            Enviar a Contacts Tree
+          </button>
+          <button id="copy-button" type="button" class="btn btn-full">
+            Copiar captura (JSON)
+          </button>
+        </div>
+      </section>
+
+      <p id="feedback-banner" class="feedback-banner" role="status" aria-live="polite" hidden></p>
+    </main>
+
+    <script src="../lib/extractors.js"></script>
+    <script src="../lib/imageCrop.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
