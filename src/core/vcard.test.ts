@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialDemoData } from './demoData';
+import { getContactFullName, inferEdgesFromRelations } from './graph';
+import type { Contact } from './types';
+import { APPLE_RELATION_LABELS, exportContactsToVCard, parseVCardText } from './vcard';
+
+describe('Apple vCard (.vcf) import and export round-trip', () => {
+  it('round-trips demo contacts with X-ABRELATEDNAMES, X-ABLabel, and inferred bidirectional edges', () => {
+    const dataset = createInitialDemoData();
+    const vcfText = exportContactsToVCard(dataset.contacts);
+
+    expect(vcfText).toContain('BEGIN:VCARD');
+    expect(vcfText).toContain(`item1.X-ABLabel:${APPLE_RELATION_LABELS.spouse}`);
+    expect(vcfText).toContain('item1.X-ABRELATEDNAMES:Sofía Méndez');
+    expect(vcfText).toContain('X-ABLabel:Hijo');
+    expect(vcfText).toContain('X-ABLabel:Colega');
+    expect(vcfText).toContain('X-ABLabel:Presentó a');
+
+    const parsedContacts = parseVCardText(vcfText);
+    expect(parsedContacts).toHaveLength(dataset.contacts.length);
+
+    const parsedMartin = parsedContacts.find(
+      (contact) => getContactFullName(contact) === 'Martín Ríos',
+    );
+    expect(parsedMartin).toBeDefined();
+    expect(parsedMartin?.nickname).toBe('Tincho');
+    expect(parsedMartin?.organizationName).toBe('Estudio Sur');
+    expect(parsedMartin?.jobTitle).toBe('Director creativo');
+    expect(parsedMartin?.birthday).toBe('1988-05-14');
+    expect(parsedMartin?.phones[0]?.value).toBe('+54 9 11 4820-3109');
+    expect(parsedMartin?.emails[0]?.value).toBe('martin@estudiosur.ar');
+    expect(parsedMartin?.relations).toContainEqual({ label: 'spouse', value: 'Sofía Méndez' });
+    expect(parsedMartin?.relations).toContainEqual({ label: 'Hijo', value: 'Mateo Ríos' });
+    expect(parsedMartin?.relations).toContainEqual({ label: 'Colega', value: 'Julián Paz' });
+
+    const inferredEdges = inferEdgesFromRelations(parsedContacts);
+    expect(inferredEdges).toHaveLength(dataset.edges.length);
+
+    const byId = new Map(parsedContacts.map((contact) => [contact.id, contact]));
+    const coupleEdge = inferredEdges.find((edge) => {
+      const names = [
+        getContactFullName(byId.get(edge.fromId)),
+        getContactFullName(byId.get(edge.toId)),
+      ].sort();
+      return names[0] === 'Martín Ríos' && names[1] === 'Sofía Méndez';
+    });
+    expect(coupleEdge).toMatchObject({ fromLabel: 'spouse', toLabel: 'spouse' });
+  });
+
+  it('escapes and unescapes special vCard characters, folded lines, and embedded base64 photos', () => {
+    const fakeJpegBase64 = 'A'.repeat(64);
+    const contact: Contact = {
+      id: 'special-1',
+      containerName: 'Apple vCard',
+      givenName: 'Ana; María',
+      familyName: 'De la Cruz, Jr.',
+      nickname: 'Ani',
+      organizationName: 'Estudio A;B',
+      jobTitle: 'Socia, Diseño',
+      birthday: '1991-04-05',
+      phones: [{ label: 'mobile', value: '+54 9 11 1234-5678' }],
+      emails: [{ label: 'home', value: 'ana@example.com' }],
+      relations: [{ label: 'friend', value: 'Sofía, Méndez' }],
+      photoUrl: null,
+      photoBase64: `data:image/jpeg;base64,${fakeJpegBase64}`,
+      photoRemoved: false,
+      notes: 'Primera línea\nSegunda línea; con coma, y barra \\n literal',
+    };
+
+    const exported = exportContactsToVCard([contact]);
+    const [parsed] = parseVCardText(exported);
+
+    expect(parsed.givenName).toBe('Ana; María');
+    expect(parsed.familyName).toBe('De la Cruz, Jr.');
+    expect(parsed.organizationName).toBe('Estudio A;B');
+    expect(parsed.jobTitle).toBe('Socia, Diseño');
+    expect(parsed.notes).toBe('Primera línea\nSegunda línea; con coma, y barra \\n literal');
+    expect(parsed.relations).toEqual([{ label: 'friend', value: 'Sofía, Méndez' }]);
+    expect(parsed.photoBase64).toBe(`data:image/jpeg;base64,${fakeJpegBase64}`);
+  });
+
+  it('unfolds RFC folded lines and falls back to FN when N is absent', () => {
+    const foldedVCard = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'FN:Lucía Fer',
+      ' reira',
+      'item1.TEL:+54 9 11 6291-4408',
+      'item2.EMAIL:lucia@editorialnorte.ar',
+      'item3.X-ABRELATEDNAMES:Sofía ',
+      '\tMéndez',
+      'item3.X-ABLabel:_$!<Friend>!$_',
+      'END:VCARD',
+    ].join('\r\n');
+
+    const [parsed] = parseVCardText(foldedVCard);
+    expect(parsed.givenName).toBe('Lucía');
+    expect(parsed.familyName).toBe('Ferreira');
+    expect(parsed.phones[0]?.value).toBe('+54 9 11 6291-4408');
+    expect(parsed.emails[0]?.value).toBe('lucia@editorialnorte.ar');
+    expect(parsed.relations).toEqual([{ label: 'friend', value: 'Sofía Méndez' }]);
+  });
+
+  it('omits yearless 0000 birthdays on export and ignores empty vCard blocks', () => {
+    const contact: Contact = {
+      id: 'bday-1',
+      containerName: 'Demo',
+      givenName: 'Juan',
+      familyName: 'Pérez',
+      nickname: '',
+      organizationName: '',
+      jobTitle: '',
+      birthday: '0000-05-14',
+      phones: [],
+      emails: [],
+      relations: [],
+      photoUrl: null,
+      photoBase64: null,
+      photoRemoved: false,
+      notes: '',
+    };
+
+    const exported = exportContactsToVCard([contact]);
+    expect(exported).not.toContain('BDAY:');
+    expect(parseVCardText('BEGIN:VCARD\r\nVERSION:3.0\r\nEND:VCARD\r\n')).toEqual([]);
+  });
+});

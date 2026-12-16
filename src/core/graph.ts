@@ -1,0 +1,222 @@
+import { createRandomId, getRelationInfo } from './relations';
+import type { Contact, ContactRelation, PendingContactDiff, RelationshipEdge } from './types';
+
+type ContactNameFields = Pick<
+  Contact,
+  'givenName' | 'familyName' | 'organizationName' | 'nickname'
+>;
+
+export function getContactFullName(contact: ContactNameFields | null | undefined): string {
+  if (!contact) {
+    return 'Sin nombre';
+  }
+  const combinedName = [contact.givenName, contact.familyName].filter(Boolean).join(' ').trim();
+  return combinedName || contact.organizationName || contact.nickname || 'Sin nombre';
+}
+
+export function getContactInitials(contact: ContactNameFields | null | undefined): string {
+  const displayName = getContactFullName(contact);
+  const words = displayName.split(/\s+/).filter(Boolean);
+  if (words.length === 0) {
+    return '?';
+  }
+  if (words.length === 1) {
+    return words[0].slice(0, 2).toUpperCase();
+  }
+  return `${words[0][0] ?? ''}${words[words.length - 1][0] ?? ''}`.toUpperCase();
+}
+
+export function syncRelationsFromEdges(
+  contacts: readonly Contact[],
+  edges: readonly RelationshipEdge[],
+): Contact[] {
+  const contactsById = new Map(contacts.map((contact) => [contact.id, contact]));
+  const computedRelationsById = new Map<string, ContactRelation[]>(
+    contacts.map((contact) => [contact.id, []]),
+  );
+
+  for (const edge of edges) {
+    const sourceContact = contactsById.get(edge.fromId);
+    const targetContact = contactsById.get(edge.toId);
+    if (!sourceContact || !targetContact) {
+      continue;
+    }
+
+    computedRelationsById.get(sourceContact.id)?.push({
+      label: edge.fromLabel,
+      value: getContactFullName(targetContact),
+      linkedId: targetContact.id,
+      edgeId: edge.id,
+    });
+    computedRelationsById.get(targetContact.id)?.push({
+      label: edge.toLabel,
+      value: getContactFullName(sourceContact),
+      linkedId: sourceContact.id,
+      edgeId: edge.id,
+    });
+  }
+
+  return contacts.map((contact) => {
+    const preservedUnlinked = (contact.relations ?? []).filter(
+      (relation) => !relation.linkedId && !relation.edgeId,
+    );
+    const computedRelations = computedRelationsById.get(contact.id) ?? [];
+    const computedNames = new Set(
+      computedRelations.map((relation) => relation.value.toLowerCase()),
+    );
+    const filteredUnlinked = preservedUnlinked.filter(
+      (relation) => !computedNames.has(String(relation.value ?? '').toLowerCase()),
+    );
+
+    return {
+      ...contact,
+      relations: [...computedRelations, ...filteredUnlinked],
+    };
+  });
+}
+
+export function inferEdgesFromRelations(
+  contacts: readonly Contact[],
+  existingEdges: readonly RelationshipEdge[] = [],
+): RelationshipEdge[] {
+  const contactsById = new Map(contacts.map((contact) => [contact.id, contact]));
+  const contactsByLowerName = new Map<string, Contact>();
+
+  for (const contact of contacts) {
+    const normalizedName = getContactFullName(contact).toLowerCase();
+    if (normalizedName && normalizedName !== 'sin nombre' && !contactsByLowerName.has(normalizedName)) {
+      contactsByLowerName.set(normalizedName, contact);
+    }
+  }
+
+  const edges = existingEdges
+    .filter((edge) => contactsById.has(edge.fromId) && contactsById.has(edge.toId))
+    .map((edge) => ({ ...edge }));
+
+  const seenPairs = new Set(edges.map((edge) => [edge.fromId, edge.toId].sort().join('::')));
+
+  for (const contact of contacts) {
+    const sourceLowerName = getContactFullName(contact).toLowerCase();
+
+    for (const relation of contact.relations ?? []) {
+      const targetKey = String(relation.value ?? '').trim().toLowerCase();
+      const targetContact = contactsByLowerName.get(targetKey);
+      if (!targetContact || targetContact.id === contact.id) {
+        continue;
+      }
+
+      const pairKey = [contact.id, targetContact.id].sort().join('::');
+      if (seenPairs.has(pairKey)) {
+        continue;
+      }
+      seenPairs.add(pairKey);
+
+      const reverseRelation = (targetContact.relations ?? []).find(
+        (candidate) => String(candidate.value ?? '').trim().toLowerCase() === sourceLowerName,
+      );
+      const fromLabel = relation.label || 'Relación';
+      edges.push({
+        id: createRandomId('edge'),
+        fromId: contact.id,
+        toId: targetContact.id,
+        fromLabel,
+        toLabel: reverseRelation?.label || getRelationInfo(fromLabel).defaultInverse,
+      });
+    }
+  }
+
+  return edges;
+}
+
+function normalizeRelationsSignature(relations: readonly ContactRelation[] | undefined): string {
+  return (relations ?? [])
+    .map((relation) => `${relation.label}:${relation.value}`)
+    .sort()
+    .join('|');
+}
+
+export function computePendingDiffs(
+  contacts: readonly Contact[],
+  baselineContacts: readonly Contact[],
+): PendingContactDiff[] {
+  const baselineById = new Map(baselineContacts.map((contact) => [contact.id, contact]));
+  const diffs: PendingContactDiff[] = [];
+
+  for (const current of contacts) {
+    const baseline = baselineById.get(current.id);
+    if (!baseline) {
+      diffs.push({
+        id: current.id,
+        name: getContactFullName(current),
+        containerName: current.containerName,
+        action: 'create',
+        changes: ['Crear nueva tarjeta en Google Contacts'],
+      });
+      continue;
+    }
+
+    const changes: string[] = [];
+    if (
+      (current.givenName || '') !== (baseline.givenName || '') ||
+      (current.familyName || '') !== (baseline.familyName || '')
+    ) {
+      changes.push(`Nombre: "${getContactFullName(baseline)}" pasa a "${getContactFullName(current)}"`);
+    }
+    if ((current.nickname || '') !== (baseline.nickname || '')) {
+      changes.push(`Apodo: "${current.nickname || 'vacío'}"`);
+    }
+    if ((current.organizationName || '') !== (baseline.organizationName || '')) {
+      changes.push(`Empresa: "${current.organizationName || 'vacía'}"`);
+    }
+    if ((current.jobTitle || '') !== (baseline.jobTitle || '')) {
+      changes.push(`Cargo: "${current.jobTitle || 'vacío'}"`);
+    }
+    if ((current.birthday || '') !== (baseline.birthday || '')) {
+      changes.push(`Cumpleaños: ${current.birthday || 'sin fecha'}`);
+    }
+
+    const currentPhone = current.phones[0]?.value ?? '';
+    const baselinePhone = baseline.phones[0]?.value ?? '';
+    if (currentPhone !== baselinePhone) {
+      changes.push(`Teléfono: "${currentPhone || 'vacío'}"`);
+    }
+
+    const currentEmail = current.emails[0]?.value ?? '';
+    const baselineEmail = baseline.emails[0]?.value ?? '';
+    if (currentEmail !== baselineEmail) {
+      changes.push(`Correo: "${currentEmail || 'vacío'}"`);
+    }
+
+    if ((current.notes || '') !== (baseline.notes || '')) {
+      changes.push('Notas actualizadas');
+    }
+
+    if (current.photoBase64 && current.photoBase64 !== baseline.photoBase64) {
+      changes.push('Foto actualizada');
+    } else if (current.photoRemoved && !baseline.photoRemoved) {
+      changes.push('Foto eliminada');
+    }
+
+    if (
+      normalizeRelationsSignature(current.relations) !==
+      normalizeRelationsSignature(baseline.relations)
+    ) {
+      const description = current.relations
+        .map((relation) => `${getRelationInfo(relation.label).label}: ${relation.value}`)
+        .join(', ');
+      changes.push(`Relaciones: ${description || 'ninguna'}`);
+    }
+
+    if (changes.length > 0) {
+      diffs.push({
+        id: current.id,
+        name: getContactFullName(current),
+        containerName: current.containerName,
+        action: 'update',
+        changes,
+      });
+    }
+  }
+
+  return diffs;
+}
