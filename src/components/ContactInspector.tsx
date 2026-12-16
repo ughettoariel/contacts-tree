@@ -8,6 +8,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
+import type { VerifiedSocialLink } from '../adapters';
 import {
   getContactFullName,
   getInverseRelationKey,
@@ -17,6 +18,11 @@ import {
   type PendingContactDiff,
   type RelationshipEdge,
 } from '../core';
+import {
+  formatSocialBadgeText,
+  getSocialPlatformLabel,
+  sanitizeHttpsProfileUrl,
+} from '../social';
 import { cropImageBlobToSquareJpeg, hasContactPhoto } from './avatarUtils';
 import { ContactAvatar } from './ContactAvatar';
 
@@ -39,6 +45,7 @@ interface ContactInspectorProps {
   allContacts: readonly Contact[];
   allContactsById: ReadonlyMap<string, Contact>;
   edges: readonly RelationshipEdge[];
+  socialLinks: readonly VerifiedSocialLink[];
   pendingDiff?: PendingContactDiff | null;
   isGoogleConnected?: boolean;
   isUploadingPhoto?: boolean;
@@ -50,6 +57,8 @@ interface ContactInspectorProps {
   onUpdateContactPhoto: (contactId: string, photoBase64: string) => void;
   onProcessContactPhotoFile?: (contactId: string, file: File) => Promise<void>;
   onRemoveContactPhoto: (contactId: string) => void;
+  onRemoveSocialLink: (contactId: string, link: VerifiedSocialLink) => void;
+  onOpenSocialImporter: (initialTab?: 'exports' | 'lookup') => void;
   onReportError: (message: string) => void;
 }
 
@@ -91,6 +100,7 @@ export function ContactInspector({
   allContacts,
   allContactsById,
   edges,
+  socialLinks,
   pendingDiff,
   isGoogleConnected = false,
   isUploadingPhoto = false,
@@ -102,6 +112,8 @@ export function ContactInspector({
   onUpdateContactPhoto,
   onProcessContactPhotoFile,
   onRemoveContactPhoto,
+  onRemoveSocialLink,
+  onOpenSocialImporter,
   onReportError,
 }: ContactInspectorProps) {
   const [activeTab, setActiveTab] = useState<InspectorTab>('connections');
@@ -459,6 +471,70 @@ export function ContactInspector({
             )}
           </section>
 
+          <section
+            className="inspector-section inspector-divider"
+            aria-labelledby={`${fieldIdPrefix}-social-heading`}
+          >
+            <div className="tray-header">
+              <h3 id={`${fieldIdPrefix}-social-heading`} className="subsection-heading">
+                Perfiles sociales ({socialLinks.length})
+              </h3>
+              <button
+                type="button"
+                className="btn btn-compact"
+                onClick={() => onOpenSocialImporter('lookup')}
+              >
+                + Vincular
+              </button>
+            </div>
+
+            {socialLinks.length > 0 ? (
+              <ul className="social-badges-list" role="list">
+                {socialLinks.map((link, index) => {
+                  const safeUrl = sanitizeHttpsProfileUrl(link.url);
+                  const platformLabel = getSocialPlatformLabel(link.platform);
+                  const badgeText = formatSocialBadgeText(link);
+                  const badgeKey = `${link.platform}-${link.handle}-${link.url}-${index}`;
+
+                  return (
+                    <li key={badgeKey} className="social-badge-row">
+                      {safeUrl ? (
+                        <a
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`social-badge-link platform-${link.platform}`}
+                          aria-label={`${platformLabel}: ${badgeText} (se abre en una pestaña nueva)`}
+                        >
+                          <span className="social-badge-platform">{platformLabel}</span>
+                          <span className="social-badge-handle">{badgeText}</span>
+                        </a>
+                      ) : (
+                        <span className={`social-badge-link platform-${link.platform}`}>
+                          <span className="social-badge-platform">{platformLabel}</span>
+                          <span className="social-badge-handle">{badgeText}</span>
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-compact btn-danger-subtle"
+                        aria-label={`Quitar perfil de ${platformLabel} (${badgeText})`}
+                        onClick={() => onRemoveSocialLink(selectedContact.id, link)}
+                      >
+                        Quitar
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="muted-text">
+                Todavía no tiene perfiles verificados. Importá exportaciones locales o buscá su
+                usuario en GitHub o Bluesky.
+              </p>
+            )}
+          </section>
+
           {availableTargets.length > 0 ? (
             <section
               className="inspector-section inspector-divider"
@@ -805,6 +881,14 @@ export function ContactInspector({
               }}
             >
               Pegar desde portapapeles
+            </button>
+            <button
+              type="button"
+              className="btn btn-full"
+              disabled={isProcessingPhoto || isUploadingPhoto}
+              onClick={() => onOpenSocialImporter('lookup')}
+            >
+              Buscar avatar en GitHub o Bluesky
             </button>
             {contactHasPhoto ? (
               <button
