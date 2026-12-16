@@ -1,6 +1,8 @@
 import { useId, type FormEvent } from 'react';
+import { CloudAccountCard, type CloudGraphController } from '../auth';
 
 interface AccountConnectViewProps {
+  cloud: CloudGraphController;
   googleClientId: string;
   isConnectingGoogle: boolean;
   onGoogleClientIdChange: (value: string) => void;
@@ -9,6 +11,7 @@ interface AccountConnectViewProps {
 }
 
 export function AccountConnectView({
+  cloud,
   googleClientId,
   isConnectingGoogle,
   onGoogleClientIdChange,
@@ -24,10 +27,12 @@ export function AccountConnectView({
         <div className="connect-intro">
           <h2 className="connect-heading">Conectá tus cuentas</h2>
           <p className="connect-copy">
-            Conectá Google Contacts o importá un archivo Apple vCard (<code>.vcf</code>) para
-            trabajar directamente con tus contactos reales.
+            Iniciá sesión con Google en Firebase Spark para guardar tu grafo privado, conectá Google
+            Contacts o importá un archivo Apple vCard (<code>.vcf</code>) con tus contactos reales.
           </p>
         </div>
+
+        <CloudAccountCard cloud={cloud} />
 
         <div className="connect-grid">
           <section className="connect-card" aria-labelledby="google-connect-heading">

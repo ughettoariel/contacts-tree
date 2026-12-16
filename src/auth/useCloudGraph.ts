@@ -1,0 +1,395 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createEmptyStoredGraph,
+  InMemoryGraphRepository,
+  type GraphRepository,
+  type StoredContactGraph,
+  type VerifiedSocialLinksMap,
+} from '../adapters/graphRepository';
+import type { Contact, NodePositionMap, RelationshipEdge } from '../core/types';
+import {
+  formatFirebaseAuthError,
+  formatFirebaseError,
+  getFirebaseRuntimeServices,
+  type AuthService,
+  type AuthUser,
+  type FirebaseRuntimeServices,
+} from './firebaseClient';
+import { readFirebaseConfig, type FirebaseEnvKey } from './firebaseConfig';
+
+export type CloudSyncState =
+  | 'unconfigured'
+  | 'signed-out'
+  | 'signing-in'
+  | 'loading'
+  | 'ready'
+  | 'saving'
+  | 'error';
+
+export interface CloudGraphSnapshotInput {
+  contacts: Contact[];
+  edges: RelationshipEdge[];
+  positions: NodePositionMap;
+  socialLinks?: VerifiedSocialLinksMap;
+}
+
+export interface UseCloudGraphOptions {
+  env?: Record<string, unknown>;
+  authService?: AuthService | null;
+  graphRepository?: GraphRepository;
+  onRemoteGraphLoaded?: (graph: StoredContactGraph, meta: { initialized: boolean }) => void;
+}
+
+export interface CloudGraphController {
+  isConfigured: boolean;
+  missingEnvKeys: FirebaseEnvKey[];
+  user: AuthUser | null;
+  syncState: CloudSyncState;
+  lastSyncedAt: string | null;
+  cloudError: string;
+  repositoryKind: GraphRepository['kind'];
+  clearCloudError: () => void;
+  signInWithGoogle: () => Promise<void>;
+  signOut: () => Promise<void>;
+  saveGraph: (snapshot: CloudGraphSnapshotInput) => Promise<boolean>;
+}
+
+const LOCAL_FALLBACK_USER_ID = 'local-session';
+
+export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphController {
+  const { env, authService: injectedAuthService, graphRepository: injectedRepository } = options;
+
+  const configResult = useMemo(() => readFirebaseConfig(env), [env]);
+  const fallbackRepository = useMemo(() => new InMemoryGraphRepository(), []);
+  const [runtimeServices, setRuntimeServices] = useState<FirebaseRuntimeServices | null>(null);
+
+  useEffect(() => {
+    if (injectedAuthService !== undefined || !configResult.configured) {
+      setRuntimeServices(null);
+      return;
+    }
+
+    let active = true;
+    void getFirebaseRuntimeServices(env)
+      .then((services) => {
+        if (active) {
+          setRuntimeServices(services);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setRuntimeServices(null);
+          setSyncState('error');
+          setCloudError('No se pudo inicializar Firebase en este navegador.');
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [configResult.configured, env, injectedAuthService]);
+
+  const activeAuthService: AuthService | null =
+    injectedAuthService !== undefined
+      ? injectedAuthService
+      : (runtimeServices?.authService ?? null);
+
+  const isConfigured =
+    injectedAuthService !== undefined ? Boolean(injectedAuthService) : configResult.configured;
+
+  const cloudRepository: GraphRepository | null =
+    injectedRepository ?? runtimeServices?.graphRepository ?? null;
+
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loadedUid, setLoadedUid] = useState<string | null>(null);
+  const [syncState, setSyncState] = useState<CloudSyncState>(() =>
+    isConfigured ? 'signed-out' : 'unconfigured',
+  );
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [cloudError, setCloudError] = useState('');
+
+  const onRemoteGraphLoadedRef = useRef(options.onRemoteGraphLoaded);
+  onRemoteGraphLoadedRef.current = options.onRemoteGraphLoaded;
+
+  const sessionGenerationRef = useRef(0);
+  const activeUidRef = useRef<string | null>(null);
+  const inFlightUidRef = useRef<string | null>(null);
+  const lastWrittenTimestampRef = useRef<string>('');
+
+  useEffect(() => {
+    return () => {
+      sessionGenerationRef.current += 1;
+      activeUidRef.current = null;
+      inFlightUidRef.current = null;
+      lastWrittenTimestampRef.current = '';
+    };
+  }, []);
+
+  const loadUserGraph = useCallback(
+    async (
+      signedInUser: AuthUser,
+      generation: number,
+      repositoryOverride?: GraphRepository | null,
+    ) => {
+      const targetRepository = repositoryOverride ?? cloudRepository ?? fallbackRepository;
+      if (inFlightUidRef.current === signedInUser.uid) {
+        return;
+      }
+      inFlightUidRef.current = signedInUser.uid;
+      setSyncState('loading');
+      setCloudError('');
+
+      try {
+        const result = await targetRepository.loadOrInitialize(signedInUser.uid);
+        if (
+          sessionGenerationRef.current !== generation ||
+          activeUidRef.current !== signedInUser.uid
+        ) {
+          return;
+        }
+        lastWrittenTimestampRef.current = result.graph.updatedAt;
+        setLastSyncedAt(result.graph.updatedAt);
+        setLoadedUid(signedInUser.uid);
+        setSyncState('ready');
+        onRemoteGraphLoadedRef.current?.(result.graph, { initialized: result.initialized });
+      } catch (error) {
+        if (
+          sessionGenerationRef.current !== generation ||
+          activeUidRef.current !== signedInUser.uid
+        ) {
+          return;
+        }
+        inFlightUidRef.current = null;
+        setLoadedUid(null);
+        setSyncState('error');
+        setCloudError(
+          formatFirebaseError(error, 'No se pudo cargar tu grafo desde Firestore.'),
+        );
+      }
+    },
+    [cloudRepository, fallbackRepository],
+  );
+
+  useEffect(() => {
+    if (!isConfigured) {
+      sessionGenerationRef.current += 1;
+      activeUidRef.current = null;
+      inFlightUidRef.current = null;
+      lastWrittenTimestampRef.current = '';
+      setUser(null);
+      setLoadedUid(null);
+      setLastSyncedAt(null);
+      setSyncState('unconfigured');
+      return;
+    }
+
+    if (!activeAuthService) {
+      return;
+    }
+
+    const unsubscribe = activeAuthService.onAuthStateChanged((nextUser) => {
+      if (nextUser && nextUser.uid === activeUidRef.current) {
+        setUser(nextUser);
+        return;
+      }
+
+      sessionGenerationRef.current += 1;
+      const currentGeneration = sessionGenerationRef.current;
+      activeUidRef.current = nextUser?.uid ?? null;
+      inFlightUidRef.current = null;
+      lastWrittenTimestampRef.current = '';
+      setUser(nextUser);
+      setLoadedUid(null);
+
+      if (nextUser) {
+        void loadUserGraph(nextUser, currentGeneration);
+      } else {
+        setLastSyncedAt(null);
+        setSyncState('signed-out');
+      }
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [activeAuthService, isConfigured, loadUserGraph]);
+
+  useEffect(() => {
+    if (!user || !isConfigured || !cloudRepository || loadedUid !== user.uid) {
+      return;
+    }
+
+    const subscriptionGeneration = sessionGenerationRef.current;
+    const subscribedUid = user.uid;
+
+    const unsubscribe = cloudRepository.subscribe(
+      subscribedUid,
+      (remoteGraph) => {
+        if (
+          sessionGenerationRef.current !== subscriptionGeneration ||
+          activeUidRef.current !== subscribedUid
+        ) {
+          return;
+        }
+        if (remoteGraph.updatedAt && remoteGraph.updatedAt === lastWrittenTimestampRef.current) {
+          return;
+        }
+        lastWrittenTimestampRef.current = remoteGraph.updatedAt;
+        setLastSyncedAt(remoteGraph.updatedAt);
+        setSyncState('ready');
+        onRemoteGraphLoadedRef.current?.(remoteGraph, { initialized: false });
+      },
+      (error) => {
+        if (
+          sessionGenerationRef.current !== subscriptionGeneration ||
+          activeUidRef.current !== subscribedUid
+        ) {
+          return;
+        }
+        setSyncState('error');
+        setCloudError(
+          formatFirebaseError(
+            error,
+            'Se perdió la sincronización en tiempo real con Firestore.',
+          ),
+        );
+      },
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [cloudRepository, isConfigured, loadedUid, user]);
+
+  const signInWithGoogle = useCallback(async () => {
+    if (!isConfigured) {
+      setCloudError(
+        'Falta configurar las variables VITE_FIREBASE_* para iniciar sesión con Google.',
+      );
+      return;
+    }
+
+    setCloudError('');
+    setSyncState('signing-in');
+    try {
+      const resolvedServices =
+        activeAuthService === null ? await getFirebaseRuntimeServices(env) : null;
+      if (resolvedServices) {
+        setRuntimeServices(resolvedServices);
+      }
+      const resolvedAuthService = activeAuthService ?? resolvedServices?.authService ?? null;
+      const resolvedRepository =
+        injectedRepository ?? resolvedServices?.graphRepository ?? cloudRepository;
+      if (!resolvedAuthService) {
+        throw new Error('Firebase Auth unavailable');
+      }
+      const signedInUser = await resolvedAuthService.signInWithGoogle();
+      if (activeUidRef.current !== signedInUser.uid) {
+        sessionGenerationRef.current += 1;
+        activeUidRef.current = signedInUser.uid;
+        inFlightUidRef.current = null;
+        lastWrittenTimestampRef.current = '';
+        setLoadedUid(null);
+      }
+      const currentGeneration = sessionGenerationRef.current;
+      setUser(signedInUser);
+      await loadUserGraph(signedInUser, currentGeneration, resolvedRepository);
+    } catch (error) {
+      setSyncState('signed-out');
+      setCloudError(formatFirebaseAuthError(error));
+    }
+  }, [activeAuthService, cloudRepository, env, injectedRepository, isConfigured, loadUserGraph]);
+
+  const signOutUser = useCallback(async () => {
+    if (!activeAuthService) {
+      return;
+    }
+    setCloudError('');
+    sessionGenerationRef.current += 1;
+    activeUidRef.current = null;
+    inFlightUidRef.current = null;
+    lastWrittenTimestampRef.current = '';
+    try {
+      await activeAuthService.signOut();
+      setUser(null);
+      setLoadedUid(null);
+      setLastSyncedAt(null);
+      setSyncState(isConfigured ? 'signed-out' : 'unconfigured');
+    } catch (error) {
+      setCloudError(formatFirebaseError(error, 'No se pudo cerrar sesión en Firebase.'));
+    }
+  }, [activeAuthService, isConfigured]);
+
+  const saveGraph = useCallback(
+    async (snapshot: CloudGraphSnapshotInput): Promise<boolean> => {
+      const updatedAt = new Date().toISOString();
+      const payload: StoredContactGraph = {
+        ...createEmptyStoredGraph(updatedAt),
+        contacts: snapshot.contacts,
+        edges: snapshot.edges,
+        positions: snapshot.positions,
+        socialLinks: snapshot.socialLinks ?? {},
+      };
+
+      // Signed-out saves stay strictly in the local in-memory fallback and never touch Firestore.
+      if (!user) {
+        try {
+          await fallbackRepository.save(LOCAL_FALLBACK_USER_ID, payload);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
+      const targetRepository = cloudRepository ?? fallbackRepository;
+      const saveGeneration = sessionGenerationRef.current;
+      const targetUid = user.uid;
+
+      setSyncState('saving');
+      setCloudError('');
+
+      try {
+        lastWrittenTimestampRef.current = updatedAt;
+        await targetRepository.save(targetUid, payload);
+        if (
+          sessionGenerationRef.current === saveGeneration &&
+          activeUidRef.current === targetUid
+        ) {
+          setLastSyncedAt(updatedAt);
+          setSyncState('ready');
+        }
+        return true;
+      } catch (error) {
+        if (
+          sessionGenerationRef.current === saveGeneration &&
+          activeUidRef.current === targetUid
+        ) {
+          setSyncState('error');
+          setCloudError(
+            formatFirebaseError(error, 'No se pudo guardar el grafo en Firestore.'),
+          );
+        }
+        return false;
+      }
+    },
+    [cloudRepository, fallbackRepository, user],
+  );
+
+  const clearCloudError = useCallback(() => {
+    setCloudError('');
+  }, []);
+
+  return {
+    isConfigured,
+    missingEnvKeys: isConfigured ? [] : configResult.missingKeys,
+    user,
+    syncState,
+    lastSyncedAt,
+    cloudError,
+    repositoryKind: user && cloudRepository ? cloudRepository.kind : fallbackRepository.kind,
+    clearCloudError,
+    signInWithGoogle,
+    signOut: signOutUser,
+    saveGraph,
+  };
+}

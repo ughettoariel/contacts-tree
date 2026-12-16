@@ -1,5 +1,12 @@
 import { useCallback, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  sanitizeContactPhotoBase64,
+  sanitizeContactPhotoUrl,
+  type StoredContactGraph,
+  type VerifiedSocialLinksMap,
+} from './adapters';
+import { useCloudGraph, type UseCloudGraphOptions } from './auth';
+import {
   computeAutoPositions,
   computeTreeLayout,
   createBidirectionalEdge,
@@ -26,7 +33,11 @@ import {
   signOutGoogle,
 } from './integrations/googleContacts';
 
-type AccountSource = 'google' | 'vcard' | null;
+type AccountSource = 'google' | 'vcard' | 'cloud' | null;
+
+export interface AppProps {
+  cloudOptions?: UseCloudGraphOptions;
+}
 
 const GOOGLE_CLIENT_ID_STORAGE_KEY = 'contacts-tree:google-client-id';
 
@@ -56,10 +67,11 @@ function matchesSearchQuery(contact: Contact, normalizedQuery: string): boolean 
   return searchableFields.some((field) => field.toLowerCase().includes(normalizedQuery));
 }
 
-export function App() {
+export function App({ cloudOptions }: AppProps = {}) {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [edges, setEdges] = useState<RelationshipEdge[]>([]);
   const [positions, setPositions] = useState<NodePositionMap>({});
+  const [socialLinks, setSocialLinks] = useState<VerifiedSocialLinksMap>({});
   const [pinnedContactIds, setPinnedContactIds] = useState<Set<string>>(() => new Set());
   const [activeSource, setActiveSource] = useState<AccountSource>(null);
   const [selectedContactId, setSelectedContactId] = useState('');
@@ -83,6 +95,60 @@ export function App() {
   const vcardInputRef = useRef<HTMLInputElement | null>(null);
   const toastCounterRef = useRef(0);
   const focusCounterRef = useRef(0);
+
+  const handleRemoteGraphLoaded = useCallback(
+    (graph: StoredContactGraph, meta: { initialized: boolean }) => {
+      setSocialLinks(graph.socialLinks);
+      if (graph.contacts.length === 0) {
+        if (meta.initialized) {
+          setStatusMessage('Grafo inicializado en Firestore sin contactos.');
+        }
+        return;
+      }
+
+      const sanitizedContacts = graph.contacts.map((contact) => ({
+        ...contact,
+        photoUrl: sanitizeContactPhotoUrl(contact.photoUrl),
+        photoBase64: sanitizeContactPhotoBase64(contact.photoBase64),
+      }));
+      const resolvedEdges =
+        graph.edges.length > 0 ? graph.edges : inferEdgesFromRelations(sanitizedContacts);
+      const syncedContacts = syncRelationsFromEdges(sanitizedContacts, resolvedEdges);
+      const linkedIds = new Set<string>();
+      for (const edge of resolvedEdges) {
+        linkedIds.add(edge.fromId);
+        linkedIds.add(edge.toId);
+      }
+      const connectedContacts = syncedContacts.filter((contact) => linkedIds.has(contact.id));
+      const resolvedPositions = computeInitialGraphPositions(
+        connectedContacts,
+        resolvedEdges,
+        graph.positions,
+      );
+      const firstConnected = connectedContacts[0];
+
+      setContacts(syncedContacts);
+      setEdges(resolvedEdges);
+      setPositions(resolvedPositions);
+      setPinnedContactIds(new Set());
+      setActiveSource('cloud');
+      setSelectedContactId(firstConnected?.id ?? syncedContacts[0]?.id ?? '');
+      setLayoutMode('graph');
+      setTrayFilter(resolvedEdges.length > 0 ? 'unlinked' : 'all');
+      setSearchQuery('');
+      setActiveEdgeEditId(null);
+      setErrorMessage('');
+      setToast(null);
+      setDatasetNonce((count) => count + 1);
+      setStatusMessage(`Se cargaron ${syncedContacts.length} contactos desde Firebase.`);
+    },
+    [],
+  );
+
+  const cloud = useCloudGraph({
+    ...cloudOptions,
+    onRemoteGraphLoaded: handleRemoteGraphLoaded,
+  });
 
   const hasContacts = contacts.length > 0;
 
@@ -201,9 +267,30 @@ export function App() {
     setToast(null);
   }, []);
 
-  function loadContactsIntoGraph(rawContacts: Contact[], source: Exclude<AccountSource, null>) {
-    const inferredEdges = inferEdgesFromRelations(rawContacts);
-    const syncedContacts = syncRelationsFromEdges(rawContacts, inferredEdges);
+  function persistGraphToCloud(
+    nextContacts: Contact[],
+    nextEdges: RelationshipEdge[],
+    nextPositions: NodePositionMap,
+  ) {
+    if (!cloud.user) {
+      return;
+    }
+    void cloud.saveGraph({
+      contacts: nextContacts,
+      edges: nextEdges,
+      positions: nextPositions,
+      socialLinks,
+    });
+  }
+
+  function loadContactsIntoGraph(rawContacts: Contact[], source: 'google' | 'vcard') {
+    const sanitizedRawContacts = rawContacts.map((contact) => ({
+      ...contact,
+      photoUrl: sanitizeContactPhotoUrl(contact.photoUrl),
+      photoBase64: sanitizeContactPhotoBase64(contact.photoBase64),
+    }));
+    const inferredEdges = inferEdgesFromRelations(sanitizedRawContacts);
+    const syncedContacts = syncRelationsFromEdges(sanitizedRawContacts, inferredEdges);
     const linkedIds = new Set<string>();
     for (const edge of inferredEdges) {
       linkedIds.add(edge.fromId);
@@ -227,6 +314,7 @@ export function App() {
     setErrorMessage('');
     setToast(null);
     setDatasetNonce((count) => count + 1);
+    persistGraphToCloud(syncedContacts, inferredEdges, initialPositions);
   }
 
   async function handleConnectGoogle(event?: FormEvent<HTMLFormElement>) {
@@ -311,15 +399,20 @@ export function App() {
     if (activeSource === 'google') {
       signOutGoogle();
     }
+    if (cloud.user) {
+      void cloud.signOut();
+    }
     setContacts([]);
     setEdges([]);
     setPositions({});
+    setSocialLinks({});
     setPinnedContactIds(new Set());
     setActiveSource(null);
     setSelectedContactId('');
     setSearchQuery('');
     setActiveEdgeEditId(null);
     setErrorMessage('');
+    cloud.clearCloudError();
     setToast(null);
     setStatusMessage('Cuenta desconectada.');
   }
@@ -344,12 +437,14 @@ export function App() {
     if (!alreadyVisible) {
       const anchorPosition = positions[selectedContactId];
       const nextSpot = findOpenSpotNear(anchorPosition, visibleGraph.positions);
-      setPositions((current) => ({ ...current, [contactId]: nextSpot }));
+      const nextPositions = { ...positions, [contactId]: nextSpot };
+      setPositions(nextPositions);
       setPinnedContactIds((current) => {
         const next = new Set(current);
         next.add(contactId);
         return next;
       });
+      persistGraphToCloud(contacts, edges, nextPositions);
       setStatusMessage(`Se trajo a ${getContactFullName(targetContact)} al mapa.`);
     }
     requestFocusOnContact(contactId);
@@ -363,16 +458,15 @@ export function App() {
     if (layoutMode === 'tree') {
       setLayoutMode('graph');
     }
-    setPositions((current) => ({
-      ...current,
-      [contactId]: worldPosition,
-    }));
+    const nextPositions = { ...positions, [contactId]: worldPosition };
+    setPositions(nextPositions);
     setPinnedContactIds((current) => {
       const next = new Set(current);
       next.add(contactId);
       return next;
     });
     setSelectedContactId(contactId);
+    persistGraphToCloud(contacts, edges, nextPositions);
     setStatusMessage(`Se ubicó a ${getContactFullName(contact)} en el mapa.`);
   }
 
@@ -386,10 +480,9 @@ export function App() {
     if (!positions[draggedContactId]) {
       const targetPosition = visibleGraph.positions[targetContactId];
       const adjacentSpot = findOpenSpotNear(targetPosition, visibleGraph.positions);
-      setPositions((current) => ({
-        ...current,
-        [draggedContactId]: adjacentSpot,
-      }));
+      const nextPositions = { ...positions, [draggedContactId]: adjacentSpot };
+      setPositions(nextPositions);
+      persistGraphToCloud(contacts, edges, nextPositions);
     }
     setPinnedContactIds((current) => {
       const next = new Set(current);
@@ -441,25 +534,27 @@ export function App() {
       nextEdges = [...edges, created];
     }
 
-    setEdges(nextEdges);
-    setContacts((current) => syncRelationsFromEdges(current, nextEdges));
+    const nextContacts = syncRelationsFromEdges(contacts, nextEdges);
+    const nextPositions = { ...positions };
+    if (!nextPositions[fromId]) {
+      nextPositions[fromId] = findOpenSpotNear(nextPositions[toId], nextPositions);
+    }
+    if (!nextPositions[toId]) {
+      nextPositions[toId] = findOpenSpotNear(nextPositions[fromId], nextPositions);
+    }
 
-    setPositions((current) => {
-      const updated = { ...current };
-      if (!updated[fromId]) {
-        updated[fromId] = findOpenSpotNear(updated[toId], updated);
-      }
-      if (!updated[toId]) {
-        updated[toId] = findOpenSpotNear(updated[fromId], updated);
-      }
-      return updated;
-    });
+    setEdges(nextEdges);
+    setContacts(nextContacts);
+    setPositions(nextPositions);
+    persistGraphToCloud(nextContacts, nextEdges, nextPositions);
 
     showToast(
       `Vínculo creado entre ${getContactFullName(fromContact)} y ${getContactFullName(toContact)}.`,
       () => {
+        const restoredContacts = syncRelationsFromEdges(contacts, previousEdges);
         setEdges(previousEdges);
-        setContacts((current) => syncRelationsFromEdges(current, previousEdges));
+        setContacts(restoredContacts);
+        persistGraphToCloud(restoredContacts, previousEdges, nextPositions);
         setStatusMessage('Se deshizo el último vínculo.');
       },
     );
@@ -475,12 +570,16 @@ export function App() {
     const nextEdges = edges.map((edge) =>
       edge.id === edgeId ? { ...edge, fromLabel, toLabel } : edge,
     );
+    const nextContacts = syncRelationsFromEdges(contacts, nextEdges);
     setEdges(nextEdges);
-    setContacts((current) => syncRelationsFromEdges(current, nextEdges));
+    setContacts(nextContacts);
+    persistGraphToCloud(nextContacts, nextEdges, positions);
 
     showToast('Vínculo actualizado.', () => {
+      const restoredContacts = syncRelationsFromEdges(contacts, previousEdges);
       setEdges(previousEdges);
-      setContacts((current) => syncRelationsFromEdges(current, previousEdges));
+      setContacts(restoredContacts);
+      persistGraphToCloud(restoredContacts, previousEdges, positions);
       setStatusMessage('Se restauró el vínculo anterior.');
     });
   }
@@ -497,12 +596,16 @@ export function App() {
         ? { ...edge, fromLabel: edge.toLabel, toLabel: edge.fromLabel }
         : edge,
     );
+    const nextContacts = syncRelationsFromEdges(contacts, nextEdges);
     setEdges(nextEdges);
-    setContacts((current) => syncRelationsFromEdges(current, nextEdges));
+    setContacts(nextContacts);
+    persistGraphToCloud(nextContacts, nextEdges, positions);
 
     showToast('Se invirtió la dirección del vínculo.', () => {
+      const restoredContacts = syncRelationsFromEdges(contacts, previousEdges);
       setEdges(previousEdges);
-      setContacts((current) => syncRelationsFromEdges(current, previousEdges));
+      setContacts(restoredContacts);
+      persistGraphToCloud(restoredContacts, previousEdges, positions);
       setStatusMessage('Se restauró la dirección anterior.');
     });
   }
@@ -514,29 +617,33 @@ export function App() {
     }
     const previousEdges = edges;
     const nextEdges = edges.filter((edge) => edge.id !== edgeId);
+    const nextContacts = syncRelationsFromEdges(contacts, nextEdges);
     const fromName = getContactFullName(contactsById.get(removedEdge.fromId));
     const toName = getContactFullName(contactsById.get(removedEdge.toId));
 
     setEdges(nextEdges);
-    setContacts((current) => syncRelationsFromEdges(current, nextEdges));
+    setContacts(nextContacts);
     if (activeEdgeEditId === edgeId) {
       setActiveEdgeEditId(null);
     }
+    persistGraphToCloud(nextContacts, nextEdges, positions);
 
     showToast(`Se eliminó el vínculo entre ${fromName} y ${toName}.`, () => {
+      const restoredContacts = syncRelationsFromEdges(contacts, previousEdges);
       setEdges(previousEdges);
-      setContacts((current) => syncRelationsFromEdges(current, previousEdges));
+      setContacts(restoredContacts);
+      persistGraphToCloud(restoredContacts, previousEdges, positions);
       setStatusMessage(`Se restauró el vínculo entre ${fromName} y ${toName}.`);
     });
   }
 
   function handleUpdateContact(contactId: string, updatedContact: Contact) {
-    setContacts((current) => {
-      const replaced = current.map((contact) =>
-        contact.id === contactId ? updatedContact : contact,
-      );
-      return syncRelationsFromEdges(replaced, edges);
-    });
+    const replaced = contacts.map((contact) =>
+      contact.id === contactId ? updatedContact : contact,
+    );
+    const nextContacts = syncRelationsFromEdges(replaced, edges);
+    setContacts(nextContacts);
+    persistGraphToCloud(nextContacts, edges, positions);
     setStatusMessage(`Se guardaron los cambios de ${getContactFullName(updatedContact)}.`);
   }
 
@@ -545,13 +652,18 @@ export function App() {
     if (!target) {
       return;
     }
-    setContacts((current) =>
-      current.map((contact) =>
-        contact.id === contactId
-          ? { ...contact, photoBase64, photoUrl: null, photoRemoved: false }
-          : contact,
-      ),
+    const sanitizedPhoto = sanitizeContactPhotoBase64(photoBase64);
+    if (!sanitizedPhoto) {
+      setErrorMessage('Formato de imagen no válido.');
+      return;
+    }
+    const nextContacts = contacts.map((contact) =>
+      contact.id === contactId
+        ? { ...contact, photoBase64: sanitizedPhoto, photoUrl: null, photoRemoved: false }
+        : contact,
     );
+    setContacts(nextContacts);
+    persistGraphToCloud(nextContacts, edges, positions);
     setStatusMessage(`Foto actualizada para ${getContactFullName(target)}.`);
   }
 
@@ -564,27 +676,27 @@ export function App() {
     const previousPhotoUrl = target.photoUrl;
     const previousPhotoRemoved = target.photoRemoved;
 
-    setContacts((current) =>
-      current.map((contact) =>
-        contact.id === contactId
-          ? { ...contact, photoBase64: null, photoUrl: null, photoRemoved: true }
-          : contact,
-      ),
+    const nextContacts = contacts.map((contact) =>
+      contact.id === contactId
+        ? { ...contact, photoBase64: null, photoUrl: null, photoRemoved: true }
+        : contact,
     );
+    setContacts(nextContacts);
+    persistGraphToCloud(nextContacts, edges, positions);
 
     showToast(`Se quitó la foto de ${getContactFullName(target)}.`, () => {
-      setContacts((current) =>
-        current.map((contact) =>
-          contact.id === contactId
-            ? {
-                ...contact,
-                photoBase64: previousPhotoBase64,
-                photoUrl: previousPhotoUrl,
-                photoRemoved: previousPhotoRemoved,
-              }
-            : contact,
-        ),
+      const restoredContacts = contacts.map((contact) =>
+        contact.id === contactId
+          ? {
+              ...contact,
+              photoBase64: previousPhotoBase64,
+              photoUrl: previousPhotoUrl,
+              photoRemoved: previousPhotoRemoved,
+            }
+          : contact,
       );
+      setContacts(restoredContacts);
+      persistGraphToCloud(restoredContacts, edges, positions);
       setStatusMessage(`Se restauró la foto de ${getContactFullName(target)}.`);
     });
   }
@@ -594,7 +706,11 @@ export function App() {
       ? 'Google Contacts'
       : activeSource === 'vcard'
         ? 'Apple vCard'
-        : null;
+        : activeSource === 'cloud'
+          ? 'Firebase Firestore'
+          : null;
+
+  const activeErrorMessage = errorMessage || cloud.cloudError;
 
   return (
     <div className="app-shell">
@@ -627,6 +743,13 @@ export function App() {
             <div className="brand-meta">
               <span>{contacts.length} contactos</span>
               {sourceLabel ? <span className="source-label">{sourceLabel}</span> : null}
+              {cloud.user ? (
+                <span className="source-label cloud-status-connected">
+                  {cloud.syncState === 'saving'
+                    ? 'Guardando…'
+                    : cloud.user.displayName || cloud.user.email || 'Nube activa'}
+                </span>
+              ) : null}
             </div>
           </div>
         </div>
@@ -712,13 +835,16 @@ export function App() {
         ) : null}
       </header>
 
-      {errorMessage ? (
+      {activeErrorMessage ? (
         <div role="alert" className="error-banner">
-          <span>{errorMessage}</span>
+          <span>{activeErrorMessage}</span>
           <button
             type="button"
             className="btn-inline"
-            onClick={() => setErrorMessage('')}
+            onClick={() => {
+              setErrorMessage('');
+              cloud.clearCloudError();
+            }}
           >
             Cerrar
           </button>
@@ -727,6 +853,7 @@ export function App() {
 
       {!hasContacts ? (
         <AccountConnectView
+          cloud={cloud}
           googleClientId={googleClientId}
           isConnectingGoogle={isConnectingGoogle}
           onGoogleClientIdChange={setGoogleClientId}

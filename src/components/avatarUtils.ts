@@ -1,3 +1,4 @@
+import { sanitizeContactPhotoBase64, sanitizeContactPhotoUrl } from '../adapters';
 import type { Contact, RelationCategory } from '../core';
 
 export const EDGE_COLORS: Record<RelationCategory, string> = {
@@ -18,15 +19,18 @@ export function getAvatarColor(contactId: string): string {
   return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
 }
 
-export function hasContactPhoto(contact: Contact): boolean {
-  return Boolean((contact.photoBase64 || contact.photoUrl) && !contact.photoRemoved);
-}
-
 export function getContactPhotoSource(contact: Contact): string | null {
   if (contact.photoRemoved) {
     return null;
   }
-  return contact.photoBase64 ?? contact.photoUrl ?? null;
+  return (
+    sanitizeContactPhotoBase64(contact.photoBase64) ??
+    sanitizeContactPhotoUrl(contact.photoUrl)
+  );
+}
+
+export function hasContactPhoto(contact: Contact): boolean {
+  return Boolean(getContactPhotoSource(contact));
 }
 
 function readBlobAsDataUrl(blob: Blob): Promise<string> {
