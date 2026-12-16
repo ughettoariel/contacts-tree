@@ -258,6 +258,7 @@ textarea:focus-visible,
 /* Buttons */
 .btn-primary,
 .btn-secondary,
+.btn-google,
 .btn-text,
 .icon-btn {
   display: inline-flex;
@@ -275,9 +276,22 @@ textarea:focus-visible,
 
 .btn-primary:not(:disabled):active,
 .btn-secondary:not(:disabled):active,
+.btn-google:not(:disabled):active,
 .btn-text:not(:disabled):active,
 .icon-btn:not(:disabled):active {
   transform: scale(0.96);
+}
+
+.btn-google {
+  height: 36px;
+  padding: 0 12px;
+  border: 1.5px solid var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+
+.btn-full {
+  width: 100%;
 }
 
 .btn-primary {
@@ -372,6 +386,10 @@ textarea:focus-visible,
   .btn-secondary:hover:not(:disabled),
   .icon-btn:hover:not(:disabled) {
     background: var(--bg-subtle);
+  }
+  .btn-google:hover:not(:disabled) {
+    background: var(--accent);
+    color: #ffffff;
   }
   .btn-text:hover {
     background: var(--accent-tint);
@@ -507,6 +525,21 @@ textarea:focus-visible,
   font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
+}
+
+.tray-connect-box {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tray-connect-copy {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
 }
 
 /* Canvas stage */

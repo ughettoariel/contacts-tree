@@ -234,6 +234,9 @@ const traySearchInput = document.getElementById('tray-search-input');
 const trayList = document.getElementById('tray-list');
 const trayCountEl = document.getElementById('tray-count');
 const trayEmptyEl = document.getElementById('tray-empty');
+const trayConnectBox = document.getElementById('tray-connect-box');
+const connectGoogleTopbarBtn = document.getElementById('connect-google-topbar-btn');
+const pullGoogleTopbarBtn = document.getElementById('pull-google-topbar-btn');
 const sourceSelect = document.getElementById('source-select');
 
 const canvasStage = document.getElementById('canvas-stage');
@@ -1398,6 +1401,10 @@ function renderTopbar() {
   syncCounter.textContent = String(count);
 
   sourceSelect.value = state.activeMode;
+  const isGoogleConnected = state.activeMode === 'google' && hasActiveGoogleToken();
+  connectGoogleTopbarBtn.hidden = isGoogleConnected;
+  pullGoogleTopbarBtn.hidden = !isGoogleConnected;
+  trayConnectBox.hidden = isGoogleConnected;
 
   const layoutRadio = document.querySelector(`input[name="layout-mode"][value="${state.layoutMode}"]`);
   if (layoutRadio) layoutRadio.checked = true;
@@ -1935,6 +1942,17 @@ function setInspectorTab(tab) {
 
 tabRelationsBtn.addEventListener('click', () => setInspectorTab('relations'));
 tabDetailsBtn.addEventListener('click', () => setInspectorTab('details'));
+
+connectGoogleTopbarBtn.addEventListener('click', openGoogleConnectDialog);
+document.getElementById('tray-connect-google-btn').addEventListener('click', openGoogleConnectDialog);
+pullGoogleTopbarBtn.addEventListener('click', async () => {
+  try {
+    await doGooglePull({ interactive: false });
+    showToast(`Pull completado: ${buckets.google.contacts.length} contactos actualizados.`);
+  } catch (err) {
+    showStatusError(err.message);
+  }
+});
 
 toggleTrayBtn.addEventListener('click', () => {
   state.trayOpen = !state.trayOpen;

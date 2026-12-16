@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=2">
+  <link rel="stylesheet" href="./styles.css?v=4">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -35,6 +35,9 @@
     </div>
 
     <div class="topbar-controls">
+      <button type="button" class="btn-google" id="connect-google-topbar-btn">Conectar Google</button>
+      <button type="button" class="btn-secondary" id="pull-google-topbar-btn" hidden>Pull Google</button>
+
       <label class="visually-hidden" for="source-select">Origen de contactos</label>
       <select id="source-select" class="source-select" aria-label="Origen de contactos">
         <option value="demo">Demo</option>
@@ -98,6 +101,11 @@
 
       <ul class="tray-list" id="tray-list"></ul>
       <p class="muted-copy" id="tray-empty" hidden>No hay contactos en este filtro.</p>
+
+      <div class="tray-connect-box" id="tray-connect-box">
+        <p class="tray-connect-copy">Estás viendo contactos de prueba.</p>
+        <button type="button" class="btn-google btn-full" id="tray-connect-google-btn">Conectar Google Contacts</button>
+      </div>
     </aside>
 
     <section class="canvas-stage" id="canvas-stage" aria-label="Mapa de contactos">
@@ -472,6 +480,6 @@
   <p class="visually-hidden">Anuncios de estado</p>
   <div id="live-announcer" class="visually-hidden" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=3"></script>
+  <script type="module" src="./app.js?v=4"></script>
 </body>
 </html>
