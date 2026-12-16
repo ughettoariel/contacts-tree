@@ -192,10 +192,13 @@ describe('Web app browser extension capture handoff flow', () => {
       }),
     ]);
 
-    // Step 2: Open Fotos tab for Bruno Díaz and apply candidate photo to Google Contacts in one click.
+    // Verify linked LinkedIn profile appears in the unified social links badge and candidate photo appears in Fotos tab.
+    expect(screen.getByRole('link', { name: /LinkedIn/i })).toHaveAttribute(
+      'href',
+      'https://www.linkedin.com/in/bruno-diaz/',
+    );
     fireEvent.click(screen.getByRole('tab', { name: 'Fotos' }));
     expect(screen.getByText('Fotos candidatas (1)')).toBeInTheDocument();
-    expect(screen.getByText('Perfiles vinculados (1)')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Aplicar en Google Contacts' }));
 

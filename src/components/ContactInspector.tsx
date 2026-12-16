@@ -21,8 +21,12 @@ import {
 import {
   formatExtensionPlatformLabel,
   type CandidateContactPhoto,
-  type ExtensionPlatform,
 } from '../integrations';
+import {
+  formatSocialBadgeText,
+  getSocialPlatformLabel,
+  sanitizeHttpsProfileUrl,
+} from '../social';
 import { cropImageBlobToSquareJpeg, hasContactPhoto } from './avatarUtils';
 import { ContactAvatar } from './ContactAvatar';
 
@@ -45,8 +49,8 @@ interface ContactInspectorProps {
   allContacts: readonly Contact[];
   allContactsById: ReadonlyMap<string, Contact>;
   edges: readonly RelationshipEdge[];
+  socialLinks: readonly VerifiedSocialLink[];
   pendingDiff?: PendingContactDiff | null;
-  verifiedSocialLinks?: readonly VerifiedSocialLink[];
   candidatePhotos?: readonly CandidateContactPhoto[];
   isGoogleConnected?: boolean;
   isUploadingPhoto?: boolean;
@@ -61,6 +65,8 @@ interface ContactInspectorProps {
   onApplyCandidatePhoto?: (contactId: string, candidateId: string) => Promise<void>;
   onDismissCandidatePhoto?: (contactId: string, candidateId: string) => void;
   onOpenExtensionCapture?: () => void;
+  onRemoveSocialLink: (contactId: string, link: VerifiedSocialLink) => void;
+  onOpenSocialImporter: (initialTab?: 'exports' | 'lookup') => void;
   onReportError: (message: string) => void;
 }
 
@@ -102,8 +108,8 @@ export function ContactInspector({
   allContacts,
   allContactsById,
   edges,
+  socialLinks,
   pendingDiff,
-  verifiedSocialLinks = [],
   candidatePhotos = [],
   isGoogleConnected = false,
   isUploadingPhoto = false,
@@ -118,6 +124,8 @@ export function ContactInspector({
   onApplyCandidatePhoto,
   onDismissCandidatePhoto,
   onOpenExtensionCapture,
+  onRemoveSocialLink,
+  onOpenSocialImporter,
   onReportError,
 }: ContactInspectorProps) {
   const [activeTab, setActiveTab] = useState<InspectorTab>('connections');
@@ -472,6 +480,70 @@ export function ContactInspector({
               </ul>
             ) : (
               <p className="muted-text">Todavía no tiene vínculos registrados.</p>
+            )}
+          </section>
+
+          <section
+            className="inspector-section inspector-divider"
+            aria-labelledby={`${fieldIdPrefix}-social-heading`}
+          >
+            <div className="tray-header">
+              <h3 id={`${fieldIdPrefix}-social-heading`} className="subsection-heading">
+                Perfiles sociales ({socialLinks.length})
+              </h3>
+              <button
+                type="button"
+                className="btn btn-compact"
+                onClick={() => onOpenSocialImporter('lookup')}
+              >
+                + Vincular
+              </button>
+            </div>
+
+            {socialLinks.length > 0 ? (
+              <ul className="social-badges-list" role="list">
+                {socialLinks.map((link, index) => {
+                  const safeUrl = sanitizeHttpsProfileUrl(link.url);
+                  const platformLabel = getSocialPlatformLabel(link.platform);
+                  const badgeText = formatSocialBadgeText(link);
+                  const badgeKey = `${link.platform}-${link.handle}-${link.url}-${index}`;
+
+                  return (
+                    <li key={badgeKey} className="social-badge-row">
+                      {safeUrl ? (
+                        <a
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`social-badge-link platform-${link.platform}`}
+                          aria-label={`${platformLabel}: ${badgeText} (se abre en una pestaña nueva)`}
+                        >
+                          <span className="social-badge-platform">{platformLabel}</span>
+                          <span className="social-badge-handle">{badgeText}</span>
+                        </a>
+                      ) : (
+                        <span className={`social-badge-link platform-${link.platform}`}>
+                          <span className="social-badge-platform">{platformLabel}</span>
+                          <span className="social-badge-handle">{badgeText}</span>
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-compact btn-danger-subtle"
+                        aria-label={`Quitar perfil de ${platformLabel} (${badgeText})`}
+                        onClick={() => onRemoveSocialLink(selectedContact.id, link)}
+                      >
+                        Quitar
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="muted-text">
+                Todavía no tiene perfiles verificados. Importá exportaciones locales o buscá su
+                usuario en GitHub o Bluesky.
+              </p>
             )}
           </section>
 
@@ -832,6 +904,14 @@ export function ContactInspector({
                 Recibir captura de extensión
               </button>
             ) : null}
+            <button
+              type="button"
+              className="btn btn-full"
+              disabled={isProcessingPhoto || isUploadingPhoto}
+              onClick={() => onOpenSocialImporter('lookup')}
+            >
+              Buscar avatar en GitHub o Bluesky
+            </button>
             {contactHasPhoto ? (
               <button
                 type="button"
@@ -901,48 +981,6 @@ export function ContactInspector({
                     </div>
                   </li>
                 ))}
-              </ul>
-            </section>
-          ) : null}
-
-          {verifiedSocialLinks.length > 0 ? (
-            <section
-              className="inspector-section inspector-divider"
-              aria-labelledby={`${fieldIdPrefix}-social-links-heading`}
-            >
-              <h3 id={`${fieldIdPrefix}-social-links-heading`} className="subsection-heading">
-                Perfiles vinculados ({verifiedSocialLinks.length})
-              </h3>
-              <ul className="verified-social-list" role="list">
-                {verifiedSocialLinks.map((socialLink) => {
-                  const platformLabel =
-                    socialLink.platform === 'instagram' ||
-                    socialLink.platform === 'linkedin' ||
-                    socialLink.platform === 'x' ||
-                    socialLink.platform === 'facebook'
-                      ? formatExtensionPlatformLabel(socialLink.platform as ExtensionPlatform)
-                      : socialLink.platform;
-                  return (
-                    <li
-                      key={`${socialLink.platform}-${socialLink.url || socialLink.handle}`}
-                      className="verified-social-item"
-                    >
-                      <span className="source-pill">{platformLabel}</span>
-                      {socialLink.url ? (
-                        <a
-                          href={socialLink.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="verified-social-link"
-                        >
-                          @{socialLink.handle || socialLink.url}
-                        </a>
-                      ) : (
-                        <span className="muted-text">@{socialLink.handle}</span>
-                      )}
-                    </li>
-                  );
-                })}
               </ul>
             </section>
           ) : null}
