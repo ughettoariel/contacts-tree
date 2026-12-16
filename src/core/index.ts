@@ -1,4 +1,3 @@
-export { createInitialDemoData } from './demoData';
 export {
   computePendingDiffs,
   getContactFullName,

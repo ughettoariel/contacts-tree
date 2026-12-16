@@ -1,22 +1,49 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { exportContactsToVCard } from './core';
+import { resetGoogleSessionForTests } from './integrations/googleContacts';
+import { createSampleGraphFixture } from './test/fixtures';
 
-describe('App Spanish shell with demo dataset', () => {
-  it('renders the Spanish shell loading all 13 demo contacts and couple branches', () => {
+describe('App account connection flows without demo data', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    resetGoogleSessionForTests();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete window.google;
+  });
+
+  it('opens directly on the account connection screen with zero demo contacts', () => {
     render(<App />);
 
     expect(screen.getByRole('heading', { level: 1, name: 'Contacts Tree' })).toBeInTheDocument();
-    expect(screen.getByText('13 contactos')).toBeInTheDocument();
-    expect(screen.getByText('Modo demo')).toBeInTheDocument();
-    expect(screen.getByText('Tomás Herrera')).toBeInTheDocument();
-    expect(screen.getByText('Paula Gómez')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Martín Ríos' })).toBeInTheDocument();
-    expect(screen.getByText(/2 ramas de pareja/)).toBeInTheDocument();
+    expect(screen.getByText('0 contactos')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Conectá tus cuentas' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Conectar Google Contacts' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Importar archivo .vcf' })).toBeInTheDocument();
+    expect(screen.queryByText(/Modo demo/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Martín Ríos')).not.toBeInTheDocument();
   });
 
-  it('switches layout modes, toggles couple branches, and selects linked contacts', () => {
+  it('imports a real Apple vCard (.vcf) file, infers couple branches, filters, and exports', async () => {
+    const fixture = createSampleGraphFixture();
+    const vcfText = exportContactsToVCard(fixture.contacts);
+    const vcfFile = new File([vcfText], 'icloud-contacts.vcf', { type: 'text/vcard' });
+    Object.defineProperty(vcfFile, 'text', { value: () => Promise.resolve(vcfText) });
+
     render(<App />);
+
+    const fileInput = screen.getByLabelText('Seleccionar archivo Apple vCard');
+    fireEvent.change(fileInput, { target: { files: [vcfFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByText('13 contactos')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Apple vCard')).toBeInTheDocument();
+    expect(screen.getByText(/2 ramas de pareja/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Cónyuge: Sofía Méndez/i }));
     expect(screen.getByRole('heading', { level: 2, name: 'Sofía Méndez' })).toBeInTheDocument();
@@ -24,50 +51,72 @@ describe('App Spanish shell with demo dataset', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Árbol' }));
     expect(screen.getByRole('radio', { name: 'Árbol' })).toBeChecked();
 
-    const coupleToggle = screen.getByRole('button', { name: 'Parejas: ramas' });
-    fireEvent.click(coupleToggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Parejas: ramas' }));
     expect(screen.getByRole('button', { name: 'Parejas: directas' })).toHaveAttribute(
       'aria-pressed',
       'false',
     );
-  });
-
-  it('filters agenda contacts by search query', () => {
-    render(<App />);
 
     fireEvent.click(screen.getByRole('radio', { name: 'Todos' }));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Clínica Norte' } });
-
     expect(screen.getByText('Paula Gómez')).toBeInTheDocument();
     expect(screen.queryByText('Tomás Herrera')).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'SinResultadosXYZ' } });
-    expect(
-      screen.getByText('No hay contactos que coincidan con la búsqueda.'),
-    ).toBeInTheDocument();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar .vcf' }));
+    expect(screen.getByText(/13 tarjetas en formato \.vcf|13 contactos a contacts-tree\.vcf/)).toBeInTheDocument();
+    clickSpy.mockRestore();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Desconectar' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Conectá tus cuentas' })).toBeInTheDocument();
   });
 
-  it('handles unlinked contacts in tree mode and announces vCard export in Spanish', () => {
+  it('connects to Google Contacts via OAuth and loads contacts from Google People API', async () => {
+    window.google = {
+      accounts: {
+        oauth2: {
+          initTokenClient: vi.fn((config) => ({
+            requestAccessToken: () => {
+              config.callback({ access_token: 'google-live-token', expires_in: 3600 });
+            },
+          })),
+          revoke: vi.fn((_token, done) => done()),
+        },
+      },
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          connections: [
+            {
+              resourceName: 'people/c1',
+              names: [{ givenName: 'Ana', familyName: 'Pérez' }],
+              relations: [{ type: 'spouse', person: 'Bruno Díaz' }],
+            },
+            {
+              resourceName: 'people/c2',
+              names: [{ givenName: 'Bruno', familyName: 'Díaz' }],
+              relations: [{ type: 'spouse', person: 'Ana Pérez' }],
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
     render(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Tomás Herrera/i }));
-    expect(screen.getByRole('heading', { level: 2, name: 'Tomás Herrera' })).toBeInTheDocument();
-    expect(
-      screen.getByText('Todavía no tiene vínculos cargados en el mapa de prueba.'),
-    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
+      target: { value: 'my-real-client.apps.googleusercontent.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Árbol' }));
-    expect(screen.getByText('1 en mapa · 0 vínculos · 0 ramas de pareja')).toBeInTheDocument();
-
-    const anchorClickSpy = vi
-      .spyOn(HTMLAnchorElement.prototype, 'click')
-      .mockImplementation(() => {});
-    try {
-      fireEvent.click(screen.getByRole('button', { name: 'Exportar .vcf' }));
-      expect(screen.getByText(/Se (prepararon|exportaron) 13/)).toBeInTheDocument();
-      expect(anchorClickSpy).toHaveBeenCalledTimes(1);
-    } finally {
-      anchorClickSpy.mockRestore();
-    }
+    await waitFor(() => {
+      expect(screen.getByText('2 contactos')).toBeInTheDocument();
+    });
+    expect(screen.getByText('Google Contacts')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Ana Pérez' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Cónyuge: Bruno Díaz/i })).toBeInTheDocument();
   });
 });

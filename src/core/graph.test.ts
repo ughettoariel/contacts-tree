@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialDemoData } from './demoData';
+import { createSampleGraphFixture } from '../test/fixtures';
 import {
   computePendingDiffs,
   getContactFullName,
@@ -11,7 +11,7 @@ import type { Contact, RelationshipEdge } from './types';
 
 function makeContact(overrides: Partial<Contact> & { id: string }): Contact {
   return {
-    containerName: 'Demo',
+    containerName: 'Apple vCard',
     givenName: '',
     familyName: '',
     nickname: '',
@@ -113,7 +113,7 @@ describe('graph bidirectional sync, inference, and diffing', () => {
   });
 
   it('computes Spanish pending diffs for created and updated contacts', () => {
-    const dataset = createInitialDemoData();
+    const dataset = createSampleGraphFixture();
     expect(computePendingDiffs(dataset.contacts, dataset.baselineContacts)).toEqual([]);
 
     const edited = structuredClone(dataset.contacts);
@@ -130,7 +130,7 @@ describe('graph bidirectional sync, inference, and diffing', () => {
     const diffs = computePendingDiffs(edited, dataset.baselineContacts);
     expect(diffs).toHaveLength(2);
     expect(diffs[0]).toMatchObject({
-      id: 'demo-1',
+      id: 'contact-1',
       action: 'update',
     });
     expect(diffs[0].changes).toContain('Cargo: "Socio director"');
@@ -142,8 +142,8 @@ describe('graph bidirectional sync, inference, and diffing', () => {
     });
   });
 
-  it('builds the initial demo dataset with symmetric relations on every edge', () => {
-    const dataset = createInitialDemoData();
+  it('builds a sample graph with symmetric relations on every edge', () => {
+    const dataset = createSampleGraphFixture();
     expect(dataset.contacts).toHaveLength(13);
     expect(dataset.edges).toHaveLength(14);
     expect(Object.keys(dataset.positions)).toHaveLength(11);

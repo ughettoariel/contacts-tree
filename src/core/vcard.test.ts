@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialDemoData } from './demoData';
+import { createSampleGraphFixture } from '../test/fixtures';
 import { getContactFullName, inferEdgesFromRelations } from './graph';
 import type { Contact } from './types';
 import { APPLE_RELATION_LABELS, exportContactsToVCard, parseVCardText } from './vcard';
 
 describe('Apple vCard (.vcf) import and export round-trip', () => {
-  it('round-trips demo contacts with X-ABRELATEDNAMES, X-ABLabel, and inferred bidirectional edges', () => {
-    const dataset = createInitialDemoData();
+  it('round-trips contacts with X-ABRELATEDNAMES, X-ABLabel, and inferred bidirectional edges', () => {
+    const dataset = createSampleGraphFixture();
     const vcfText = exportContactsToVCard(dataset.contacts);
 
     expect(vcfText).toContain('BEGIN:VCARD');
@@ -104,7 +104,7 @@ describe('Apple vCard (.vcf) import and export round-trip', () => {
   it('omits yearless 0000 birthdays on export and ignores empty vCard blocks', () => {
     const contact: Contact = {
       id: 'bday-1',
-      containerName: 'Demo',
+      containerName: 'Apple vCard',
       givenName: 'Juan',
       familyName: 'Pérez',
       nickname: '',
