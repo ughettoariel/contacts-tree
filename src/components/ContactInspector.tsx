@@ -1,0 +1,731 @@
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
+import {
+  getContactFullName,
+  getInverseRelationKey,
+  getRelationInfo,
+  RELATION_CATALOG,
+  type Contact,
+  type RelationshipEdge,
+} from '../core';
+import { cropImageBlobToSquareJpeg, hasContactPhoto } from './avatarUtils';
+import { ContactAvatar } from './ContactAvatar';
+
+type InspectorTab = 'connections' | 'edit' | 'photos';
+
+interface ContactDraft {
+  givenName: string;
+  familyName: string;
+  nickname: string;
+  organizationName: string;
+  jobTitle: string;
+  birthday: string;
+  phone: string;
+  email: string;
+  notes: string;
+}
+
+interface ContactInspectorProps {
+  selectedContact: Contact | null;
+  allContacts: readonly Contact[];
+  allContactsById: ReadonlyMap<string, Contact>;
+  edges: readonly RelationshipEdge[];
+  onSelectContact: (contactId: string) => void;
+  onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
+  onDeleteEdge: (edgeId: string) => void;
+  onEditEdge: (edgeId: string) => void;
+  onUpdateContact: (contactId: string, updated: Contact) => void;
+  onUpdateContactPhoto: (contactId: string, photoBase64: string) => void;
+  onRemoveContactPhoto: (contactId: string) => void;
+  onReportError: (message: string) => void;
+}
+
+const TABS: ReadonlyArray<{ id: InspectorTab; label: string }> = [
+  { id: 'connections', label: 'Conexiones' },
+  { id: 'edit', label: 'Editar ficha' },
+  { id: 'photos', label: 'Fotos' },
+];
+
+function createDraftFromContact(contact: Contact | null): ContactDraft {
+  if (!contact) {
+    return {
+      givenName: '',
+      familyName: '',
+      nickname: '',
+      organizationName: '',
+      jobTitle: '',
+      birthday: '',
+      phone: '',
+      email: '',
+      notes: '',
+    };
+  }
+  return {
+    givenName: contact.givenName,
+    familyName: contact.familyName,
+    nickname: contact.nickname,
+    organizationName: contact.organizationName,
+    jobTitle: contact.jobTitle,
+    birthday: contact.birthday,
+    phone: contact.phones[0]?.value ?? '',
+    email: contact.emails[0]?.value ?? '',
+    notes: contact.notes,
+  };
+}
+
+export function ContactInspector({
+  selectedContact,
+  allContacts,
+  allContactsById,
+  edges,
+  onSelectContact,
+  onCreateEdge,
+  onDeleteEdge,
+  onEditEdge,
+  onUpdateContact,
+  onUpdateContactPhoto,
+  onRemoveContactPhoto,
+  onReportError,
+}: ContactInspectorProps) {
+  const [activeTab, setActiveTab] = useState<InspectorTab>('connections');
+  const [draft, setDraft] = useState<ContactDraft>(() => createDraftFromContact(selectedContact));
+  const [isAddLinkOpen, setIsAddLinkOpen] = useState(false);
+  const [newTargetId, setNewTargetId] = useState('');
+  const [newRelationKey, setNewRelationKey] = useState('friend');
+  const [customFromLabel, setCustomFromLabel] = useState('');
+  const [customToLabel, setCustomToLabel] = useState('');
+  const [isProcessingPhoto, setIsProcessingPhoto] = useState(false);
+
+  const tabButtonRefs = useRef<Record<InspectorTab, HTMLButtonElement | null>>({
+    connections: null,
+    edit: null,
+    photos: null,
+  });
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const tabIdPrefix = useId();
+  const fieldIdPrefix = useId();
+
+  useEffect(() => {
+    setDraft(createDraftFromContact(selectedContact));
+    setNewTargetId('');
+    setIsAddLinkOpen(false);
+  }, [selectedContact]);
+
+  const selectedBidirectionalLinks = useMemo(() => {
+    if (!selectedContact) {
+      return [];
+    }
+    return edges
+      .filter((edge) => edge.fromId === selectedContact.id || edge.toId === selectedContact.id)
+      .map((edge) => {
+        const isOrigin = edge.fromId === selectedContact.id;
+        const otherId = isOrigin ? edge.toId : edge.fromId;
+        const otherContact = allContactsById.get(otherId);
+        if (!otherContact) {
+          return null;
+        }
+        return {
+          edgeId: edge.id,
+          otherId,
+          otherName: getContactFullName(otherContact),
+          otherGivenName: otherContact.givenName || getContactFullName(otherContact),
+          forwardLabel: getRelationInfo(isOrigin ? edge.fromLabel : edge.toLabel).label,
+          inverseLabel: getRelationInfo(isOrigin ? edge.toLabel : edge.fromLabel).label,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  }, [allContactsById, edges, selectedContact]);
+
+  const availableTargets = useMemo(() => {
+    if (!selectedContact) {
+      return [];
+    }
+    return allContacts.filter((candidate) => candidate.id !== selectedContact.id);
+  }, [allContacts, selectedContact]);
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % TABS.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + TABS.length) % TABS.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = TABS.length - 1;
+    }
+
+    if (nextIndex === null) {
+      return;
+    }
+    event.preventDefault();
+    const nextTab = TABS[nextIndex].id;
+    setActiveTab(nextTab);
+    tabButtonRefs.current[nextTab]?.focus();
+  }
+
+  function handleAddRelationSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedContact || !newTargetId) {
+      return;
+    }
+    if (newRelationKey === '__custom__') {
+      const cleanedFrom = customFromLabel.trim();
+      if (!cleanedFrom) {
+        return;
+      }
+      const cleanedTo = customToLabel.trim() || getInverseRelationKey(cleanedFrom);
+      onCreateEdge(selectedContact.id, newTargetId, cleanedFrom, cleanedTo);
+      setCustomFromLabel('');
+      setCustomToLabel('');
+    } else {
+      onCreateEdge(
+        selectedContact.id,
+        newTargetId,
+        newRelationKey,
+        getInverseRelationKey(newRelationKey),
+      );
+    }
+    setNewTargetId('');
+    setIsAddLinkOpen(false);
+  }
+
+  function handleEditSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedContact) {
+      return;
+    }
+    const trimmedPhone = draft.phone.trim();
+    const trimmedEmail = draft.email.trim();
+    const nextPhones = trimmedPhone
+      ? [{ label: selectedContact.phones[0]?.label || 'mobile', value: trimmedPhone }, ...selectedContact.phones.slice(1)]
+      : selectedContact.phones.slice(1);
+    const nextEmails = trimmedEmail
+      ? [{ label: selectedContact.emails[0]?.label || 'home', value: trimmedEmail }, ...selectedContact.emails.slice(1)]
+      : selectedContact.emails.slice(1);
+
+    onUpdateContact(selectedContact.id, {
+      ...selectedContact,
+      givenName: draft.givenName.trim(),
+      familyName: draft.familyName.trim(),
+      nickname: draft.nickname.trim(),
+      organizationName: draft.organizationName.trim(),
+      jobTitle: draft.jobTitle.trim(),
+      birthday: draft.birthday.trim(),
+      phones: nextPhones,
+      emails: nextEmails,
+      notes: draft.notes.trim(),
+    });
+  }
+
+  async function processPhotoBlob(blob: Blob) {
+    if (!selectedContact) {
+      return;
+    }
+    if (!blob.type.startsWith('image/')) {
+      onReportError('Elegí o pegá una imagen válida (JPG, PNG o WebP).');
+      return;
+    }
+    setIsProcessingPhoto(true);
+    try {
+      const croppedJpeg = await cropImageBlobToSquareJpeg(blob, 512);
+      onUpdateContactPhoto(selectedContact.id, croppedJpeg);
+    } catch {
+      onReportError('No se pudo procesar la foto seleccionada.');
+    } finally {
+      setIsProcessingPhoto(false);
+    }
+  }
+
+  async function handlePhotoFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+    await processPhotoBlob(file);
+  }
+
+  async function handlePhotoPaste(event: ClipboardEvent<HTMLDivElement>) {
+    const items = Array.from(event.clipboardData?.items ?? []);
+    const imageItem = items.find((item) => item.type.startsWith('image/'));
+    const blob = imageItem?.getAsFile();
+    if (!blob) {
+      return;
+    }
+    event.preventDefault();
+    await processPhotoBlob(blob);
+  }
+
+  async function handleClipboardButtonClick() {
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
+      onReportError('Tu navegador no permite leer imágenes directamente. Pegá con Ctrl+V o Cmd+V en la zona de foto.');
+      return;
+    }
+    try {
+      const clipboardItems = await navigator.clipboard.read();
+      for (const item of clipboardItems) {
+        const imageType = item.types.find((type) => type.startsWith('image/'));
+        if (imageType) {
+          const blob = await item.getType(imageType);
+          await processPhotoBlob(blob);
+          return;
+        }
+      }
+      onReportError('No se encontró ninguna imagen en el portapapeles.');
+    } catch {
+      onReportError('No se pudo leer el portapapeles. Probá pegar con Ctrl+V o Cmd+V.');
+    }
+  }
+
+  if (!selectedContact) {
+    return (
+      <aside className="inspector" aria-label="Ficha del contacto">
+        <p className="empty-state">Elegí un contacto en el mapa o en la Agenda.</p>
+      </aside>
+    );
+  }
+
+  const contactHasPhoto = hasContactPhoto(selectedContact);
+  const fullName = getContactFullName(selectedContact);
+
+  return (
+    <aside className="inspector" aria-label="Ficha del contacto">
+      <div className="inspector-header">
+        <ContactAvatar contact={selectedContact} size="lg" />
+        <div className="inspector-identity">
+          <h2 className="inspector-name">{fullName}</h2>
+          <p className="muted-text">
+            {[selectedContact.jobTitle, selectedContact.organizationName]
+              .filter(Boolean)
+              .join(', ') || 'Sin datos laborales'}
+          </p>
+          <p className="inspector-origin">Origen: {selectedContact.containerName}</p>
+        </div>
+      </div>
+
+      <div className="inspector-tabs" role="tablist" aria-label="Secciones de la ficha">
+        {TABS.map((tab, index) => {
+          const isSelected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              ref={(element) => {
+                tabButtonRefs.current[tab.id] = element;
+              }}
+              id={`${tabIdPrefix}-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              tabIndex={isSelected ? 0 : -1}
+              className="inspector-tab-btn"
+              onClick={() => setActiveTab(tab.id)}
+              onKeyDown={(event) => handleTabKeyDown(event, index)}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        role="tabpanel"
+        aria-labelledby={`${tabIdPrefix}-connections`}
+        hidden={activeTab !== 'connections'}
+      >
+        <div className="inspector-panel-body">
+          <section className="inspector-section" aria-labelledby={`${fieldIdPrefix}-links-heading`}>
+            <h3 id={`${fieldIdPrefix}-links-heading`} className="subsection-heading">
+              Vínculos bidireccionales ({selectedBidirectionalLinks.length})
+            </h3>
+
+            {selectedBidirectionalLinks.length > 0 ? (
+              <ul className="relations-list" role="list">
+                {selectedBidirectionalLinks.map((link) => (
+                  <li key={link.edgeId} className="relation-row">
+                    <button
+                      type="button"
+                      className="relation-item"
+                      onClick={() => onSelectContact(link.otherId)}
+                    >
+                      <span className="relation-main">
+                        {link.forwardLabel}: {link.otherName}
+                      </span>
+                      <span className="relation-inverse">
+                        En {link.otherGivenName}: {link.inverseLabel}
+                      </span>
+                    </button>
+                    <div className="relation-row-actions">
+                      <button
+                        type="button"
+                        className="btn btn-compact"
+                        aria-label={`Editar vínculo con ${link.otherName}`}
+                        onClick={() => onEditEdge(link.edgeId)}
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-compact btn-danger-subtle"
+                        aria-label={`Quitar vínculo con ${link.otherName}`}
+                        onClick={() => onDeleteEdge(link.edgeId)}
+                      >
+                        Quitar
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted-text">Todavía no tiene vínculos registrados.</p>
+            )}
+          </section>
+
+          {availableTargets.length > 0 ? (
+            <section
+              className="inspector-section inspector-divider"
+              aria-labelledby={`${fieldIdPrefix}-add-link-heading`}
+            >
+              <div className="tray-header">
+                <h3 id={`${fieldIdPrefix}-add-link-heading`} className="subsection-heading">
+                  Agregar vínculo
+                </h3>
+                <button
+                  type="button"
+                  className="btn btn-compact"
+                  aria-expanded={isAddLinkOpen}
+                  onClick={() => setIsAddLinkOpen((open) => !open)}
+                >
+                  {isAddLinkOpen ? 'Ocultar' : '+ Nuevo'}
+                </button>
+              </div>
+              {isAddLinkOpen ? (
+                <form className="inspector-form" onSubmit={handleAddRelationSubmit}>
+                  <div className="form-field">
+                    <label htmlFor={`${fieldIdPrefix}-target`} className="field-label">
+                      Contacto
+                    </label>
+                    <select
+                      id={`${fieldIdPrefix}-target`}
+                      className="field-input"
+                      value={newTargetId}
+                      onChange={(event) => setNewTargetId(event.target.value)}
+                      required
+                    >
+                      <option value="">Elegí un contacto</option>
+                      {availableTargets.map((candidate) => (
+                        <option key={candidate.id} value={candidate.id}>
+                          {getContactFullName(candidate)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-field">
+                    <label htmlFor={`${fieldIdPrefix}-relation-type`} className="field-label">
+                      Tipo de vínculo
+                    </label>
+                    <select
+                      id={`${fieldIdPrefix}-relation-type`}
+                      className="field-input"
+                      value={newRelationKey}
+                      onChange={(event) => setNewRelationKey(event.target.value)}
+                    >
+                      {RELATION_CATALOG.map((entry) => (
+                        <option key={entry.key} value={entry.key}>
+                          {entry.label}
+                        </option>
+                      ))}
+                      <option value="__custom__">Etiqueta personalizada</option>
+                    </select>
+                  </div>
+
+                  {newRelationKey === '__custom__' ? (
+                    <>
+                      <div className="form-field">
+                        <label htmlFor={`${fieldIdPrefix}-custom-from`} className="field-label">
+                          Etiqueta en {selectedContact.givenName || fullName}
+                        </label>
+                        <input
+                          id={`${fieldIdPrefix}-custom-from`}
+                          type="text"
+                          className="field-input"
+                          value={customFromLabel}
+                          onChange={(event) => setCustomFromLabel(event.target.value)}
+                          placeholder="Ej. Socio, Vecino, Padrino"
+                          required
+                        />
+                      </div>
+                      <div className="form-field">
+                        <label htmlFor={`${fieldIdPrefix}-custom-to`} className="field-label">
+                          Etiqueta inversa (opcional)
+                        </label>
+                        <input
+                          id={`${fieldIdPrefix}-custom-to`}
+                          type="text"
+                          className="field-input"
+                          value={customToLabel}
+                          onChange={(event) => setCustomToLabel(event.target.value)}
+                          placeholder="Ej. Socio, Vecino, Ahijado"
+                        />
+                      </div>
+                    </>
+                  ) : null}
+
+                  <button type="submit" className="btn btn-primary btn-full">
+                    Crear vínculo
+                  </button>
+                </form>
+              ) : null}
+            </section>
+          ) : null}
+        </div>
+      </div>
+
+      <div
+        role="tabpanel"
+        aria-labelledby={`${tabIdPrefix}-edit`}
+        hidden={activeTab !== 'edit'}
+      >
+        <div className="inspector-panel-body">
+          <form className="inspector-form" onSubmit={handleEditSubmit}>
+            <div className="form-grid-two">
+              <div className="form-field">
+                <label htmlFor={`${fieldIdPrefix}-given`} className="field-label">
+                  Nombre
+                </label>
+                <input
+                  id={`${fieldIdPrefix}-given`}
+                  type="text"
+                  autoComplete="given-name"
+                  className="field-input"
+                  value={draft.givenName}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, givenName: event.target.value }))
+                  }
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor={`${fieldIdPrefix}-family`} className="field-label">
+                  Apellido
+                </label>
+                <input
+                  id={`${fieldIdPrefix}-family`}
+                  type="text"
+                  autoComplete="family-name"
+                  className="field-input"
+                  value={draft.familyName}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, familyName: event.target.value }))
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor={`${fieldIdPrefix}-nickname`} className="field-label">
+                Apodo
+              </label>
+              <input
+                id={`${fieldIdPrefix}-nickname`}
+                type="text"
+                autoComplete="nickname"
+                className="field-input"
+                value={draft.nickname}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, nickname: event.target.value }))
+                }
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor={`${fieldIdPrefix}-org`} className="field-label">
+                Empresa u organización
+              </label>
+              <input
+                id={`${fieldIdPrefix}-org`}
+                type="text"
+                autoComplete="organization"
+                className="field-input"
+                value={draft.organizationName}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, organizationName: event.target.value }))
+                }
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor={`${fieldIdPrefix}-title`} className="field-label">
+                Cargo
+              </label>
+              <input
+                id={`${fieldIdPrefix}-title`}
+                type="text"
+                autoComplete="organization-title"
+                className="field-input"
+                value={draft.jobTitle}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, jobTitle: event.target.value }))
+                }
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor={`${fieldIdPrefix}-phone`} className="field-label">
+                Teléfono
+              </label>
+              <input
+                id={`${fieldIdPrefix}-phone`}
+                type="tel"
+                autoComplete="tel"
+                className="field-input"
+                value={draft.phone}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, phone: event.target.value }))
+                }
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor={`${fieldIdPrefix}-email`} className="field-label">
+                Correo
+              </label>
+              <input
+                id={`${fieldIdPrefix}-email`}
+                type="email"
+                autoComplete="email"
+                className="field-input"
+                value={draft.email}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, email: event.target.value }))
+                }
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor={`${fieldIdPrefix}-birthday`} className="field-label">
+                Cumpleaños
+              </label>
+              <input
+                id={`${fieldIdPrefix}-birthday`}
+                type="date"
+                autoComplete="bday"
+                className="field-input"
+                value={draft.birthday}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, birthday: event.target.value }))
+                }
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor={`${fieldIdPrefix}-notes`} className="field-label">
+                Notas
+              </label>
+              <textarea
+                id={`${fieldIdPrefix}-notes`}
+                rows={3}
+                className="field-input field-textarea"
+                value={draft.notes}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, notes: event.target.value }))
+                }
+              />
+            </div>
+
+            <div className="form-actions-row">
+              <button type="submit" className="btn btn-primary">
+                Guardar cambios
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setDraft(createDraftFromContact(selectedContact))}
+              >
+                Restaurar
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div
+        role="tabpanel"
+        aria-labelledby={`${tabIdPrefix}-photos`}
+        hidden={activeTab !== 'photos'}
+      >
+        <div className="inspector-panel-body">
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            className="visually-hidden"
+            aria-label={`Subir foto para ${fullName}`}
+            onChange={(event) => {
+              void handlePhotoFileChange(event);
+            }}
+          />
+
+          <div
+            className="photo-paste-zone"
+            tabIndex={0}
+            aria-label="Zona para pegar foto con Ctrl+V o Cmd+V"
+            onPaste={(event) => {
+              void handlePhotoPaste(event);
+            }}
+          >
+            <ContactAvatar contact={selectedContact} size="lg" />
+            <div className="photo-paste-copy">
+              <p className="subsection-heading">
+                {contactHasPhoto ? 'Foto guardada (512 × 512)' : 'Sin foto de perfil'}
+              </p>
+              <p className="muted-text">
+                Subí un archivo o hacé foco acá y pegá una imagen con Ctrl+V o Cmd+V. Se recorta
+                localmente en formato cuadrado.
+              </p>
+            </div>
+          </div>
+
+          <div className="photo-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-full"
+              disabled={isProcessingPhoto}
+              onClick={() => photoInputRef.current?.click()}
+            >
+              {isProcessingPhoto ? 'Procesando foto…' : 'Subir foto'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-full"
+              disabled={isProcessingPhoto}
+              onClick={() => {
+                void handleClipboardButtonClick();
+              }}
+            >
+              Pegar desde portapapeles
+            </button>
+            {contactHasPhoto ? (
+              <button
+                type="button"
+                className="btn btn-danger btn-full"
+                onClick={() => onRemoveContactPhoto(selectedContact.id)}
+              >
+                Quitar foto
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}
