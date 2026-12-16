@@ -31,6 +31,7 @@ interface DriveFileRecord {
 
 interface DriveFileListResponse {
   files?: DriveFileRecord[];
+  nextPageToken?: string;
   error?: { message?: string; code?: number };
 }
 
@@ -374,21 +375,30 @@ export class GoogleDrivePhotoStore implements PhotoStore {
       'trashed = false',
     ].join(' and ');
 
-    const listUrl = new URL(DRIVE_FILES_ENDPOINT);
-    listUrl.searchParams.set('q', query);
-    listUrl.searchParams.set('spaces', 'drive');
-    listUrl.searchParams.set('pageSize', '100');
-    listUrl.searchParams.set('fields', 'files(id,name,size,modifiedTime,appProperties)');
-
-    const response = await this.authorizedFetch(listUrl.toString());
-    const payload = (await response.json()) as DriveFileListResponse;
     const results: ArchivedPhoto[] = [];
-    for (const file of payload.files ?? []) {
-      const mapped = mapDriveFileToArchivedPhoto(file);
-      if (mapped) {
-        results.push(mapped);
+    let nextPageToken = '';
+
+    do {
+      const listUrl = new URL(DRIVE_FILES_ENDPOINT);
+      listUrl.searchParams.set('q', query);
+      listUrl.searchParams.set('spaces', 'drive');
+      listUrl.searchParams.set('pageSize', '100');
+      listUrl.searchParams.set('fields', 'nextPageToken,files(id,name,size,modifiedTime,appProperties)');
+      if (nextPageToken) {
+        listUrl.searchParams.set('pageToken', nextPageToken);
       }
-    }
+
+      const response = await this.authorizedFetch(listUrl.toString());
+      const payload = (await response.json()) as DriveFileListResponse;
+      for (const file of payload.files ?? []) {
+        const mapped = mapDriveFileToArchivedPhoto(file);
+        if (mapped) {
+          results.push(mapped);
+        }
+      }
+      nextPageToken = payload.nextPageToken ?? '';
+    } while (nextPageToken);
+
     return results;
   }
 }

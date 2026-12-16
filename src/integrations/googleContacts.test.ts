@@ -449,4 +449,91 @@ describe('Google Contacts People API integration', () => {
     );
     expect(result.failures[0]?.code).toBe('INVALID_RESOURCE');
   });
+
+  it('silently refreshes on 401 without leaking tokens, filters invalid resources/social CDNs, and handles partial batch conflicts', async () => {
+    let tokenCalls = 0;
+    setupGoogleTokenMock((config) => () => {
+      tokenCalls += 1;
+      config.callback({ access_token: `secret-token-${tokenCalls}`, expires_in: 3600 });
+    });
+    await requestGoogleAccessToken('client.apps.googleusercontent.com');
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 401 } }), { status: 401 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            connections: [
+              { resourceName: 'people/../../traversal', names: [{ givenName: 'Evil' }] },
+              {
+                resourceName: 'people/c1',
+                etag: 'etag-1',
+                names: [{ givenName: 'Ana', familyName: 'Pérez' }],
+                photos: [
+                  { url: 'https://scontent.cdninstagram.com/v/t51/avatar.jpg', default: false },
+                ],
+              },
+              {
+                resourceName: 'people/c2',
+                etag: 'etag-2',
+                names: [{ givenName: 'Bruno', familyName: 'Díaz' }],
+                photos: [{ url: 'https://pbs.twimg.com/profile_images/1/pic.jpg', default: false }],
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const pulled = await pullGoogleContacts('client.apps.googleusercontent.com');
+    expect(pulled).toHaveLength(2);
+    expect(pulled[0]?.photoUrl).toBeNull();
+    expect(pulled[1]?.photoUrl).toBeNull();
+    expect(tokenCalls).toBe(2);
+    for (const [url] of fetchSpy.mock.calls) {
+      expect(String(url)).not.toContain('secret-token-');
+    }
+
+    // Partial batch push: first contact updates and deletes photo, second hits 412 conflict.
+    const edited: Contact[] = [
+      { ...pulled[0]!, photoRemoved: true },
+      { ...pulled[1]!, notes: 'Cambio local' },
+    ];
+    const diffs = computePendingDiffs(edited, pulled);
+
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ resourceName: 'people/c1', etag: 'etag-1-updated' }), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ person: { resourceName: 'people/c1', etag: 'etag-1-no-photo' } }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 412, message: 'Precondition Failed' } }), {
+          status: 412,
+        }),
+      );
+
+    const pushResult = await applyGoogleDiffs(diffs, edited, 'client.apps.googleusercontent.com');
+    expect(pushResult.applied).toBe(1);
+    expect(pushResult.appliedIds).toEqual(['people/c1']);
+    expect(pushResult.updatedContactsById.get('people/c1')).toMatchObject({
+      etag: 'etag-1-no-photo',
+      photoUrl: null,
+      photoRemoved: false,
+    });
+    expect(pushResult.hasConflicts).toBe(true);
+    expect(pushResult.failures).toHaveLength(1);
+    expect(pushResult.failures[0]).toMatchObject({
+      id: 'people/c2',
+      code: 'ETAG_CONFLICT',
+    });
+    expect(pushResult.failures[0]?.error).not.toContain('secret-token-');
+  });
 });

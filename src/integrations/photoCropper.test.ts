@@ -62,6 +62,18 @@ describe('client-side 512x512 JPEG photo cropper and validation', () => {
     const oversizedBlob = new Blob([JPEG_BYTES], { type: 'image/jpeg' });
     Object.defineProperty(oversizedBlob, 'size', { value: MAX_RAW_IMAGE_BYTES + 1 });
     await expect(validateInputImageBlob(oversizedBlob)).rejects.toThrow(/15 MB/);
+
+    // Reject polyglot payload with disallowed MIME type even if JPEG magic bytes are present.
+    const polyglotHtml = new File([JPEG_BYTES], 'payload.html', { type: 'text/html' });
+    await expect(validateInputImageBlob(polyglotHtml)).rejects.toThrow(/no compatible/);
+
+    // Reject disguised SVG with blank MIME type.
+    const disguisedSvg = new File(['<svg onload="alert(1)"></svg>'], 'avatar.jpg', { type: '' });
+    await expect(validateInputImageBlob(disguisedSvg)).rejects.toThrow(/raster válida/);
+
+    // Reject invalid target sizes before decoding.
+    await expect(cropImageToSquareJpeg(validPng, { targetSize: 513 })).rejects.toThrow(/512/);
+    await expect(cropImageToSquareJpeg(validPng, { targetSize: 0 })).rejects.toThrow(/512/);
   });
 
   it('crops to 512x512 JPEG, steps down quality to stay within 512 KB, and always cleans up decoded resources', async () => {

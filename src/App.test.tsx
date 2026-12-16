@@ -542,4 +542,150 @@ describe('App account connection flows without demo data', () => {
       'https://people.googleapis.com/v1/people/c1:updateContactPhoto',
     );
   });
+
+  it('edits an existing relationship symmetrically, pushes updated etags, and archives photos through Google Drive by default', async () => {
+    window.google = {
+      accounts: {
+        oauth2: {
+          initTokenClient: vi.fn((config) => ({
+            requestAccessToken: () => {
+              config.callback({ access_token: 'drive-and-people-token', expires_in: 3600 });
+            },
+          })),
+          revoke: vi.fn((_token, done) => done()),
+        },
+      },
+    };
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      // 1. Pull contacts
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            connections: [
+              {
+                resourceName: 'people/c1',
+                etag: 'etag-ana-1',
+                names: [{ givenName: 'Ana', familyName: 'Pérez' }],
+                relations: [{ type: 'spouse', person: 'Bruno Díaz' }],
+              },
+              {
+                resourceName: 'people/c2',
+                etag: 'etag-bruno-1',
+                names: [{ givenName: 'Bruno', familyName: 'Díaz' }],
+                relations: [{ type: 'spouse', person: 'Ana Pérez' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      )
+      // 2-3. Push edited relationship on both contacts
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ resourceName: 'people/c1', etag: 'etag-ana-2' }), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ resourceName: 'people/c2', etag: 'etag-bruno-2' }), {
+          status: 200,
+        }),
+      )
+      // 4. Drive folder lookup (found)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ files: [{ id: 'drive_folder_1' }] }), { status: 200 }),
+      )
+      // 5. Drive existing photo lookup (none)
+      .mockResolvedValueOnce(new Response(JSON.stringify({ files: [] }), { status: 200 }))
+      // 6. Drive multipart upload
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'drive_photo_1',
+            modifiedTime: '2026-12-16T19:00:00.000Z',
+          }),
+          { status: 200 },
+        ),
+      )
+      // 7. People API updateContactPhoto
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            person: {
+              resourceName: 'people/c1',
+              etag: 'etag-ana-3',
+              photos: [{ url: 'https://lh3.googleusercontent.com/ana-drive.jpg', default: false }],
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const cropPhotoSpy = vi.fn(async () => TEST_CROPPED_PHOTO);
+    render(<App cropPhoto={cropPhotoSpy} />);
+
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
+      target: { value: 'real-client.apps.googleusercontent.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Ana Pérez' })).toBeInTheDocument();
+    });
+
+    // Edit the existing relationship via RelationshipEditor.
+    fireEvent.click(screen.getByRole('button', { name: 'Editar vínculo con Bruno Díaz' }));
+    fireEvent.change(screen.getByLabelText(/En Ana/i), { target: { value: 'mother' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar vínculo' }));
+
+    expect(screen.getByText('2 pendientes')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar en Google (2)' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('2 pendientes')).not.toBeInTheDocument();
+    });
+
+    const firstPatch = JSON.parse(String(fetchSpy.mock.calls[1]?.[1]?.body)) as {
+      etag: string;
+      relations: Array<{ type: string; person: string }>;
+    };
+    const secondPatch = JSON.parse(String(fetchSpy.mock.calls[2]?.[1]?.body)) as {
+      etag: string;
+      relations: Array<{ type: string; person: string }>;
+    };
+    expect(firstPatch.etag).toBe('etag-ana-1');
+    expect(firstPatch.relations).toEqual([{ type: 'mother', person: 'Bruno Díaz' }]);
+    expect(secondPatch.etag).toBe('etag-bruno-1');
+    expect(secondPatch.relations).toEqual([{ type: 'child', person: 'Ana Pérez' }]);
+
+    // Upload a photo without an injected PhotoStore so the default GoogleDrivePhotoStore runs.
+    const uploadFile = new File([new Uint8Array(TEST_CROPPED_PHOTO.bytes)], 'ana.jpg', {
+      type: 'image/jpeg',
+    });
+    fireEvent.change(screen.getByLabelText('Subir foto para Ana Pérez'), {
+      target: { files: [uploadFile] },
+    });
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(7);
+      expect(screen.getByRole('button', { name: 'Subir foto' })).not.toBeDisabled();
+    });
+
+    expect(String(fetchSpy.mock.calls[3]?.[0])).toContain('https://www.googleapis.com/drive/v3/files');
+    expect(String(fetchSpy.mock.calls[5]?.[0])).toContain(
+      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
+    );
+    expect(String(fetchSpy.mock.calls[6]?.[0])).toBe(
+      'https://people.googleapis.com/v1/people/c1:updateContactPhoto',
+    );
+
+    // Ensure token never leaked to localStorage, sessionStorage, or any request URL.
+    expect(window.localStorage.getItem('contacts-tree:google-client-id')).toBe(
+      'real-client.apps.googleusercontent.com',
+    );
+    expect(window.sessionStorage.length).toBe(0);
+    for (const [url] of fetchSpy.mock.calls) {
+      expect(String(url)).not.toContain('drive-and-people-token');
+    }
+  });
 });

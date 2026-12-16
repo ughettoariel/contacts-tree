@@ -394,7 +394,6 @@ async function googleFetch(
     if (cleanClientId && window.google?.accounts?.oauth2?.initTokenClient) {
       try {
         token = await requestGoogleAccessToken(cleanClientId, { prompt: '' });
-        response = await performRequest(token);
       } catch {
         clearExpiredToken();
         throw new GoogleApiError(
@@ -403,6 +402,7 @@ async function googleFetch(
           { status: 401 },
         );
       }
+      response = await performRequest(token);
     }
     if (response.status === 401) {
       clearExpiredToken();

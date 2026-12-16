@@ -264,4 +264,106 @@ describe('GoogleDrivePhotoStore (drive.file)', () => {
     ).rejects.toThrow(/Invalid userId/);
     expect(unusedFetch).not.toHaveBeenCalled();
   });
+
+  it('rejects tampered Drive file IDs, oversized Drive downloads, and blank access tokens', async () => {
+    const unusedFetch = vi.fn<typeof fetch>();
+    const blankTokenStore = new GoogleDrivePhotoStore({
+      getAccessToken: async () => '   ',
+      fetchImpl: unusedFetch,
+    });
+    await expect(blankTokenStore.listByUser('uid-alice')).rejects.toMatchObject({
+      code: 'TOKEN_EXPIRED',
+      status: 401,
+    });
+    expect(unusedFetch).not.toHaveBeenCalled();
+
+    // Tampered file ID with path traversal must be rejected before issuing media/delete requests.
+    const traversalGetFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          files: [{ id: '../../evil-file' }],
+        }),
+        { status: 200 },
+      ),
+    );
+    const traversalGetStore = new GoogleDrivePhotoStore({
+      getAccessToken: async () => 'valid-token',
+      fetchImpl: traversalGetFetch,
+    });
+    await expect(traversalGetStore.get('uid-alice', 'photo-c1')).rejects.toBeInstanceOf(
+      GoogleDrivePhotoStoreError,
+    );
+    expect(traversalGetFetch).toHaveBeenCalledTimes(1);
+
+    const traversalDeleteFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          files: [{ id: 'file?alt=media#inject' }],
+        }),
+        { status: 200 },
+      ),
+    );
+    const traversalDeleteStore = new GoogleDrivePhotoStore({
+      getAccessToken: async () => 'valid-token',
+      fetchImpl: traversalDeleteFetch,
+    });
+    await expect(traversalDeleteStore.delete('uid-alice', 'photo-c1')).rejects.toBeInstanceOf(
+      GoogleDrivePhotoStoreError,
+    );
+    expect(traversalDeleteFetch).toHaveBeenCalledTimes(1);
+
+    // listByUser silently drops Drive entries with invalid IDs while keeping valid ones.
+    const mixedListFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          files: [
+            {
+              id: '../bad',
+              appProperties: { contactsTreePhotoId: 'photo-bad', contactsTreeContactId: 'bad' },
+            },
+            {
+              id: 'good_file_1',
+              size: '12',
+              appProperties: { contactsTreePhotoId: 'photo-c1', contactsTreeContactId: 'c1' },
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    const mixedListStore = new GoogleDrivePhotoStore({
+      getAccessToken: async () => 'valid-token',
+      fetchImpl: mixedListFetch,
+    });
+    const listed = await mixedListStore.listByUser('uid-alice');
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.storageRef).toBe('gdrive://files/good_file_1');
+
+    // Oversized JPEG returned from Drive on get() is rejected.
+    const oversizedJpeg = new Uint8Array(512 * 1024 + 1);
+    oversizedJpeg.set(VALID_JPEG_BYTES, 0);
+    const oversizedFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            files: [
+              {
+                id: 'drive_oversized_01',
+                appProperties: { contactsTreePhotoId: 'photo-c1', contactsTreeContactId: 'c1' },
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(oversizedJpeg, { status: 200 }));
+    const oversizedStore = new GoogleDrivePhotoStore({
+      getAccessToken: async () => 'valid-token',
+      fetchImpl: oversizedFetch,
+    });
+    await expect(oversizedStore.get('uid-alice', 'photo-c1')).rejects.toBeInstanceOf(
+      GoogleDrivePhotoStoreError,
+    );
+  });
 });
