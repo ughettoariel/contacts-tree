@@ -1,11 +1,20 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEmptyStoredGraph, InMemoryGraphRepository } from './adapters';
+import { createEmptyStoredGraph, InMemoryGraphRepository, InMemoryPhotoStore } from './adapters';
 import { App } from './App';
 import { REQUIRED_FIREBASE_ENV_KEYS, type AuthService, type AuthUser } from './auth';
 import { exportContactsToVCard } from './core';
-import { resetGoogleSessionForTests } from './integrations/googleContacts';
+import { resetGoogleSessionForTests, type CroppedContactPhoto } from './integrations';
 import { createSampleGraphFixture } from './test/fixtures';
+
+const TEST_CROPPED_PHOTO: CroppedContactPhoto = {
+  bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]),
+  dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+  mimeType: 'image/jpeg',
+  width: 512,
+  height: 512,
+  byteLength: 10,
+};
 
 function createFakeAuthService(signedInUser: AuthUser): {
   authService: AuthService;
@@ -241,5 +250,296 @@ describe('App account connection flows without demo data', () => {
     expect(screen.getByText('Firebase Firestore')).toBeInTheDocument();
     expect(screen.getByText('Luciano Paredes')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Martín Ríos' })).toBeInTheDocument();
+  });
+
+  it('queues bidirectional relationship edits across both Google contacts and pushes with etags', async () => {
+    window.google = {
+      accounts: {
+        oauth2: {
+          initTokenClient: vi.fn((config) => ({
+            requestAccessToken: () => {
+              config.callback({ access_token: 'google-sync-token', expires_in: 3600 });
+            },
+          })),
+          revoke: vi.fn((_token, done) => done()),
+        },
+      },
+    };
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            connections: [
+              {
+                resourceName: 'people/c1',
+                etag: 'etag-ana-1',
+                names: [{ givenName: 'Ana', familyName: 'Pérez' }],
+              },
+              {
+                resourceName: 'people/c2',
+                etag: 'etag-bruno-1',
+                names: [{ givenName: 'Bruno', familyName: 'Díaz' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ resourceName: 'people/c1', etag: 'etag-ana-2' }), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ resourceName: 'people/c2', etag: 'etag-bruno-2' }), {
+          status: 200,
+        }),
+      );
+
+    render(<App />);
+
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
+      target: { value: 'real-client.apps.googleusercontent.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('2 contactos')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar vínculo' }));
+    fireEvent.change(screen.getByLabelText(/En Ana/i), { target: { value: 'manager' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar vínculo' }));
+
+    expect(screen.getByText('2 pendientes')).toBeInTheDocument();
+    expect(screen.getByText('Cambios sin sincronizar')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar en Google (2)' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('2 pendientes')).not.toBeInTheDocument();
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    const firstPatch = JSON.parse(String(fetchSpy.mock.calls[1]?.[1]?.body)) as {
+      etag: string;
+      relations: Array<{ type: string; person: string }>;
+    };
+    const secondPatch = JSON.parse(String(fetchSpy.mock.calls[2]?.[1]?.body)) as {
+      etag: string;
+      relations: Array<{ type: string; person: string }>;
+    };
+    expect(firstPatch.etag).toBe('etag-ana-1');
+    expect(firstPatch.relations).toEqual([{ type: 'manager', person: 'Bruno Díaz' }]);
+    expect(secondPatch.etag).toBe('etag-bruno-1');
+    expect(secondPatch.relations).toEqual([{ type: 'assistant', person: 'Ana Pérez' }]);
+  });
+
+  it('shows Spanish error feedback and recovery controls on etag conflict and expired token', async () => {
+    let tokenCalls = 0;
+    window.google = {
+      accounts: {
+        oauth2: {
+          initTokenClient: vi.fn((config) => ({
+            requestAccessToken: () => {
+              tokenCalls += 1;
+              if (tokenCalls === 1 || tokenCalls === 3) {
+                config.callback({ access_token: `token-${tokenCalls}`, expires_in: 3600 });
+              } else {
+                config.callback({ error: 'interaction_required' });
+              }
+            },
+          })),
+          revoke: vi.fn((_token, done) => done()),
+        },
+      },
+    };
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            connections: [
+              {
+                resourceName: 'people/c1',
+                etag: 'etag-1',
+                names: [{ givenName: 'Ana', familyName: 'Pérez' }],
+                relations: [{ type: 'spouse', person: 'Bruno Díaz' }],
+              },
+              {
+                resourceName: 'people/c2',
+                etag: 'etag-2',
+                names: [{ givenName: 'Bruno', familyName: 'Díaz' }],
+                relations: [{ type: 'spouse', person: 'Ana Pérez' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 412, message: 'Precondition failed' } }), {
+          status: 412,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 412, message: 'Precondition failed' } }), {
+          status: 412,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 401, message: 'Invalid Credentials' } }), {
+          status: 401,
+        }),
+      );
+
+    render(<App />);
+
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
+      target: { value: 'real-client.apps.googleusercontent.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
+    await waitFor(() => {
+      expect(screen.getByText('2 contactos')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar vínculo con Bruno Díaz' }));
+    expect(screen.getByText('2 pendientes')).toBeInTheDocument();
+
+    // First push hits 412 etag conflict.
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar en Google (2)' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/conflicto de etag/i);
+    });
+    expect(screen.getByRole('button', { name: 'Recargar desde Google' })).toBeInTheDocument();
+
+    // Second push hits 401 expired token and surfaces reconnect button without losing pending edits.
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar en Google (2)' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/sesión de Google venció/i);
+    });
+    const reconnectButton = screen.getByRole('button', { name: 'Reconectar con Google' });
+    expect(reconnectButton).toBeInTheDocument();
+    fireEvent.click(reconnectButton);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Reconectar con Google' })).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('2 pendientes')).toBeInTheDocument();
+  });
+
+  it('crops uploaded, camera-captured, and pasted images to 512x512 JPEG, archives in PhotoStore, and calls updateContactPhoto', async () => {
+    window.google = {
+      accounts: {
+        oauth2: {
+          initTokenClient: vi.fn((config) => ({
+            requestAccessToken: () => {
+              config.callback({ access_token: 'photo-sync-token', expires_in: 3600 });
+            },
+          })),
+          revoke: vi.fn((_token, done) => done()),
+        },
+      },
+    };
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            connections: [
+              {
+                resourceName: 'people/c1',
+                etag: 'etag-1',
+                names: [{ givenName: 'Ana', familyName: 'Pérez' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            person: {
+              resourceName: 'people/c1',
+              etag: 'etag-photo-1',
+              photos: [{ url: 'https://lh3.googleusercontent.com/uploaded-1.jpg', default: false }],
+            },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            person: {
+              resourceName: 'people/c1',
+              etag: 'etag-photo-2',
+              photos: [{ url: 'https://lh3.googleusercontent.com/pasted-2.jpg', default: false }],
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const photoStore = new InMemoryPhotoStore();
+    const cropPhotoSpy = vi.fn(async () => TEST_CROPPED_PHOTO);
+
+    render(<App photoStore={photoStore} cropPhoto={cropPhotoSpy} />);
+
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
+      target: { value: 'real-client.apps.googleusercontent.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Ana Pérez' })).toBeInTheDocument();
+    });
+
+    // Verify mobile camera capture input is present.
+    const cameraInput = screen.getByLabelText('Sacar foto con cámara para Ana Pérez');
+    expect(cameraInput).toHaveAttribute('capture', 'user');
+
+    // Upload a file via the file input.
+    const uploadFile = new File([new Uint8Array(TEST_CROPPED_PHOTO.bytes)], 'ana.jpg', {
+      type: 'image/jpeg',
+    });
+    fireEvent.change(screen.getByLabelText('Subir foto para Ana Pérez'), {
+      target: { files: [uploadFile] },
+    });
+
+    await waitFor(() => {
+      expect(cropPhotoSpy).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('button', { name: 'Subir foto' })).not.toBeDisabled();
+    });
+    expect(String(fetchSpy.mock.calls[1]?.[0])).toBe(
+      'https://people.googleapis.com/v1/people/c1:updateContactPhoto',
+    );
+    expect(await photoStore.get('google-session', 'photo-people_c1')).not.toBeNull();
+
+    // Paste an image via Ctrl+V (window paste event).
+    const pastedFile = new File([new Uint8Array(TEST_CROPPED_PHOTO.bytes)], 'clipboard.jpg', {
+      type: 'image/jpeg',
+    });
+    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(pasteEvent, 'clipboardData', {
+      value: {
+        items: [{ kind: 'file', type: 'image/jpeg', getAsFile: () => pastedFile }],
+        files: [pastedFile],
+      },
+    });
+    fireEvent(window, pasteEvent);
+
+    await waitFor(() => {
+      expect(cropPhotoSpy).toHaveBeenCalledTimes(2);
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+      expect(screen.getByRole('button', { name: 'Subir foto' })).not.toBeDisabled();
+    });
+    expect(String(fetchSpy.mock.calls[2]?.[0])).toBe(
+      'https://people.googleapis.com/v1/people/c1:updateContactPhoto',
+    );
   });
 });

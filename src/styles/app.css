@@ -165,17 +165,30 @@ select {
   color: #065f46;
 }
 
+.pending-pill {
+  background: #fef3c7;
+  color: #92400e;
+}
+
 .error-banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
   padding: 10px 16px;
   background: #fef2f2;
   border-bottom: 1px solid #fecaca;
   color: #991b1b;
   font-size: 0.875rem;
   font-weight: 500;
+}
+
+.banner-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .btn-inline {
@@ -398,6 +411,16 @@ select {
   border: 1px solid var(--border);
 }
 
+.avatar-photo-sm {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  object-fit: cover;
+  aspect-ratio: 1;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+}
+
 .topbar-search {
   flex: 1 1 220px;
   max-width: 320px;
@@ -512,6 +535,23 @@ select {
   border-color: var(--accent-hover);
 }
 
+.btn-sm {
+  min-block-size: 32px;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+}
+
+.btn-danger-subtle {
+  color: #991b1b;
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.btn-danger-subtle:hover {
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+
 /* Main workspace */
 .workspace {
   flex: 1;
@@ -600,11 +640,42 @@ select {
   background: var(--accent-tint);
 }
 
+.tray-card.is-pending {
+  border-color: #d97706;
+}
+
 .tray-card-body {
   min-width: 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
+}
+
+.tray-card-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pending-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+  font-size: 0.68rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.pending-tag-inline {
+  align-self: flex-start;
+  margin-top: 4px;
 }
 
 .tray-card-name {
@@ -779,6 +850,10 @@ select {
   opacity: 0.45;
 }
 
+.contact-node.is-pending {
+  border-color: #d97706;
+}
+
 .contact-node-text {
   min-width: 0;
   display: flex;
@@ -907,6 +982,126 @@ select {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.section-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pending-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #fcd34d;
+  background: #fffbeb;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pending-card-title {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #92400e;
+}
+
+.pending-card-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 0.75rem;
+  color: #78350f;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.photo-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+}
+
+.photo-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.photo-editor kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.relation-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-canvas);
+}
+
+.relation-form-title {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.relation-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.relation-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.relation-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-inline: 4px;
+}
+
+.btn-inline-action {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.btn-inline-action:hover {
+  text-decoration: underline;
+}
+
+.btn-inline-danger {
+  color: #b91c1c;
 }
 
 .detail-list {
