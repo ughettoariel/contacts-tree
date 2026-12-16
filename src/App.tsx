@@ -1,13 +1,31 @@
-import { useCallback, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react';
+import {
+  InMemoryPhotoStore,
   sanitizeContactPhotoBase64,
   sanitizeContactPhotoUrl,
+  type PhotoStore,
   type StoredContactGraph,
   type VerifiedSocialLinksMap,
 } from './adapters';
 import { useCloudGraph, type UseCloudGraphOptions } from './auth';
+import { AccountConnectView } from './components/AccountConnectView';
+import { AgendaTray, type TrayFilter } from './components/AgendaTray';
+import { hasContactPhoto } from './components/avatarUtils';
+import { ContactInspector } from './components/ContactInspector';
+import { computeInitialGraphPositions, findOpenSpotNear } from './components/layoutHelpers';
+import { TreeCanvas, type LayoutMode } from './components/TreeCanvas';
+import { UndoToast, type ToastNotice } from './components/UndoToast';
 import {
   computeAutoPositions,
+  computePendingDiffs,
   computeTreeLayout,
   createBidirectionalEdge,
   exportContactsToVCard,
@@ -20,23 +38,26 @@ import {
   type NodePositionMap,
   type RelationshipEdge,
 } from './core';
-import { AccountConnectView } from './components/AccountConnectView';
-import { AgendaTray, type TrayFilter } from './components/AgendaTray';
-import { hasContactPhoto } from './components/avatarUtils';
-import { ContactInspector } from './components/ContactInspector';
-import { computeInitialGraphPositions, findOpenSpotNear } from './components/layoutHelpers';
-import { TreeCanvas, type LayoutMode } from './components/TreeCanvas';
-import { UndoToast, type ToastNotice } from './components/UndoToast';
 import {
+  applyGoogleDiffs,
+  archiveAndUploadContactPhoto,
+  createGoogleDrivePhotoStore,
+  cropImageToSquareJpeg,
+  extractImageFileFromClipboard,
+  isGoogleEtagConflictError,
+  isGoogleTokenExpiredError,
   pullGoogleContacts,
   requestGoogleAccessToken,
   signOutGoogle,
-} from './integrations/googleContacts';
+  type CroppedContactPhoto,
+} from './integrations';
 
 type AccountSource = 'google' | 'vcard' | 'cloud' | null;
 
 export interface AppProps {
   cloudOptions?: UseCloudGraphOptions;
+  photoStore?: PhotoStore;
+  cropPhoto?: (blob: Blob) => Promise<CroppedContactPhoto>;
 }
 
 const GOOGLE_CLIENT_ID_STORAGE_KEY = 'contacts-tree:google-client-id';
@@ -67,8 +88,9 @@ function matchesSearchQuery(contact: Contact, normalizedQuery: string): boolean 
   return searchableFields.some((field) => field.toLowerCase().includes(normalizedQuery));
 }
 
-export function App({ cloudOptions }: AppProps = {}) {
+export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }: AppProps = {}) {
   const [contacts, setContacts] = useState<Contact[]>([]);
+  const [baselineContacts, setBaselineContacts] = useState<Contact[]>([]);
   const [edges, setEdges] = useState<RelationshipEdge[]>([]);
   const [positions, setPositions] = useState<NodePositionMap>({});
   const [socialLinks, setSocialLinks] = useState<VerifiedSocialLinksMap>({});
@@ -88,6 +110,10 @@ export function App({ cloudOptions }: AppProps = {}) {
   const [datasetNonce, setDatasetNonce] = useState(0);
   const [googleClientId, setGoogleClientId] = useState<string>(() => readInitialGoogleClientId());
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
+  const [isPushingGoogle, setIsPushingGoogle] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [googleTokenExpired, setGoogleTokenExpired] = useState(false);
+  const [googleConflictDetected, setGoogleConflictDetected] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
   const [toast, setToast] = useState<ToastNotice | null>(null);
@@ -95,6 +121,16 @@ export function App({ cloudOptions }: AppProps = {}) {
   const vcardInputRef = useRef<HTMLInputElement | null>(null);
   const toastCounterRef = useRef(0);
   const focusCounterRef = useRef(0);
+
+  const fallbackPhotoStore = useMemo(() => new InMemoryPhotoStore(), []);
+  const googleDrivePhotoStore = useMemo(
+    () => createGoogleDrivePhotoStore(googleClientId.trim()),
+    [googleClientId],
+  );
+  const activePhotoStore: PhotoStore =
+    injectedPhotoStore ??
+    (activeSource === 'google' ? googleDrivePhotoStore : fallbackPhotoStore);
+  const activeCropPhoto = cropPhoto ?? cropImageToSquareJpeg;
 
   const handleRemoteGraphLoaded = useCallback(
     (graph: StoredContactGraph, meta: { initialized: boolean }) => {
@@ -128,6 +164,7 @@ export function App({ cloudOptions }: AppProps = {}) {
       const firstConnected = connectedContacts[0];
 
       setContacts(syncedContacts);
+      setBaselineContacts(syncedContacts);
       setEdges(resolvedEdges);
       setPositions(resolvedPositions);
       setPinnedContactIds(new Set());
@@ -138,6 +175,8 @@ export function App({ cloudOptions }: AppProps = {}) {
       setSearchQuery('');
       setActiveEdgeEditId(null);
       setErrorMessage('');
+      setGoogleTokenExpired(false);
+      setGoogleConflictDetected(false);
       setToast(null);
       setDatasetNonce((count) => count + 1);
       setStatusMessage(`Se cargaron ${syncedContacts.length} contactos desde Firebase.`);
@@ -150,11 +189,27 @@ export function App({ cloudOptions }: AppProps = {}) {
     onRemoteGraphLoaded: handleRemoteGraphLoaded,
   });
 
+  const activePhotoUserId = cloud.user?.uid ?? 'google-session';
   const hasContacts = contacts.length > 0;
 
   const contactsById = useMemo(
     () => new Map(contacts.map((contact) => [contact.id, contact])),
     [contacts],
+  );
+
+  const pendingDiffs = useMemo(
+    () => (activeSource === 'google' ? computePendingDiffs(contacts, baselineContacts) : []),
+    [activeSource, contacts, baselineContacts],
+  );
+
+  const pendingDiffsById = useMemo(
+    () => new Map(pendingDiffs.map((diff) => [diff.id, diff])),
+    [pendingDiffs],
+  );
+
+  const pendingContactIds = useMemo(
+    () => new Set(pendingDiffs.map((diff) => diff.id)),
+    [pendingDiffs],
   );
 
   const linkedContactIds = useMemo(() => {
@@ -251,6 +306,9 @@ export function App({ cloudOptions }: AppProps = {}) {
   }, [contacts, linkedContactIds, matchingIds, trayFilter]);
 
   const selectedContact = contactsById.get(selectedContactId) ?? contacts[0] ?? null;
+  const selectedContactPendingDiff = selectedContact
+    ? (pendingDiffsById.get(selectedContact.id) ?? null)
+    : null;
 
   const showToast = useCallback((message: string, onUndo?: () => void) => {
     toastCounterRef.current += 1;
@@ -267,21 +325,24 @@ export function App({ cloudOptions }: AppProps = {}) {
     setToast(null);
   }, []);
 
-  function persistGraphToCloud(
-    nextContacts: Contact[],
-    nextEdges: RelationshipEdge[],
-    nextPositions: NodePositionMap,
-  ) {
-    if (!cloud.user) {
-      return;
-    }
-    void cloud.saveGraph({
-      contacts: nextContacts,
-      edges: nextEdges,
-      positions: nextPositions,
-      socialLinks,
-    });
-  }
+  const persistGraphToCloud = useCallback(
+    (
+      nextContacts: Contact[],
+      nextEdges: RelationshipEdge[],
+      nextPositions: NodePositionMap,
+    ) => {
+      if (!cloud.user) {
+        return;
+      }
+      void cloud.saveGraph({
+        contacts: nextContacts,
+        edges: nextEdges,
+        positions: nextPositions,
+        socialLinks,
+      });
+    },
+    [cloud, socialLinks],
+  );
 
   function loadContactsIntoGraph(rawContacts: Contact[], source: 'google' | 'vcard') {
     const sanitizedRawContacts = rawContacts.map((contact) => ({
@@ -302,6 +363,7 @@ export function App({ cloudOptions }: AppProps = {}) {
     const firstConnected = connectedContacts[0];
 
     setContacts(syncedContacts);
+    setBaselineContacts(source === 'google' ? sanitizedRawContacts : syncedContacts);
     setEdges(inferredEdges);
     setPositions(initialPositions);
     setPinnedContactIds(new Set());
@@ -312,6 +374,8 @@ export function App({ cloudOptions }: AppProps = {}) {
     setSearchQuery('');
     setActiveEdgeEditId(null);
     setErrorMessage('');
+    setGoogleTokenExpired(false);
+    setGoogleConflictDetected(false);
     setToast(null);
     setDatasetNonce((count) => count + 1);
     persistGraphToCloud(syncedContacts, inferredEdges, initialPositions);
@@ -334,7 +398,7 @@ export function App({ cloudOptions }: AppProps = {}) {
         // Ignore storage write errors in restricted browsing modes.
       }
       await requestGoogleAccessToken(trimmedClientId, {
-        prompt: activeSource === 'google' ? '' : 'consent',
+        prompt: activeSource === 'google' && !googleTokenExpired ? '' : 'consent',
       });
       const pulledContacts = await pullGoogleContacts(trimmedClientId);
       if (pulledContacts.length === 0) {
@@ -344,11 +408,124 @@ export function App({ cloudOptions }: AppProps = {}) {
       loadContactsIntoGraph(pulledContacts, 'google');
       setStatusMessage(`Se sincronizaron ${pulledContacts.length} contactos desde Google Contacts.`);
     } catch (error) {
+      if (isGoogleTokenExpiredError(error)) {
+        setGoogleTokenExpired(true);
+      }
       setErrorMessage(
         error instanceof Error ? error.message : 'No se pudo conectar con Google Contacts.',
       );
     } finally {
       setIsConnectingGoogle(false);
+    }
+  }
+
+  async function handleReconnectGoogle() {
+    const trimmedClientId = googleClientId.trim();
+    if (!trimmedClientId) {
+      setErrorMessage('Ingresá tu Google OAuth Client ID antes de reconectar Google Contacts.');
+      return;
+    }
+
+    setErrorMessage('');
+    setIsConnectingGoogle(true);
+    try {
+      await requestGoogleAccessToken(trimmedClientId, { prompt: 'consent' });
+      setGoogleTokenExpired(false);
+      setStatusMessage(
+        'Sesión de Google reconectada. Ya podés sincronizar tus cambios pendientes.',
+      );
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'No se pudo reconectar con Google Contacts.',
+      );
+    } finally {
+      setIsConnectingGoogle(false);
+    }
+  }
+
+  async function handlePushGoogleDiffs() {
+    if (pendingDiffs.length === 0 || activeSource !== 'google') {
+      return;
+    }
+    const trimmedClientId = googleClientId.trim();
+    if (!trimmedClientId) {
+      setErrorMessage('Ingresá tu Google OAuth Client ID antes de guardar cambios en Google.');
+      return;
+    }
+
+    setErrorMessage('');
+    setGoogleConflictDetected(false);
+    setIsPushingGoogle(true);
+    try {
+      const result = await applyGoogleDiffs(pendingDiffs, contacts, trimmedClientId, {
+        photoStore: activePhotoStore,
+        userId: activePhotoUserId,
+      });
+
+      if (result.appliedIds.length > 0) {
+        const remapId = (id: string) => result.createdIdMap.get(id) ?? id;
+        const nextContacts = contacts.map((contact) => {
+          const updated = result.updatedContactsById.get(contact.id);
+          return updated ?? contact;
+        });
+
+        const nextBaselineById = new Map(baselineContacts.map((contact) => [contact.id, contact]));
+        for (const [originalId, syncedContact] of result.updatedContactsById.entries()) {
+          nextBaselineById.delete(originalId);
+          nextBaselineById.set(syncedContact.id, syncedContact);
+        }
+        const nextBaseline = Array.from(nextBaselineById.values());
+
+        const nextEdges =
+          result.createdIdMap.size > 0
+            ? edges.map((edge) => ({
+                ...edge,
+                fromId: remapId(edge.fromId),
+                toId: remapId(edge.toId),
+              }))
+            : edges;
+
+        const nextPositions =
+          result.createdIdMap.size > 0
+            ? Object.fromEntries(
+                Object.entries(positions).map(([id, point]) => [remapId(id), point]),
+              )
+            : positions;
+
+        setContacts(nextContacts);
+        setBaselineContacts(nextBaseline);
+        setEdges(nextEdges);
+        setPositions(nextPositions);
+        if (result.createdIdMap.has(selectedContactId)) {
+          setSelectedContactId(remapId(selectedContactId));
+        }
+
+        persistGraphToCloud(nextContacts, nextEdges, nextPositions);
+      }
+
+      if (result.tokenExpired) {
+        setGoogleTokenExpired(true);
+      }
+      if (result.hasConflicts) {
+        setGoogleConflictDetected(true);
+      }
+
+      if (result.failures.length > 0) {
+        const firstError = result.failures[0].error;
+        const summaryPrefix =
+          result.applied > 0
+            ? `Se guardaron ${result.applied} contactos, pero ${result.failures.length} fallaron. `
+            : '';
+        setErrorMessage(`${summaryPrefix}${firstError}`);
+      } else {
+        setGoogleTokenExpired(false);
+        setGoogleConflictDetected(false);
+        showToast(
+          `Se sincronizaron ${result.applied} ${result.applied === 1 ? 'contacto' : 'contactos'} con Google Contacts.`,
+        );
+      }
+    } finally {
+      setIsPushingGoogle(false);
     }
   }
 
@@ -398,11 +575,13 @@ export function App({ cloudOptions }: AppProps = {}) {
   function handleDisconnect() {
     if (activeSource === 'google') {
       signOutGoogle();
+      googleDrivePhotoStore.clearCache();
     }
     if (cloud.user) {
       void cloud.signOut();
     }
     setContacts([]);
+    setBaselineContacts([]);
     setEdges([]);
     setPositions({});
     setSocialLinks({});
@@ -412,6 +591,8 @@ export function App({ cloudOptions }: AppProps = {}) {
     setSearchQuery('');
     setActiveEdgeEditId(null);
     setErrorMessage('');
+    setGoogleTokenExpired(false);
+    setGoogleConflictDetected(false);
     cloud.clearCloudError();
     setToast(null);
     setStatusMessage('Cuenta desconectada.');
@@ -676,6 +857,104 @@ export function App({ cloudOptions }: AppProps = {}) {
     setStatusMessage(`Foto actualizada para ${getContactFullName(target)}.`);
   }
 
+  const handleProcessContactPhotoFile = useCallback(
+    async (contactId: string, file: File) => {
+      const target = contactsById.get(contactId);
+      if (!target) {
+        return;
+      }
+
+      setErrorMessage('');
+      setIsUploadingPhoto(true);
+      let cropped: CroppedContactPhoto | null = null;
+      try {
+        cropped = await activeCropPhoto(file);
+        const result = await archiveAndUploadContactPhoto({
+          contact: target,
+          photoBytes: cropped.bytes,
+          photoDataUrl: cropped.dataUrl,
+          width: cropped.width,
+          height: cropped.height,
+          userId: activePhotoUserId,
+          photoStore: activePhotoStore,
+          clientId: googleClientId.trim(),
+          uploadToGoogle: activeSource === 'google',
+        });
+
+        const nextContacts = contacts.map((contact) =>
+          contact.id === contactId ? result.updatedContact : contact,
+        );
+        setContacts(nextContacts);
+
+        if (result.uploadedToGoogle) {
+          setBaselineContacts((previous) =>
+            previous.map((contact) =>
+              contact.id === contactId
+                ? {
+                    ...contact,
+                    etag: result.updatedContact.etag,
+                    photoUrl: result.updatedContact.photoUrl,
+                    photoBase64: result.updatedContact.photoBase64,
+                    photoRemoved: false,
+                  }
+                : contact,
+            ),
+          );
+          setGoogleTokenExpired(false);
+          setStatusMessage(
+            'Foto recortada a 512×512 JPEG, archivada en Google Drive y subida a Google Contacts.',
+          );
+        } else {
+          setStatusMessage(`Foto actualizada para ${getContactFullName(target)}.`);
+        }
+
+        persistGraphToCloud(nextContacts, edges, positions);
+      } catch (error) {
+        if (cropped && isGoogleTokenExpiredError(error)) {
+          const pendingContact: Contact = {
+            ...target,
+            photoBase64: cropped.dataUrl,
+            photoRemoved: false,
+          };
+          const nextContacts = contacts.map((contact) =>
+            contact.id === contactId ? pendingContact : contact,
+          );
+          setContacts(nextContacts);
+          setGoogleTokenExpired(true);
+          setErrorMessage(
+            'Tu sesión de Google venció. La foto quedó recortada localmente como pendiente; reconectá tu cuenta para subirla a Google Drive y Google Contacts.',
+          );
+        } else {
+          if (isGoogleTokenExpiredError(error)) {
+            setGoogleTokenExpired(true);
+          }
+          if (isGoogleEtagConflictError(error)) {
+            setGoogleConflictDetected(true);
+          }
+          setErrorMessage(
+            error instanceof Error
+              ? error.message
+              : 'No se pudo procesar ni subir la foto del contacto.',
+          );
+        }
+      } finally {
+        setIsUploadingPhoto(false);
+      }
+    },
+    [
+      activeCropPhoto,
+      activePhotoStore,
+      activePhotoUserId,
+      activeSource,
+      contacts,
+      contactsById,
+      edges,
+      googleClientId,
+      persistGraphToCloud,
+      positions,
+    ],
+  );
+
   function handleRemoveContactPhoto(contactId: string) {
     const target = contactsById.get(contactId);
     if (!target) {
@@ -709,6 +988,32 @@ export function App({ cloudOptions }: AppProps = {}) {
       setStatusMessage(`Se restauró la foto de ${getContactFullName(target)}.`);
     });
   }
+
+  useEffect(() => {
+    if (!selectedContact) {
+      return;
+    }
+
+    function handleWindowPaste(event: ClipboardEvent) {
+      if (event.defaultPrevented) {
+        return;
+      }
+      const imageFile = extractImageFileFromClipboard(event.clipboardData);
+      if (!imageFile) {
+        return;
+      }
+      event.preventDefault();
+      void handleProcessContactPhotoFile(selectedContact!.id, imageFile);
+    }
+
+    window.addEventListener('paste', handleWindowPaste);
+    return () => {
+      window.removeEventListener('paste', handleWindowPaste);
+    };
+  }, [handleProcessContactPhotoFile, selectedContact]);
+
+  const useGooglePhotoPipeline =
+    activeSource === 'google' || Boolean(injectedPhotoStore) || Boolean(cropPhoto);
 
   const sourceLabel =
     activeSource === 'google'
@@ -752,6 +1057,12 @@ export function App({ cloudOptions }: AppProps = {}) {
             <div className="brand-meta">
               <span>{contacts.length} contactos</span>
               {sourceLabel ? <span className="source-label">{sourceLabel}</span> : null}
+              {activeSource === 'google' && pendingDiffs.length > 0 ? (
+                <span className="source-label pending-pill">
+                  {pendingDiffs.length}{' '}
+                  {pendingDiffs.length === 1 ? 'pendiente' : 'pendientes'}
+                </span>
+              ) : null}
               {cloud.user ? (
                 <span className="source-label cloud-status-connected">
                   {cloud.syncState === 'saving'
@@ -813,16 +1124,32 @@ export function App({ cloudOptions }: AppProps = {}) {
             </button>
 
             {activeSource === 'google' ? (
-              <button
-                type="button"
-                className="btn"
-                disabled={isConnectingGoogle}
-                onClick={() => {
-                  void handleConnectGoogle();
-                }}
-              >
-                {isConnectingGoogle ? 'Sincronizando…' : 'Sincronizar'}
-              </button>
+              <>
+                {pendingDiffs.length > 0 ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={isPushingGoogle || isConnectingGoogle}
+                    onClick={() => {
+                      void handlePushGoogleDiffs();
+                    }}
+                  >
+                    {isPushingGoogle
+                      ? 'Guardando en Google…'
+                      : `Guardar en Google (${pendingDiffs.length})`}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={isConnectingGoogle || isPushingGoogle}
+                  onClick={() => {
+                    void handleConnectGoogle();
+                  }}
+                >
+                  {isConnectingGoogle ? 'Sincronizando…' : 'Sincronizar'}
+                </button>
+              </>
             ) : null}
 
             <button
@@ -833,7 +1160,13 @@ export function App({ cloudOptions }: AppProps = {}) {
               Importar .vcf
             </button>
 
-            <button type="button" className="btn btn-primary" onClick={handleExportVCard}>
+            <button
+              type="button"
+              className={
+                activeSource === 'google' && pendingDiffs.length > 0 ? 'btn' : 'btn btn-primary'
+              }
+              onClick={handleExportVCard}
+            >
               Exportar .vcf
             </button>
 
@@ -847,16 +1180,43 @@ export function App({ cloudOptions }: AppProps = {}) {
       {activeErrorMessage ? (
         <div role="alert" className="error-banner">
           <span>{activeErrorMessage}</span>
-          <button
-            type="button"
-            className="btn-inline"
-            onClick={() => {
-              setErrorMessage('');
-              cloud.clearCloudError();
-            }}
-          >
-            Cerrar
-          </button>
+          <div className="banner-actions">
+            {googleTokenExpired && activeSource === 'google' ? (
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={isConnectingGoogle}
+                onClick={() => {
+                  void handleReconnectGoogle();
+                }}
+              >
+                {isConnectingGoogle ? 'Reconectando…' : 'Reconectar con Google'}
+              </button>
+            ) : null}
+            {googleConflictDetected && activeSource === 'google' ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={isConnectingGoogle}
+                onClick={() => {
+                  void handleConnectGoogle();
+                }}
+              >
+                Recargar desde Google
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn-inline"
+              onClick={() => {
+                setErrorMessage('');
+                setGoogleConflictDetected(false);
+                cloud.clearCloudError();
+              }}
+            >
+              Cerrar
+            </button>
+          </div>
         </div>
       ) : null}
 
@@ -882,6 +1242,7 @@ export function App({ cloudOptions }: AppProps = {}) {
             searchQuery={searchQuery}
             selectedContactId={selectedContact?.id ?? ''}
             visibleOnCanvasIds={visibleOnCanvasIds}
+            pendingContactIds={pendingContactIds}
             isCollapsed={isTrayCollapsed}
             onToggleCollapse={() => setIsTrayCollapsed((current) => !current)}
             onTrayFilterChange={setTrayFilter}
@@ -901,6 +1262,7 @@ export function App({ cloudOptions }: AppProps = {}) {
             coupleBranchesEnabled={coupleBranchesEnabled}
             selectedContactId={selectedContact?.id ?? ''}
             matchingIds={matchingIds}
+            pendingContactIds={pendingContactIds}
             draggingTrayContactId={draggingTrayContactId}
             activeEdgeEditId={activeEdgeEditId}
             focusRequest={focusRequest}
@@ -923,12 +1285,18 @@ export function App({ cloudOptions }: AppProps = {}) {
             allContacts={contacts}
             allContactsById={contactsById}
             edges={edges}
+            pendingDiff={selectedContactPendingDiff}
+            isGoogleConnected={activeSource === 'google'}
+            isUploadingPhoto={isUploadingPhoto}
             onSelectContact={setSelectedContactId}
             onCreateEdge={handleCreateEdge}
             onDeleteEdge={handleDeleteEdge}
             onEditEdge={(edgeId) => setActiveEdgeEditId(edgeId)}
             onUpdateContact={handleUpdateContact}
             onUpdateContactPhoto={handleUpdateContactPhoto}
+            onProcessContactPhotoFile={
+              useGooglePhotoPipeline ? handleProcessContactPhotoFile : undefined
+            }
             onRemoveContactPhoto={handleRemoveContactPhoto}
             onReportError={setErrorMessage}
           />

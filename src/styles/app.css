@@ -1653,3 +1653,83 @@ textarea {
     scroll-behavior: auto !important;
   }
 }
+
+/* Google sync pending indicators and recovery banner actions */
+.pending-pill {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.banner-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-sm {
+  min-block-size: 32px;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+}
+
+.tray-item.is-pending {
+  border-color: #d97706;
+}
+
+.tray-card-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pending-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+  font-size: 0.68rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.pending-tag-inline {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+.contact-node-shell.is-pending .contact-node {
+  border-color: #d97706;
+}
+
+.pending-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #fcd34d;
+  background: #fffbeb;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pending-card-title {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #92400e;
+}
+
+.pending-card-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 0.75rem;
+  color: #78350f;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}

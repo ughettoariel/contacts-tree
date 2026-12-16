@@ -14,6 +14,7 @@ import {
   getRelationInfo,
   RELATION_CATALOG,
   type Contact,
+  type PendingContactDiff,
   type RelationshipEdge,
 } from '../core';
 import { cropImageBlobToSquareJpeg, hasContactPhoto } from './avatarUtils';
@@ -38,12 +39,16 @@ interface ContactInspectorProps {
   allContacts: readonly Contact[];
   allContactsById: ReadonlyMap<string, Contact>;
   edges: readonly RelationshipEdge[];
+  pendingDiff?: PendingContactDiff | null;
+  isGoogleConnected?: boolean;
+  isUploadingPhoto?: boolean;
   onSelectContact: (contactId: string) => void;
   onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
   onDeleteEdge: (edgeId: string) => void;
   onEditEdge: (edgeId: string) => void;
   onUpdateContact: (contactId: string, updated: Contact) => void;
   onUpdateContactPhoto: (contactId: string, photoBase64: string) => void;
+  onProcessContactPhotoFile?: (contactId: string, file: File) => Promise<void>;
   onRemoveContactPhoto: (contactId: string) => void;
   onReportError: (message: string) => void;
 }
@@ -86,12 +91,16 @@ export function ContactInspector({
   allContacts,
   allContactsById,
   edges,
+  pendingDiff,
+  isGoogleConnected = false,
+  isUploadingPhoto = false,
   onSelectContact,
   onCreateEdge,
   onDeleteEdge,
   onEditEdge,
   onUpdateContact,
   onUpdateContactPhoto,
+  onProcessContactPhotoFile,
   onRemoveContactPhoto,
   onReportError,
 }: ContactInspectorProps) {
@@ -110,6 +119,7 @@ export function ContactInspector({
     photos: null,
   });
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const tabIdPrefix = useId();
   const fieldIdPrefix = useId();
@@ -266,6 +276,14 @@ export function ContactInspector({
     if (!selectedContact) {
       return;
     }
+    if (onProcessContactPhotoFile) {
+      const file =
+        blob instanceof File
+          ? blob
+          : new File([blob], 'contact-photo.jpg', { type: blob.type || 'image/jpeg' });
+      await onProcessContactPhotoFile(selectedContact.id, file);
+      return;
+    }
     if (!blob.type.startsWith('image/')) {
       onReportError('Elegí o pegá una imagen válida (JPG, PNG o WebP).');
       return;
@@ -345,8 +363,22 @@ export function ContactInspector({
               .join(', ') || 'Sin datos laborales'}
           </p>
           <p className="inspector-origin">Origen: {selectedContact.containerName}</p>
+          {pendingDiff ? (
+            <span className="pending-tag pending-tag-inline">Cambios sin sincronizar</span>
+          ) : null}
         </div>
       </div>
+
+      {pendingDiff ? (
+        <div className="pending-card" aria-label="Cambios pendientes de sincronizar">
+          <p className="pending-card-title">Pendiente de guardar en Google</p>
+          <ul className="pending-card-list">
+            {pendingDiff.changes.map((change) => (
+              <li key={change}>{change}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div className="inspector-tabs" role="tablist" aria-label="Secciones de la ficha">
         {TABS.map((tab, index) => {
@@ -706,9 +738,20 @@ export function ContactInspector({
           <input
             ref={photoInputRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/bmp"
             className="visually-hidden"
             aria-label={`Subir foto para ${fullName}`}
+            onChange={(event) => {
+              void handlePhotoFileChange(event);
+            }}
+          />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="user"
+            className="visually-hidden"
+            aria-label={`Sacar foto con cámara para ${fullName}`}
             onChange={(event) => {
               void handlePhotoFileChange(event);
             }}
@@ -729,8 +772,9 @@ export function ContactInspector({
                 {contactHasPhoto ? 'Foto guardada (512 × 512)' : 'Sin foto de perfil'}
               </p>
               <p className="muted-text">
-                Subí un archivo o hacé foco acá y pegá una imagen con Ctrl+V o Cmd+V. Se recorta
-                localmente en formato cuadrado.
+                Subí un archivo, sacá una foto o pegá una imagen con Ctrl+V o Cmd+V. Se recorta
+                localmente a 512×512 JPEG
+                {isGoogleConnected ? ' y se archiva en Google Drive y Google Contacts' : ''}.
               </p>
             </div>
           </div>
@@ -739,15 +783,23 @@ export function ContactInspector({
             <button
               type="button"
               className="btn btn-primary btn-full"
-              disabled={isProcessingPhoto}
+              disabled={isProcessingPhoto || isUploadingPhoto}
               onClick={() => photoInputRef.current?.click()}
             >
-              {isProcessingPhoto ? 'Procesando foto…' : 'Subir foto'}
+              {isProcessingPhoto || isUploadingPhoto ? 'Procesando foto…' : 'Subir foto'}
             </button>
             <button
               type="button"
               className="btn btn-full"
-              disabled={isProcessingPhoto}
+              disabled={isProcessingPhoto || isUploadingPhoto}
+              onClick={() => cameraInputRef.current?.click()}
+            >
+              Sacar foto
+            </button>
+            <button
+              type="button"
+              className="btn btn-full"
+              disabled={isProcessingPhoto || isUploadingPhoto}
               onClick={() => {
                 void handleClipboardButtonClick();
               }}
@@ -758,6 +810,7 @@ export function ContactInspector({
               <button
                 type="button"
                 className="btn btn-danger btn-full"
+                disabled={isProcessingPhoto || isUploadingPhoto}
                 onClick={() => onRemoveContactPhoto(selectedContact.id)}
               >
                 Quitar foto

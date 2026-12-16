@@ -54,6 +54,7 @@ interface TreeCanvasProps {
   coupleBranchesEnabled: boolean;
   selectedContactId: string;
   matchingIds: ReadonlySet<string> | null;
+  pendingContactIds?: ReadonlySet<string>;
   draggingTrayContactId: string | null;
   activeEdgeEditId: string | null;
   focusRequest: { contactId: string; nonce: number } | null;
@@ -91,6 +92,7 @@ export function TreeCanvas({
   coupleBranchesEnabled,
   selectedContactId,
   matchingIds,
+  pendingContactIds,
   draggingTrayContactId,
   activeEdgeEditId,
   focusRequest,
@@ -986,6 +988,7 @@ export function TreeCanvas({
                 }
                 const isSelected = contact.id === selectedContactId;
                 const isDimmed = Boolean(matchingIds && !matchingIds.has(contact.id));
+                const hasPending = Boolean(pendingContactIds?.has(contact.id));
                 const isDropTarget =
                   trayDropTargetId === contact.id || wireDrag?.hoverTargetId === contact.id;
                 const isConnectingSource =
@@ -999,7 +1002,7 @@ export function TreeCanvas({
                     data-contact-id={contact.id}
                     className={`contact-node-shell ${isSelected ? 'is-selected' : ''} ${
                       isDimmed ? 'is-dimmed' : ''
-                    } ${isDropTarget ? 'is-drop-target' : ''} ${
+                    } ${hasPending ? 'is-pending' : ''} ${isDropTarget ? 'is-drop-target' : ''} ${
                       isConnectingSource ? 'is-connecting-source' : ''
                     } ${isDragging ? 'is-dragging' : ''}`}
                     style={
@@ -1027,7 +1030,9 @@ export function TreeCanvas({
                       <span className="contact-node-text">
                         <span className="contact-node-name">{contactName}</span>
                         <span className="contact-node-role">
-                          {contact.jobTitle || contact.organizationName || 'Contacto'}
+                          {hasPending
+                            ? 'Pendiente de sincronizar'
+                            : contact.jobTitle || contact.organizationName || 'Contacto'}
                         </span>
                       </span>
                     </button>

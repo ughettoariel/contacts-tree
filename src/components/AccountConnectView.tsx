@@ -37,11 +37,12 @@ export function AccountConnectView({
         <div className="connect-grid">
           <section className="connect-card" aria-labelledby="google-connect-heading">
             <h3 id="google-connect-heading" className="connect-card-title">
-              Google Contacts
+              Google Contacts y Drive
             </h3>
             <p className="muted-text">
-              Iniciá sesión con OAuth de Google People API para traer tus contactos y sus vínculos
-              directamente en el navegador.
+              Iniciá sesión con Google People API y Google Drive (<code>drive.file</code>) para
+              sincronizar vínculos bidireccionales y archivar fotos recortadas a 512×512 JPEG en tu
+              propia cuenta.
             </p>
 
             <form className="connect-form" onSubmit={onConnectGoogle}>
@@ -49,8 +50,9 @@ export function AccountConnectView({
                 Google OAuth Client ID
               </label>
               <p id={googleHintId} className="field-hint">
-                El token de acceso queda solo en memoria. También podés definir{' '}
-                <code>VITE_GOOGLE_CLIENT_ID</code> en tu entorno.
+                El token de acceso queda solo en memoria y nunca se guarda en{' '}
+                <code>localStorage</code>. También podés definir <code>VITE_GOOGLE_CLIENT_ID</code>{' '}
+                en tu entorno.
               </p>
               <input
                 id={googleClientInputId}
@@ -59,6 +61,9 @@ export function AccountConnectView({
                 value={googleClientId}
                 onChange={(event) => onGoogleClientIdChange(event.target.value)}
                 aria-describedby={googleHintId}
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 placeholder="1234567890-xxxx.apps.googleusercontent.com"
               />
               <button

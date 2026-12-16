@@ -53,6 +53,13 @@ function readBlobAsDataUrl(blob: Blob): Promise<string> {
  * so Contact photos stay uniform and never rely on external social CDN hotlinks.
  */
 export async function cropImageBlobToSquareJpeg(blob: Blob, size = 512): Promise<string> {
+  if (!blob || blob.size === 0 || blob.size > 15 * 1024 * 1024) {
+    throw new Error('La imagen debe tener entre 1 byte y 15 MB.');
+  }
+  const normalizedType = blob.type.trim().toLowerCase();
+  if (normalizedType === 'image/svg+xml' || (normalizedType && !normalizedType.startsWith('image/'))) {
+    throw new Error('Formato de imagen no compatible. Usá JPG, PNG o WebP.');
+  }
   const rawDataUrl = await readBlobAsDataUrl(blob);
 
   if (typeof document === 'undefined' || typeof Image === 'undefined') {
