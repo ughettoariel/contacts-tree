@@ -15,6 +15,7 @@ interface AgendaTrayProps {
   searchQuery: string;
   selectedContactId: string;
   visibleOnCanvasIds: ReadonlySet<string>;
+  pendingContactIds?: ReadonlySet<string>;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
   onTrayFilterChange: (filter: TrayFilter) => void;
@@ -40,6 +41,7 @@ export function AgendaTray({
   searchQuery,
   selectedContactId,
   visibleOnCanvasIds,
+  pendingContactIds,
   isCollapsed,
   onToggleCollapse,
   onTrayFilterChange,
@@ -142,11 +144,12 @@ export function AgendaTray({
             const contactName = getContactFullName(contact);
             const isSelected = contact.id === selectedContactId;
             const isOnCanvas = visibleOnCanvasIds.has(contact.id);
+            const hasPending = Boolean(pendingContactIds?.has(contact.id));
 
             return (
               <li
                 key={contact.id}
-                className={`tray-item ${isSelected ? 'is-selected' : ''}`}
+                className={`tray-item ${isSelected ? 'is-selected' : ''} ${hasPending ? 'is-pending' : ''}`}
                 draggable
                 onDragStart={(event) => {
                   event.dataTransfer.effectAllowed = 'copyMove';
@@ -164,7 +167,10 @@ export function AgendaTray({
                 >
                   <ContactAvatar contact={contact} size="sm" />
                   <span className="tray-card-body">
-                    <span className="tray-card-name">{contactName}</span>
+                    <span className="tray-card-name-row">
+                      <span className="tray-card-name">{contactName}</span>
+                      {hasPending ? <span className="pending-tag">Pendiente</span> : null}
+                    </span>
                     <span className="tray-card-sub">
                       {contact.organizationName || contact.jobTitle || 'Sin organización'}
                     </span>

@@ -18,12 +18,26 @@ export {
   type VerifiedSocialLinksMap,
 } from './graphRepository';
 export {
+  DEFAULT_GOOGLE_DRIVE_FOLDER_NAME,
+  GOOGLE_DRIVE_FILE_SCOPE,
+  GoogleDrivePhotoStore,
+  GoogleDrivePhotoStoreError,
+  type GoogleDrivePhotoStoreOptions,
+  type GoogleDriveStoreErrorCode,
+} from './googleDrivePhotoStore';
+export {
   assertSafeIdentifier,
   assertValidArchivePhotoInput,
   BLOCKED_SOCIAL_CDN_HOSTS,
+  decodeBase64ToBytes,
+  encodeBytesToBase64,
+  hasJpegMagicBytes,
   InMemoryPhotoStore,
   isBlockedSocialCdnUrl,
   MAX_IDENTIFIER_LENGTH,
+  MAX_PHOTO_ID_LENGTH,
+  normalizePhotoContactId,
+  PHOTO_ID_PREFIX,
   PHOTO_MAX_BYTES,
   PHOTO_MAX_DIMENSION,
   PHOTO_MIME_TYPE,
