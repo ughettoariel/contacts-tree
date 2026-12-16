@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -106,6 +107,7 @@ export function TreeCanvas({
 }: TreeCanvasProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const canvasHeadingId = useId();
 
   const [transform, setTransform] = useState({ x: 40, y: 30, scale: 1 });
   const [isPanning, setIsPanning] = useState(false);
@@ -115,7 +117,10 @@ export function TreeCanvas({
   const [connectingFromId, setConnectingFromId] = useState<string | null>(null);
   const [wireDrag, setWireDrag] = useState<WireDragState | null>(null);
   const [pendingConnection, setPendingConnection] = useState<PendingConnection | null>(null);
-  const [edgeEditAnchor, setEdgeEditAnchor] = useState<NodePosition | null>(null);
+  const [edgeEditAnchor, setEdgeEditAnchor] = useState<{
+    edgeId: string;
+    point: NodePosition;
+  } | null>(null);
 
   const panGestureRef = useRef<{
     pointerId: number;
@@ -143,6 +148,21 @@ export function TreeCanvas({
   } | null>(null);
 
   const suppressNextNodeClickRef = useRef(false);
+  const suppressNextPortClickRef = useRef(false);
+
+  useEffect(() => {
+    if (!connectingFromId) {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setConnectingFromId(null);
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [connectingFromId]);
 
   const selectedContact = allContactsById.get(selectedContactId) ?? null;
 
@@ -378,8 +398,13 @@ export function TreeCanvas({
         : { x: 480, y: 320 });
 
     setPendingConnection(null);
-    setEdgeEditAnchor(anchorWorld);
+    setEdgeEditAnchor({ edgeId: edge.id, point: anchorWorld });
     onRequestEdgeEdit(edge.id);
+  }
+
+  function closeEdgePopover() {
+    setEdgeEditAnchor(null);
+    onRequestEdgeEdit(null);
   }
 
   function handleCanvasPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
@@ -397,7 +422,7 @@ export function TreeCanvas({
     }
 
     setPendingConnection(null);
-    onRequestEdgeEdit(null);
+    closeEdgePopover();
     setIsPanning(true);
     panGestureRef.current = {
       pointerId: event.pointerId,
@@ -416,8 +441,9 @@ export function TreeCanvas({
         event.clientX - gesture.startClientX,
         event.clientY - gesture.startClientY,
       );
-      if (movedDistance > 6) {
+      if (!gesture.hasDragged && movedDistance > 6) {
         gesture.hasDragged = true;
+        viewportRef.current?.setPointerCapture?.(event.pointerId);
       }
       if (gesture.hasDragged) {
         const pointerWorld = clientToWorld(event.clientX, event.clientY);
@@ -442,6 +468,7 @@ export function TreeCanvas({
       if (!drag.hasMoved && Math.hypot(dx, dy) > 5) {
         drag.hasMoved = true;
         setDraggingNodeId(drag.contactId);
+        viewportRef.current?.setPointerCapture?.(event.pointerId);
       }
       if (drag.hasMoved) {
         onMoveNode(drag.contactId, {
@@ -471,6 +498,10 @@ export function TreeCanvas({
         : null;
       setWireDrag(null);
       if (gesture.hasDragged) {
+        suppressNextPortClickRef.current = true;
+        window.setTimeout(() => {
+          suppressNextPortClickRef.current = false;
+        }, 0);
         if (targetId) {
           openRelationPopover(gesture.fromId, targetId);
         }
@@ -525,7 +556,6 @@ export function TreeCanvas({
       originWorld,
       hasMoved: false,
     };
-    viewportRef.current?.setPointerCapture?.(event.pointerId);
   }
 
   function handlePortPointerDown(
@@ -543,7 +573,6 @@ export function TreeCanvas({
       startClientY: event.clientY,
       hasDragged: false,
     };
-    viewportRef.current?.setPointerCapture?.(event.pointerId);
   }
 
   function handleNodeClick(contactId: string) {
@@ -622,9 +651,13 @@ export function TreeCanvas({
       start && end
         ? { x: Math.round((start.x + end.x) / 2), y: Math.round((start.y + end.y) / 2) }
         : { x: 480, y: 320 };
+    const matchedAnchor =
+      edgeEditAnchor && edgeEditAnchor.edgeId === edge.id
+        ? edgeEditAnchor.point
+        : fallbackAnchor;
     return {
       edgeId: edge.id,
-      anchorWorld: edgeEditAnchor ?? fallbackAnchor,
+      anchorWorld: matchedAnchor,
     };
   }, [activeEdgeEditId, edgeEditAnchor, edges, positions]);
 
@@ -658,8 +691,14 @@ export function TreeCanvas({
   const zoomPercent = Math.round(transform.scale * 100);
 
   return (
-    <main ref={stageRef} className="canvas-stage" aria-labelledby="contenido-principal">
-      <h2 id="contenido-principal" tabIndex={-1} className="visually-hidden">
+    <main
+      id="contenido-principal"
+      tabIndex={-1}
+      ref={stageRef}
+      className="canvas-stage"
+      aria-labelledby={canvasHeadingId}
+    >
+      <h2 id={canvasHeadingId} className="visually-hidden">
         Mapa visual de contactos
       </h2>
 
@@ -989,6 +1028,9 @@ export function TreeCanvas({
                       onPointerDown={(event) => handlePortPointerDown(event, contact.id)}
                       onClick={(event) => {
                         event.stopPropagation();
+                        if (suppressNextPortClickRef.current) {
+                          return;
+                        }
                         setConnectingFromId((current) =>
                           current === contact.id ? null : contact.id,
                         );
@@ -1029,9 +1071,9 @@ export function TreeCanvas({
           onInvertEdge={onInvertEdge}
           onDeleteEdge={(edgeId) => {
             onDeleteEdge(edgeId);
-            onRequestEdgeEdit(null);
+            closeEdgePopover();
           }}
-          onClose={() => onRequestEdgeEdit(null)}
+          onClose={closeEdgePopover}
         />
       ) : null}
 

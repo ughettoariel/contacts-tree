@@ -265,4 +265,263 @@ describe('Interactive contact tree canvas, tray, couple branches, and inspector'
       vi.stubGlobal('Image', originalImage);
     }
   });
+
+  it('supports pointer drag-to-connect from the + port to another contact card', async () => {
+    const twoContactsVcf = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'FN:Ana Pérez',
+      'N:Pérez;Ana;;;',
+      'END:VCARD',
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'FN:Bruno Díaz',
+      'N:Díaz;Bruno;;;',
+      'END:VCARD',
+    ].join('\r\n');
+    const vcfFile = new File([twoContactsVcf], 'dos.vcf', { type: 'text/vcard' });
+    Object.defineProperty(vcfFile, 'text', { value: () => Promise.resolve(twoContactsVcf) });
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Seleccionar archivo Apple vCard'), {
+      target: { files: [vcfFile] },
+    });
+    await waitFor(() => {
+      expect(screen.getByText('2 contactos')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Traer a Ana Pérez al mapa' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Traer a Bruno Díaz al mapa' }));
+
+    const canvas = screen.getByRole('main');
+    const viewport = canvas.querySelector<HTMLDivElement>('.canvas-viewport')!;
+    const world = canvas.querySelector<HTMLDivElement>('.canvas-world')!;
+    const anaPort = screen.getByRole('button', { name: 'Conectar a Ana Pérez con otro contacto' });
+    const brunoCard = within(canvas).getByRole('button', { name: /^Bruno Díaz/i });
+    const brunoShell = brunoCard.closest<HTMLDivElement>('.contact-node-shell')!;
+
+    function dispatchPointer(
+      target: Element,
+      type: 'pointerdown' | 'pointermove' | 'pointerup',
+      init: { button?: number; pointerId: number; clientX: number; clientY: number },
+    ) {
+      const event = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        button: init.button ?? 0,
+        clientX: init.clientX,
+        clientY: init.clientY,
+      });
+      Object.defineProperty(event, 'pointerId', { value: init.pointerId });
+      fireEvent(target, event);
+    }
+
+    vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 760,
+      bottom: 560,
+      width: 760,
+      height: 560,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const transformMatch = world.style.transform.match(
+      /translate3d\(([-\d.]+)px,\s*([-\d.]+)px,\s*0(?:px)?\)\s*scale\(([-\d.]+)\)/,
+    );
+    const tx = Number(transformMatch?.[1] ?? 0);
+    const ty = Number(transformMatch?.[2] ?? 0);
+    const scale = Number(transformMatch?.[3] ?? 1);
+    const brunoWorldX = Number.parseFloat(brunoShell.style.getPropertyValue('--node-x'));
+    const brunoWorldY = Number.parseFloat(brunoShell.style.getPropertyValue('--node-y'));
+    const brunoClientX = Math.round(brunoWorldX * scale + tx);
+    const brunoClientY = Math.round(brunoWorldY * scale + ty);
+
+    dispatchPointer(anaPort, 'pointerdown', {
+      button: 0,
+      pointerId: 3,
+      clientX: brunoClientX - 80,
+      clientY: brunoClientY,
+    });
+    dispatchPointer(viewport, 'pointermove', {
+      button: 0,
+      pointerId: 3,
+      clientX: brunoClientX,
+      clientY: brunoClientY,
+    });
+    dispatchPointer(viewport, 'pointerup', {
+      button: 0,
+      pointerId: 3,
+      clientX: brunoClientX,
+      clientY: brunoClientY,
+    });
+
+    expect(screen.getByRole('dialog', { name: 'Nuevo vínculo' })).toBeInTheDocument();
+  });
+
+  it('does not steal click events via ancestor viewport setPointerCapture on initial card/port pointerdown', async () => {
+    await loadSampleVCardIntoApp();
+
+    const canvas = screen.getByRole('main');
+    const viewport = canvas.querySelector<HTMLDivElement>('.canvas-viewport')!;
+    const martinCard = within(canvas).getByRole('button', { name: /^Martín Ríos/i });
+    const martinPort = screen.getByRole('button', {
+      name: 'Conectar a Martín Ríos con otro contacto',
+    });
+
+    const viewportSetCaptureSpy = vi.fn();
+    Object.defineProperty(viewport, 'setPointerCapture', {
+      configurable: true,
+      value: viewportSetCaptureSpy,
+    });
+
+    const cardDown = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 });
+    Object.defineProperty(cardDown, 'pointerId', { value: 1 });
+    fireEvent(martinCard, cardDown);
+    expect(viewportSetCaptureSpy).not.toHaveBeenCalled();
+
+    const portDown = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 });
+    Object.defineProperty(portDown, 'pointerId', { value: 2 });
+    fireEvent(martinPort, portDown);
+    expect(viewportSetCaptureSpy).not.toHaveBeenCalled();
+  });
+
+  it('drops an unlinked tray contact onto empty canvas and closes popovers with Escape', async () => {
+    await loadSampleVCardIntoApp();
+
+    const tray = screen.getByRole('complementary', { name: 'Bandeja de agenda' });
+    const tomasTrayItem = within(tray).getByText('Tomás Herrera').closest('li')!;
+    const canvas = screen.getByRole('main');
+    const viewport = canvas.querySelector<HTMLDivElement>('.canvas-viewport')!;
+
+    const dragData: Record<string, string> = {};
+    const dataTransfer = {
+      effectAllowed: 'all',
+      dropEffect: 'copy',
+      setData: (type: string, value: string) => {
+        dragData[type] = value;
+      },
+      getData: (type: string) => dragData[type] ?? '',
+    };
+
+    fireEvent.dragStart(tomasTrayItem, { dataTransfer });
+    fireEvent.dragOver(viewport, { dataTransfer, clientX: 320, clientY: 240 });
+    fireEvent.drop(viewport, { dataTransfer, clientX: 320, clientY: 240 });
+
+    expect(screen.getByText(/12 en mapa/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Tomás Herrera' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Nuevo vínculo' })).not.toBeInTheDocument();
+
+    // Open RelationshipPopover and close it with Escape
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar a Tomás Herrera con otro contacto' }));
+    fireEvent.click(within(canvas).getByRole('button', { name: /^Martín Ríos/i }));
+    expect(screen.getByRole('dialog', { name: 'Nuevo vínculo' })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Nuevo vínculo' })).not.toBeInTheDocument();
+
+    // Open EdgeEditPopover and close it with Escape
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /Editar vínculo Colega entre Martín Ríos y Julián Paz/i,
+      }),
+    );
+    expect(screen.getByRole('dialog', { name: 'Editar vínculo' })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Editar vínculo' })).not.toBeInTheDocument();
+  });
+
+  it('pastes a photo into the Fotos tab paste zone and navigates tabs with Home/End/ArrowLeft', async () => {
+    await loadSampleVCardIntoApp();
+
+    const connectionsTab = screen.getByRole('tab', { name: 'Conexiones' });
+    const editTab = screen.getByRole('tab', { name: 'Editar ficha' });
+    const photosTab = screen.getByRole('tab', { name: 'Fotos' });
+
+    fireEvent.keyDown(connectionsTab, { key: 'End' });
+    expect(photosTab).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(photosTab, { key: 'ArrowLeft' });
+    expect(editTab).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(editTab, { key: 'Home' });
+    expect(connectionsTab).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(connectionsTab, { key: 'End' });
+
+    const pasteZone = screen.getByLabelText('Zona para pegar foto con Ctrl+V o Cmd+V');
+
+    const originalFileReader = globalThis.FileReader;
+    class MockFileReader {
+      result: string | null = null;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      readAsDataURL() {
+        this.result = 'data:image/png;base64,ZmFrZS1wbmc=';
+        this.onload?.();
+      }
+    }
+    vi.stubGlobal('FileReader', MockFileReader);
+
+    const originalImage = globalThis.Image;
+    class MockImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        this.onerror?.();
+      }
+    }
+    vi.stubGlobal('Image', MockImage);
+
+    try {
+      const pastedFile = new File(['png-bytes'], 'clipboard.png', { type: 'image/png' });
+      fireEvent.paste(pasteZone, {
+        clipboardData: {
+          items: [
+            {
+              type: 'image/png',
+              getAsFile: () => pastedFile,
+            },
+          ],
+        },
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText('Foto guardada (512 × 512)')).toBeInTheDocument();
+      });
+      expect(screen.getByRole('radio', { name: 'Sin foto (12)' })).toBeInTheDocument();
+    } finally {
+      vi.stubGlobal('FileReader', originalFileReader);
+      vi.stubGlobal('Image', originalImage);
+    }
+  });
+
+  it('exposes complete WAI-ARIA tabpanel controls, paste-zone role, and non-hidden skip-link target', async () => {
+    await loadSampleVCardIntoApp();
+
+    const connectionsTab = screen.getByRole('tab', { name: 'Conexiones' });
+    const editTab = screen.getByRole('tab', { name: 'Editar ficha' });
+    const photosTab = screen.getByRole('tab', { name: 'Fotos' });
+
+    for (const tab of [connectionsTab, editTab, photosTab]) {
+      const panelId = tab.getAttribute('aria-controls');
+      expect(panelId).toBeTruthy();
+      expect(document.getElementById(panelId!)).toHaveAttribute('role', 'tabpanel');
+    }
+
+    fireEvent.click(photosTab);
+    const pasteZone = screen.getByLabelText('Zona para pegar foto con Ctrl+V o Cmd+V');
+    expect(['region', 'group']).toContain(pasteZone.getAttribute('role'));
+
+    const skipTarget = document.getElementById('contenido-principal');
+    expect(skipTarget?.tagName).toBe('MAIN');
+
+    // Connect mode cancels cleanly on Escape
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Conectar a Martín Ríos con otro contacto' }),
+    );
+    expect(screen.getByText(/Elegí otro contacto para conectar con Martín Ríos/i)).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(
+      screen.queryByText(/Elegí otro contacto para conectar con Martín Ríos/i),
+    ).not.toBeInTheDocument();
+  });
 });

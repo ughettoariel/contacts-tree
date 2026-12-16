@@ -114,11 +114,46 @@ export function ContactInspector({
   const tabIdPrefix = useId();
   const fieldIdPrefix = useId();
 
+  const selectedId = selectedContact?.id ?? '';
+  const selectedGivenName = selectedContact?.givenName ?? '';
+  const selectedFamilyName = selectedContact?.familyName ?? '';
+  const selectedNickname = selectedContact?.nickname ?? '';
+  const selectedOrganizationName = selectedContact?.organizationName ?? '';
+  const selectedJobTitle = selectedContact?.jobTitle ?? '';
+  const selectedBirthday = selectedContact?.birthday ?? '';
+  const selectedPrimaryPhone = selectedContact?.phones[0]?.value ?? '';
+  const selectedPrimaryEmail = selectedContact?.emails[0]?.value ?? '';
+  const selectedNotes = selectedContact?.notes ?? '';
+
   useEffect(() => {
-    setDraft(createDraftFromContact(selectedContact));
+    setDraft({
+      givenName: selectedGivenName,
+      familyName: selectedFamilyName,
+      nickname: selectedNickname,
+      organizationName: selectedOrganizationName,
+      jobTitle: selectedJobTitle,
+      birthday: selectedBirthday,
+      phone: selectedPrimaryPhone,
+      email: selectedPrimaryEmail,
+      notes: selectedNotes,
+    });
+  }, [
+    selectedId,
+    selectedGivenName,
+    selectedFamilyName,
+    selectedNickname,
+    selectedOrganizationName,
+    selectedJobTitle,
+    selectedBirthday,
+    selectedPrimaryPhone,
+    selectedPrimaryEmail,
+    selectedNotes,
+  ]);
+
+  useEffect(() => {
     setNewTargetId('');
     setIsAddLinkOpen(false);
-  }, [selectedContact]);
+  }, [selectedId]);
 
   const selectedBidirectionalLinks = useMemo(() => {
     if (!selectedContact) {
@@ -326,6 +361,7 @@ export function ContactInspector({
               type="button"
               role="tab"
               aria-selected={isSelected}
+              aria-controls={`${tabIdPrefix}-panel-${tab.id}`}
               tabIndex={isSelected ? 0 : -1}
               className="inspector-tab-btn"
               onClick={() => setActiveTab(tab.id)}
@@ -338,6 +374,7 @@ export function ContactInspector({
       </div>
 
       <div
+        id={`${tabIdPrefix}-panel-connections`}
         role="tabpanel"
         aria-labelledby={`${tabIdPrefix}-connections`}
         hidden={activeTab !== 'connections'}
@@ -492,6 +529,7 @@ export function ContactInspector({
       </div>
 
       <div
+        id={`${tabIdPrefix}-panel-edit`}
         role="tabpanel"
         aria-labelledby={`${tabIdPrefix}-edit`}
         hidden={activeTab !== 'edit'}
@@ -659,6 +697,7 @@ export function ContactInspector({
       </div>
 
       <div
+        id={`${tabIdPrefix}-panel-photos`}
         role="tabpanel"
         aria-labelledby={`${tabIdPrefix}-photos`}
         hidden={activeTab !== 'photos'}
@@ -676,6 +715,7 @@ export function ContactInspector({
           />
 
           <div
+            role="group"
             className="photo-paste-zone"
             tabIndex={0}
             aria-label="Zona para pegar foto con Ctrl+V o Cmd+V"

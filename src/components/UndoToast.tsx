@@ -20,6 +20,7 @@ export function UndoToast({ toast, onDismiss }: UndoToastProps) {
   const [isPaused, setIsPaused] = useState(false);
 
   useEffect(() => {
+    setIsPaused(false);
     const element = toastRef.current;
     if (!toast || !element) {
       return;
@@ -72,6 +73,7 @@ export function UndoToast({ toast, onDismiss }: UndoToastProps) {
   }, [isPaused, onDismiss, toast]);
 
   function handleManualDismiss() {
+    setIsPaused(false);
     const wasFocusedInside = Boolean(
       toastRef.current &&
         document.activeElement &&
