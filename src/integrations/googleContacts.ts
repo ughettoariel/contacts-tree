@@ -1,15 +1,35 @@
+import {
+  GOOGLE_DRIVE_FILE_SCOPE,
+  GoogleDrivePhotoStore,
+  GoogleDrivePhotoStoreError,
+} from '../adapters/googleDrivePhotoStore';
+import {
+  decodeBase64ToBytes,
+  normalizePhotoContactId,
+  PHOTO_MAX_DIMENSION,
+  PHOTO_MIME_TYPE,
+  sanitizeContactPhotoUrl,
+  type ArchivedPhoto,
+  type PhotoStore,
+} from '../adapters/photoStore';
 import { getContactFullName } from '../core/graph';
 import type { Contact, PendingContactDiff } from '../core/types';
 
+export { GOOGLE_DRIVE_FILE_SCOPE };
+
 export const GOOGLE_PEOPLE_SCOPE = 'https://www.googleapis.com/auth/contacts';
+export const GOOGLE_OAUTH_SCOPES = `${GOOGLE_PEOPLE_SCOPE} ${GOOGLE_DRIVE_FILE_SCOPE}`;
+
 const PERSON_FIELDS =
   'names,nicknames,organizations,birthdays,phoneNumbers,emailAddresses,relations,biographies,photos,metadata';
 const UPDATE_FIELDS =
   'names,nicknames,organizations,birthdays,phoneNumbers,emailAddresses,relations,biographies';
+const GOOGLE_RESOURCE_NAME_PATTERN = /^people\/[A-Za-z0-9_-]{1,120}$/;
 
 interface GoogleTokenResponse {
   access_token?: string;
   expires_in?: number | string;
+  scope?: string;
   error?: string;
 }
 
@@ -43,6 +63,44 @@ declare global {
   }
 }
 
+export type GoogleApiErrorCode =
+  | 'TOKEN_EXPIRED'
+  | 'ETAG_CONFLICT'
+  | 'FORBIDDEN'
+  | 'RATE_LIMITED'
+  | 'NETWORK_ERROR'
+  | 'INVALID_RESOURCE'
+  | 'API_ERROR';
+
+export class GoogleApiError extends Error {
+  readonly code: GoogleApiErrorCode;
+  readonly status?: number;
+  readonly contactId?: string;
+
+  constructor(
+    code: GoogleApiErrorCode,
+    message: string,
+    options: { status?: number; contactId?: string } = {},
+  ) {
+    super(message);
+    this.name = 'GoogleApiError';
+    this.code = code;
+    this.status = options.status;
+    this.contactId = options.contactId;
+  }
+}
+
+export function isGoogleTokenExpiredError(error: unknown): boolean {
+  return (
+    (error instanceof GoogleApiError && error.code === 'TOKEN_EXPIRED') ||
+    (error instanceof GoogleDrivePhotoStoreError && error.code === 'TOKEN_EXPIRED')
+  );
+}
+
+export function isGoogleEtagConflictError(error: unknown): boolean {
+  return error instanceof GoogleApiError && error.code === 'ETAG_CONFLICT';
+}
+
 export interface GooglePersonPayload {
   resourceName?: string;
   etag?: string;
@@ -57,21 +115,81 @@ export interface GooglePersonPayload {
   biographies?: Array<{ value?: string; contentType?: string }>;
 }
 
-interface ConnectionsResponsePayload {
+interface GoogleErrorPayload {
+  error?: {
+    code?: number;
+    message?: string;
+    status?: string;
+  };
+}
+
+interface ConnectionsResponsePayload extends GoogleErrorPayload {
   connections?: GooglePersonPayload[];
   nextPageToken?: string;
-  error?: { message?: string };
+}
+
+interface UpdateContactPhotoResponsePayload extends GoogleErrorPayload {
+  person?: GooglePersonPayload;
+}
+
+export interface GoogleSessionStatus {
+  connected: boolean;
+  expired: boolean;
+  expiresAt: number;
+  grantedScopes: string[];
+}
+
+export interface GoogleDiffFailure {
+  id: string;
+  name: string;
+  error: string;
+  code: GoogleApiErrorCode;
+  status?: number;
+}
+
+export interface ApplyGoogleDiffsOptions {
+  photoStore?: PhotoStore;
+  userId?: string;
 }
 
 export interface ApplyGoogleDiffsResult {
   applied: number;
-  failures: Array<{ id: string; name: string; error: string }>;
+  appliedIds: string[];
+  updatedContactsById: Map<string, Contact>;
+  failures: GoogleDiffFailure[];
   createdIdMap: Map<string, string>;
+  tokenExpired: boolean;
+  hasConflicts: boolean;
 }
 
-// Keep the OAuth access token strictly in memory (never written to localStorage).
+export interface UploadContactPhotoResult {
+  etag?: string;
+  photoUrl: string | null;
+}
+
+export interface ArchiveAndUploadContactPhotoInput {
+  contact: Contact;
+  photoBytes: Uint8Array;
+  photoDataUrl: string;
+  width?: number;
+  height?: number;
+  userId: string;
+  photoStore: PhotoStore;
+  clientId?: string;
+  uploadToGoogle?: boolean;
+}
+
+export interface ArchiveAndUploadContactPhotoResult {
+  archivedPhoto: ArchivedPhoto;
+  uploadedToGoogle: boolean;
+  updatedContact: Contact;
+}
+
+// Keep the OAuth access token strictly in memory (never written to localStorage or sessionStorage).
 let accessToken: string | null = null;
 let tokenExpiresAt = 0;
+let sessionWasConnected = false;
+let grantedScopes: string[] = [];
 let activeClientId = '';
 let tokenClient: GoogleTokenClient | null = null;
 let pendingTokenResolve: ((token: string) => void) | null = null;
@@ -81,9 +199,24 @@ export function hasActiveGoogleToken(): boolean {
   return Boolean(accessToken && Date.now() < tokenExpiresAt - 30_000);
 }
 
+export function isGoogleTokenExpired(): boolean {
+  return Boolean(sessionWasConnected && !hasActiveGoogleToken());
+}
+
+export function getGoogleSessionStatus(): GoogleSessionStatus {
+  return {
+    connected: hasActiveGoogleToken(),
+    expired: isGoogleTokenExpired(),
+    expiresAt: tokenExpiresAt,
+    grantedScopes: [...grantedScopes],
+  };
+}
+
 export function resetGoogleSessionForTests(): void {
   accessToken = null;
   tokenExpiresAt = 0;
+  sessionWasConnected = false;
+  grantedScopes = [];
   activeClientId = '';
   tokenClient = null;
   pendingTokenResolve = null;
@@ -100,6 +233,13 @@ export function signOutGoogle(): void {
   }
   accessToken = null;
   tokenExpiresAt = 0;
+  sessionWasConnected = false;
+  grantedScopes = [];
+}
+
+function clearExpiredToken(): void {
+  accessToken = null;
+  tokenExpiresAt = 0;
 }
 
 function ensureGisLoaded(): GoogleAccountsOAuth2 {
@@ -112,9 +252,28 @@ function ensureGisLoaded(): GoogleAccountsOAuth2 {
   return oauth2;
 }
 
+export function isValidGoogleResourceName(resourceName: string | null | undefined): boolean {
+  return typeof resourceName === 'string' && GOOGLE_RESOURCE_NAME_PATTERN.test(resourceName.trim());
+}
+
+export function assertValidGoogleResourceName(
+  resourceName: string | null | undefined,
+  contactId?: string,
+): string {
+  const trimmed = String(resourceName ?? '').trim();
+  if (!GOOGLE_RESOURCE_NAME_PATTERN.test(trimmed)) {
+    throw new GoogleApiError(
+      'INVALID_RESOURCE',
+      'El identificador del contacto de Google no es válido.',
+      { contactId },
+    );
+  }
+  return trimmed;
+}
+
 export function requestGoogleAccessToken(
   clientId: string,
-  options: { prompt?: string } = {},
+  options: { prompt?: string; scope?: string } = {},
 ): Promise<string> {
   const oauth2 = ensureGisLoaded();
   const cleanClientId = clientId.trim();
@@ -122,21 +281,27 @@ export function requestGoogleAccessToken(
     throw new Error('Ingresá tu Google OAuth Client ID antes de conectar.');
   }
 
+  const requestedScope = options.scope?.trim() || GOOGLE_OAUTH_SCOPES;
   if (!tokenClient || activeClientId !== cleanClientId) {
     activeClientId = cleanClientId;
     tokenClient = oauth2.initTokenClient({
       client_id: cleanClientId,
-      scope: GOOGLE_PEOPLE_SCOPE,
+      scope: requestedScope,
       callback: (response) => {
         if (response.error) {
           const message =
             response.error === 'access_denied'
-              ? 'Cancelaste el permiso de Google Contacts.'
+              ? 'Cancelaste el permiso de Google Contacts y Google Drive.'
               : `Error de autorización de Google: ${response.error}`;
           pendingTokenReject?.(new Error(message));
         } else if (response.access_token) {
           accessToken = response.access_token;
           tokenExpiresAt = Date.now() + Number(response.expires_in ?? 3500) * 1000;
+          sessionWasConnected = true;
+          grantedScopes = (response.scope ?? requestedScope)
+            .split(/\s+/)
+            .map((scope) => scope.trim())
+            .filter(Boolean);
           pendingTokenResolve?.(accessToken);
         } else {
           pendingTokenReject?.(new Error('Google no devolvió un token de acceso.'));
@@ -164,30 +329,151 @@ export function requestGoogleAccessToken(
   });
 }
 
+export async function ensureGoogleAccessToken(
+  clientId: string = activeClientId,
+): Promise<string> {
+  if (hasActiveGoogleToken() && accessToken) {
+    return accessToken;
+  }
+
+  const cleanClientId = clientId.trim();
+  if (!cleanClientId || !window.google?.accounts?.oauth2?.initTokenClient) {
+    clearExpiredToken();
+    throw new GoogleApiError(
+      'TOKEN_EXPIRED',
+      'Tu sesión de Google venció. Volvé a conectar tu cuenta para sincronizar.',
+      { status: 401 },
+    );
+  }
+
+  try {
+    return await requestGoogleAccessToken(cleanClientId, { prompt: '' });
+  } catch {
+    clearExpiredToken();
+    throw new GoogleApiError(
+      'TOKEN_EXPIRED',
+      'Tu sesión de Google venció. Volvé a conectar tu cuenta para sincronizar.',
+      { status: 401 },
+    );
+  }
+}
+
+export function createGoogleDrivePhotoStore(clientId: string = activeClientId): GoogleDrivePhotoStore {
+  return new GoogleDrivePhotoStore({
+    getAccessToken: () => ensureGoogleAccessToken(clientId),
+  });
+}
+
 async function googleFetch(
   url: string,
   options: RequestInit = {},
   clientId: string = activeClientId,
 ): Promise<Response> {
-  if (!hasActiveGoogleToken()) {
-    await requestGoogleAccessToken(clientId, { prompt: '' });
+  let token = await ensureGoogleAccessToken(clientId);
+
+  const performRequest = async (bearerToken: string): Promise<Response> => {
+    const headers = new Headers(options.headers);
+    headers.set('Authorization', `Bearer ${bearerToken}`);
+    try {
+      return await fetch(url, {
+        ...options,
+        headers,
+      });
+    } catch {
+      throw new GoogleApiError(
+        'NETWORK_ERROR',
+        'No se pudo conectar con Google Contacts. Revisá tu conexión e intentá de nuevo.',
+      );
+    }
+  };
+
+  let response = await performRequest(token);
+  if (response.status === 401) {
+    clearExpiredToken();
+    const cleanClientId = clientId.trim();
+    if (cleanClientId && window.google?.accounts?.oauth2?.initTokenClient) {
+      try {
+        token = await requestGoogleAccessToken(cleanClientId, { prompt: '' });
+        response = await performRequest(token);
+      } catch {
+        clearExpiredToken();
+        throw new GoogleApiError(
+          'TOKEN_EXPIRED',
+          'Tu sesión de Google venció. Volvé a conectar tu cuenta para sincronizar.',
+          { status: 401 },
+        );
+      }
+    }
+    if (response.status === 401) {
+      clearExpiredToken();
+      throw new GoogleApiError(
+        'TOKEN_EXPIRED',
+        'Tu sesión de Google venció. Volvé a conectar tu cuenta para sincronizar.',
+        { status: 401 },
+      );
+    }
   }
 
-  const performRequest = () =>
-    fetch(url, {
-      ...options,
-      headers: {
-        Authorization: `Bearer ${accessToken ?? ''}`,
-        ...(options.headers ?? {}),
-      },
-    });
-
-  let response = await performRequest();
-  if (response.status === 401 && clientId) {
-    await requestGoogleAccessToken(clientId, { prompt: '' });
-    response = await performRequest();
-  }
   return response;
+}
+
+function classifyGoogleResponseError(
+  status: number,
+  payload: GoogleErrorPayload | null | undefined,
+  fallbackMessage: string,
+  context: { contactName?: string; contactId?: string } = {},
+): GoogleApiError {
+  const apiStatus = String(payload?.error?.status ?? '').toUpperCase();
+  const apiMessage = String(payload?.error?.message ?? '').toLowerCase();
+
+  if (status === 401) {
+    clearExpiredToken();
+    return new GoogleApiError(
+      'TOKEN_EXPIRED',
+      'Tu sesión de Google venció. Volvé a conectar tu cuenta para sincronizar.',
+      { status, contactId: context.contactId },
+    );
+  }
+
+  const isEtagConflict =
+    status === 409 ||
+    status === 412 ||
+    apiStatus === 'FAILED_PRECONDITION' ||
+    apiStatus === 'ABORTED' ||
+    (status === 400 &&
+      (apiMessage.includes('etag') ||
+        apiMessage.includes('precondition') ||
+        apiMessage.includes('conflict')));
+
+  if (isEtagConflict) {
+    const label = context.contactName ? ` "${context.contactName}"` : '';
+    return new GoogleApiError(
+      'ETAG_CONFLICT',
+      `El contacto${label} cambió en Google Contacts desde la última sincronización (conflicto de etag). Sincronizá desde Google antes de volver a guardar.`,
+      { status, contactId: context.contactId },
+    );
+  }
+
+  if (status === 403) {
+    return new GoogleApiError(
+      'FORBIDDEN',
+      'Google rechazó el permiso necesario. Reconectá tu cuenta y aceptá los permisos de Google Contacts y Google Drive.',
+      { status, contactId: context.contactId },
+    );
+  }
+
+  if (status === 429) {
+    return new GoogleApiError(
+      'RATE_LIMITED',
+      'Google limitó temporalmente las solicitudes. Esperá unos segundos y volvé a intentar.',
+      { status, contactId: context.contactId },
+    );
+  }
+
+  return new GoogleApiError('API_ERROR', fallbackMessage, {
+    status,
+    contactId: context.contactId,
+  });
 }
 
 function googleBirthdayToIso(birthdays: GooglePersonPayload['birthdays']): string {
@@ -199,7 +485,9 @@ function googleBirthdayToIso(birthdays: GooglePersonPayload['birthdays']): strin
   return `${year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
 }
 
-function isoToGoogleBirthdays(isoDate: string): Array<{ date: { year?: number; month: number; day: number } }> {
+function isoToGoogleBirthdays(
+  isoDate: string,
+): Array<{ date: { year?: number; month: number; day: number } }> {
   const trimmed = isoDate.trim();
   if (!trimmed) {
     return [];
@@ -246,7 +534,7 @@ export function mapGooglePersonToContact(person: GooglePersonPayload): Contact {
       label: relation.type ?? relation.formattedType ?? 'Relación',
       value: relation.person ?? '',
     })),
-    photoUrl: primaryPhoto?.url ?? null,
+    photoUrl: sanitizeContactPhotoUrl(primaryPhoto?.url),
     photoBase64: null,
     photoRemoved: false,
     notes: person.biographies?.[0]?.value ?? '',
@@ -267,13 +555,17 @@ export async function pullGoogleContacts(clientId: string): Promise<Contact[]> {
     }
 
     const response = await googleFetch(url.toString(), {}, clientId);
-    const payload = (await response.json()) as ConnectionsResponsePayload;
+    const payload = (await response.json().catch(() => ({}))) as ConnectionsResponsePayload;
     if (!response.ok) {
-      throw new Error(payload?.error?.message ?? 'Error al leer contactos de Google.');
+      throw classifyGoogleResponseError(
+        response.status,
+        payload,
+        'No se pudieron leer los contactos de Google.',
+      );
     }
 
     for (const person of payload.connections ?? []) {
-      if (!person.resourceName) {
+      if (!person.resourceName || !isValidGoogleResourceName(person.resourceName)) {
         continue;
       }
       contacts.push(mapGooglePersonToContact(person));
@@ -284,7 +576,7 @@ export async function pullGoogleContacts(clientId: string): Promise<Contact[]> {
   return contacts;
 }
 
-function buildGooglePatchBody(contact: Contact): Record<string, unknown> {
+export function buildGooglePatchBody(contact: Contact): Record<string, unknown> {
   return {
     etag: contact.etag || undefined,
     names: [{ givenName: contact.givenName || '', familyName: contact.familyName || '' }],
@@ -309,46 +601,136 @@ function buildGooglePatchBody(contact: Contact): Record<string, unknown> {
   };
 }
 
-async function uploadGoogleContactPhoto(
+export async function uploadGoogleContactPhoto(
   resourceName: string,
   photoDataUrl: string,
-  clientId: string,
-): Promise<void> {
+  clientId: string = activeClientId,
+): Promise<UploadContactPhotoResult> {
+  const safeResourceName = assertValidGoogleResourceName(resourceName, resourceName);
   const rawBase64 = photoDataUrl.includes(',')
     ? (photoDataUrl.split(',').pop() ?? '')
     : photoDataUrl;
   const response = await googleFetch(
-    `https://people.googleapis.com/v1/${resourceName}:updateContactPhoto`,
+    `https://people.googleapis.com/v1/${safeResourceName}:updateContactPhoto`,
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ photoBytes: rawBase64 }),
+      body: JSON.stringify({
+        photoBytes: rawBase64,
+        personFields: 'photos,metadata',
+      }),
     },
     clientId,
   );
+  const payload = (await response.json().catch(() => ({}))) as UpdateContactPhotoResponsePayload;
   if (!response.ok) {
-    const errorPayload = (await response.json().catch(() => ({}))) as {
-      error?: { message?: string };
-    };
-    throw new Error(errorPayload?.error?.message ?? 'Error al subir la foto a Google Contacts.');
+    throw classifyGoogleResponseError(
+      response.status,
+      payload,
+      'No se pudo subir la foto a Google Contacts.',
+      { contactId: safeResourceName },
+    );
   }
+
+  const primaryPhoto = (payload.person?.photos ?? []).find((photo) => !photo.default) ?? null;
+  return {
+    etag: payload.person?.etag,
+    photoUrl: sanitizeContactPhotoUrl(primaryPhoto?.url),
+  };
+}
+
+export async function deleteGoogleContactPhoto(
+  resourceName: string,
+  clientId: string = activeClientId,
+): Promise<UploadContactPhotoResult> {
+  const safeResourceName = assertValidGoogleResourceName(resourceName, resourceName);
+  const response = await googleFetch(
+    `https://people.googleapis.com/v1/${safeResourceName}:deleteContactPhoto?personFields=${encodeURIComponent('photos,metadata')}`,
+    { method: 'DELETE' },
+    clientId,
+  );
+  const payload = (await response.json().catch(() => ({}))) as UpdateContactPhotoResponsePayload;
+  if (!response.ok) {
+    throw classifyGoogleResponseError(
+      response.status,
+      payload,
+      'No se pudo quitar la foto de Google Contacts.',
+      { contactId: safeResourceName },
+    );
+  }
+
+  return {
+    etag: payload.person?.etag,
+    photoUrl: null,
+  };
+}
+
+export async function archiveAndUploadContactPhoto(
+  input: ArchiveAndUploadContactPhotoInput,
+): Promise<ArchiveAndUploadContactPhotoResult> {
+  const safeContactId = normalizePhotoContactId(input.contact.resourceName || input.contact.id);
+  const archivedPhoto = await input.photoStore.archive({
+    userId: input.userId,
+    contactId: safeContactId,
+    bytes: input.photoBytes,
+    mimeType: PHOTO_MIME_TYPE,
+    width: input.width ?? PHOTO_MAX_DIMENSION,
+    height: input.height ?? PHOTO_MAX_DIMENSION,
+  });
+
+  const targetResourceName = input.contact.resourceName || input.contact.id;
+  if (input.uploadToGoogle && isValidGoogleResourceName(targetResourceName)) {
+    const uploaded = await uploadGoogleContactPhoto(
+      targetResourceName,
+      input.photoDataUrl,
+      input.clientId ?? activeClientId,
+    );
+    return {
+      archivedPhoto,
+      uploadedToGoogle: true,
+      updatedContact: {
+        ...input.contact,
+        etag: uploaded.etag ?? input.contact.etag,
+        photoUrl: uploaded.photoUrl ?? input.contact.photoUrl,
+        photoBase64: uploaded.photoUrl ? null : (archivedPhoto.dataUrl ?? input.photoDataUrl),
+        photoRemoved: false,
+      },
+    };
+  }
+
+  return {
+    archivedPhoto,
+    uploadedToGoogle: false,
+    updatedContact: {
+      ...input.contact,
+      photoBase64: archivedPhoto.dataUrl ?? input.photoDataUrl,
+      photoRemoved: false,
+    },
+  };
 }
 
 export async function applyGoogleDiffs(
   diffs: readonly PendingContactDiff[],
   contacts: readonly Contact[],
   clientId: string,
+  options: ApplyGoogleDiffsOptions = {},
 ): Promise<ApplyGoogleDiffsResult> {
   const contactsById = new Map(contacts.map((contact) => [contact.id, contact]));
-  const failures: Array<{ id: string; name: string; error: string }> = [];
+  const failures: GoogleDiffFailure[] = [];
   const createdIdMap = new Map<string, string>();
+  const updatedContactsById = new Map<string, Contact>();
+  const appliedIds: string[] = [];
   let applied = 0;
+  let tokenExpired = false;
+  let hasConflicts = false;
 
   for (const diff of diffs) {
     const contact = contactsById.get(diff.id);
     if (!contact) {
       continue;
     }
+
+    const fullName = getContactFullName(contact);
 
     try {
       if (diff.action === 'create') {
@@ -363,28 +745,68 @@ export async function applyGoogleDiffs(
           },
           clientId,
         );
-        const created = (await response.json()) as {
-          resourceName?: string;
-          error?: { message?: string };
-        };
+        const created = (await response.json().catch(() => ({}))) as GooglePersonPayload &
+          GoogleErrorPayload;
         if (!response.ok) {
-          throw new Error(
-            created?.error?.message ?? `No se pudo crear ${getContactFullName(contact)}.`,
+          throw classifyGoogleResponseError(
+            response.status,
+            created,
+            `No se pudo crear ${fullName} en Google Contacts.`,
+            { contactName: fullName, contactId: contact.id },
           );
         }
-        if (created.resourceName) {
+
+        let syncedContact: Contact = {
+          ...contact,
+          id: created.resourceName ?? contact.id,
+          resourceName: created.resourceName ?? contact.resourceName,
+          etag: created.etag ?? contact.etag,
+        };
+
+        if (created.resourceName && isValidGoogleResourceName(created.resourceName)) {
           createdIdMap.set(contact.id, created.resourceName);
           if (contact.photoBase64) {
-            await uploadGoogleContactPhoto(created.resourceName, contact.photoBase64, clientId);
+            if (options.photoStore && options.userId) {
+              await options.photoStore.archive({
+                userId: options.userId,
+                contactId: normalizePhotoContactId(created.resourceName),
+                bytes: decodeBase64ToBytes(contact.photoBase64),
+                mimeType: PHOTO_MIME_TYPE,
+                width: PHOTO_MAX_DIMENSION,
+                height: PHOTO_MAX_DIMENSION,
+              });
+            }
+            const photoResult = await uploadGoogleContactPhoto(
+              created.resourceName,
+              contact.photoBase64,
+              clientId,
+            );
+            syncedContact = {
+              ...syncedContact,
+              etag: photoResult.etag ?? syncedContact.etag,
+              photoUrl: photoResult.photoUrl ?? syncedContact.photoUrl,
+              photoBase64: null,
+              photoRemoved: false,
+            };
           }
         }
+
+        updatedContactsById.set(contact.id, syncedContact);
+        appliedIds.push(contact.id);
         applied += 1;
         continue;
       }
 
+      const targetResourceName = assertValidGoogleResourceName(
+        contact.resourceName || contact.id,
+        contact.id,
+      );
       const patchBody = buildGooglePatchBody(contact);
-      patchBody.resourceName = contact.id;
-      const patchUrl = `https://people.googleapis.com/v1/${contact.id}:updateContact?updatePersonFields=${encodeURIComponent(UPDATE_FIELDS)}`;
+      patchBody.resourceName = targetResourceName;
+      const patchUrl =
+        `https://people.googleapis.com/v1/${targetResourceName}:updateContact` +
+        `?updatePersonFields=${encodeURIComponent(UPDATE_FIELDS)}` +
+        `&personFields=${encodeURIComponent(PERSON_FIELDS)}`;
       const response = await googleFetch(
         patchUrl,
         {
@@ -394,40 +816,107 @@ export async function applyGoogleDiffs(
         },
         clientId,
       );
-      const updated = (await response.json()) as { error?: { message?: string } };
+      const updated = (await response.json().catch(() => ({}))) as GooglePersonPayload &
+        GoogleErrorPayload;
       if (!response.ok) {
-        throw new Error(
-          updated?.error?.message ?? `No se pudo actualizar ${getContactFullName(contact)}.`,
+        throw classifyGoogleResponseError(
+          response.status,
+          updated,
+          `No se pudo actualizar ${fullName} en Google Contacts.`,
+          { contactName: fullName, contactId: contact.id },
         );
       }
+
+      let syncedContact: Contact = {
+        ...contact,
+        etag: updated.etag ?? contact.etag,
+      };
 
       if (contact.photoBase64) {
-        await uploadGoogleContactPhoto(contact.id, contact.photoBase64, clientId);
-      } else if (contact.photoRemoved) {
-        const deleteResponse = await googleFetch(
-          `https://people.googleapis.com/v1/${contact.id}:deleteContactPhoto`,
-          { method: 'DELETE' },
+        if (options.photoStore && options.userId) {
+          await options.photoStore.archive({
+            userId: options.userId,
+            contactId: normalizePhotoContactId(targetResourceName),
+            bytes: decodeBase64ToBytes(contact.photoBase64),
+            mimeType: PHOTO_MIME_TYPE,
+            width: PHOTO_MAX_DIMENSION,
+            height: PHOTO_MAX_DIMENSION,
+          });
+        }
+        const photoResult = await uploadGoogleContactPhoto(
+          targetResourceName,
+          contact.photoBase64,
           clientId,
         );
-        if (!deleteResponse.ok) {
-          const errorPayload = (await deleteResponse.json().catch(() => ({}))) as {
-            error?: { message?: string };
-          };
-          throw new Error(
-            errorPayload?.error?.message ?? 'No se pudo quitar la foto de Google Contacts.',
-          );
-        }
+        syncedContact = {
+          ...syncedContact,
+          etag: photoResult.etag ?? syncedContact.etag,
+          photoUrl: photoResult.photoUrl ?? syncedContact.photoUrl,
+          photoBase64: null,
+          photoRemoved: false,
+        };
+      } else if (contact.photoRemoved) {
+        const deletedPhotoResult = await deleteGoogleContactPhoto(targetResourceName, clientId);
+        syncedContact = {
+          ...syncedContact,
+          etag: deletedPhotoResult.etag ?? syncedContact.etag,
+          photoUrl: null,
+          photoBase64: null,
+          photoRemoved: false,
+        };
       }
 
+      updatedContactsById.set(contact.id, syncedContact);
+      appliedIds.push(contact.id);
       applied += 1;
     } catch (error) {
+      const apiError =
+        error instanceof GoogleApiError
+          ? error
+          : error instanceof GoogleDrivePhotoStoreError
+            ? new GoogleApiError(
+                error.code === 'TOKEN_EXPIRED'
+                  ? 'TOKEN_EXPIRED'
+                  : error.code === 'FORBIDDEN'
+                    ? 'FORBIDDEN'
+                    : 'API_ERROR',
+                error.message,
+                { status: error.status, contactId: diff.id },
+              )
+            : new GoogleApiError(
+                'API_ERROR',
+                error instanceof Error ? error.message : 'Error desconocido al actualizar contacto.',
+                { contactId: diff.id },
+              );
+
+      if (apiError.code === 'ETAG_CONFLICT') {
+        hasConflicts = true;
+      }
+      if (apiError.code === 'TOKEN_EXPIRED') {
+        tokenExpired = true;
+      }
+
       failures.push({
         id: diff.id,
         name: diff.name,
-        error: error instanceof Error ? error.message : 'Error desconocido al actualizar contacto.',
+        error: apiError.message,
+        code: apiError.code,
+        status: apiError.status,
       });
+
+      if (apiError.code === 'TOKEN_EXPIRED') {
+        break;
+      }
     }
   }
 
-  return { applied, failures, createdIdMap };
+  return {
+    applied,
+    appliedIds,
+    updatedContactsById,
+    failures,
+    createdIdMap,
+    tokenExpired,
+    hasConflicts,
+  };
 }

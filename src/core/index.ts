@@ -3,7 +3,11 @@ export {
   getContactFullName,
   getContactInitials,
   inferEdgesFromRelations,
+  removeBidirectionalEdge,
   syncRelationsFromEdges,
+  upsertBidirectionalEdge,
+  type BidirectionalEdgeMutationResult,
+  type UpsertBidirectionalEdgeInput,
 } from './graph';
 export {
   computeAutoPositions,

@@ -1,4 +1,4 @@
-import { createRandomId, getRelationInfo } from './relations';
+import { createBidirectionalEdge, createRandomId, getRelationInfo } from './relations';
 import type { Contact, ContactRelation, PendingContactDiff, RelationshipEdge } from './types';
 
 type ContactNameFields = Pick<
@@ -133,6 +133,99 @@ function normalizeRelationsSignature(relations: readonly ContactRelation[] | und
     .map((relation) => `${relation.label}:${relation.value}`)
     .sort()
     .join('|');
+}
+
+export interface UpsertBidirectionalEdgeInput {
+  fromId: string;
+  toId: string;
+  fromLabel: string;
+  toLabel?: string;
+  edgeId?: string;
+}
+
+export interface BidirectionalEdgeMutationResult {
+  contacts: Contact[];
+  edges: RelationshipEdge[];
+  edge: RelationshipEdge | null;
+  affectedContactIds: string[];
+}
+
+export function upsertBidirectionalEdge(
+  contacts: readonly Contact[],
+  edges: readonly RelationshipEdge[],
+  input: UpsertBidirectionalEdgeInput,
+): BidirectionalEdgeMutationResult {
+  if (!input.fromId || !input.toId || input.fromId === input.toId) {
+    return {
+      contacts: [...contacts],
+      edges: [...edges],
+      edge: null,
+      affectedContactIds: [],
+    };
+  }
+
+  const contactIds = new Set(contacts.map((contact) => contact.id));
+  if (!contactIds.has(input.fromId) || !contactIds.has(input.toId)) {
+    return {
+      contacts: [...contacts],
+      edges: [...edges],
+      edge: null,
+      affectedContactIds: [],
+    };
+  }
+
+  const existingIndex = edges.findIndex(
+    (edge) =>
+      (input.edgeId && edge.id === input.edgeId) ||
+      (edge.fromId === input.fromId && edge.toId === input.toId) ||
+      (edge.fromId === input.toId && edge.toId === input.fromId),
+  );
+
+  const resolvedEdgeId =
+    existingIndex >= 0 ? edges[existingIndex].id : input.edgeId;
+  const savedEdge = createBidirectionalEdge(
+    input.fromId,
+    input.toId,
+    input.fromLabel,
+    input.toLabel,
+    resolvedEdgeId,
+  );
+
+  const nextEdges =
+    existingIndex >= 0
+      ? edges.map((edge, index) => (index === existingIndex ? savedEdge : edge))
+      : [...edges, savedEdge];
+
+  return {
+    contacts: syncRelationsFromEdges(contacts, nextEdges),
+    edges: nextEdges,
+    edge: savedEdge,
+    affectedContactIds: [input.fromId, input.toId],
+  };
+}
+
+export function removeBidirectionalEdge(
+  contacts: readonly Contact[],
+  edges: readonly RelationshipEdge[],
+  edgeId: string,
+): BidirectionalEdgeMutationResult {
+  const removedEdge = edges.find((edge) => edge.id === edgeId) ?? null;
+  if (!removedEdge) {
+    return {
+      contacts: [...contacts],
+      edges: [...edges],
+      edge: null,
+      affectedContactIds: [],
+    };
+  }
+
+  const nextEdges = edges.filter((edge) => edge.id !== edgeId);
+  return {
+    contacts: syncRelationsFromEdges(contacts, nextEdges),
+    edges: nextEdges,
+    edge: removedEdge,
+    affectedContactIds: [removedEdge.fromId, removedEdge.toId],
+  };
 }
 
 export function computePendingDiffs(

@@ -2,8 +2,9 @@ export const PHOTO_MAX_DIMENSION = 512;
 export const PHOTO_MIME_TYPE = 'image/jpeg' as const;
 export const PHOTO_MAX_BYTES = 512 * 1024;
 export const MAX_IDENTIFIER_LENGTH = 128;
-const PHOTO_ID_PREFIX = 'photo-';
-const MAX_PHOTO_ID_LENGTH = MAX_IDENTIFIER_LENGTH + PHOTO_ID_PREFIX.length;
+export const PHOTO_ID_PREFIX = 'photo-';
+export const MAX_PHOTO_ID_LENGTH = MAX_IDENTIFIER_LENGTH + PHOTO_ID_PREFIX.length;
+const GOOGLE_PEOPLE_RESOURCE_PATTERN = /^people\/[A-Za-z0-9_-]{1,120}$/;
 
 export const BLOCKED_SOCIAL_CDN_HOSTS = [
   'licdn.com',
@@ -152,7 +153,15 @@ export function sanitizeExternalHttpUrl(rawUrl: string | null | undefined): stri
   return parsed.href;
 }
 
-function hasJpegMagicBytes(bytes: Uint8Array): boolean {
+export function normalizePhotoContactId(contactId: string): string {
+  const trimmed = contactId.trim();
+  if (GOOGLE_PEOPLE_RESOURCE_PATTERN.test(trimmed)) {
+    return assertSafeIdentifier(trimmed.replace('/', '_'), 'contactId');
+  }
+  return assertSafeIdentifier(trimmed, 'contactId');
+}
+
+export function hasJpegMagicBytes(bytes: Uint8Array): boolean {
   return bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 }
 
@@ -186,12 +195,22 @@ export function assertValidArchivePhotoInput(input: ArchivePhotoInput): void {
   }
 }
 
-function encodeBytesToBase64(bytes: Uint8Array): string {
+export function encodeBytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   for (let index = 0; index < bytes.byteLength; index += 1) {
     binary += String.fromCharCode(bytes[index]);
   }
   return btoa(binary);
+}
+
+export function decodeBase64ToBytes(base64Value: string): Uint8Array {
+  const cleaned = base64Value.includes(',') ? (base64Value.split(',').pop() ?? '') : base64Value;
+  const binary = atob(cleaned.trim());
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
 }
 
 export class InMemoryPhotoStore implements PhotoStore {

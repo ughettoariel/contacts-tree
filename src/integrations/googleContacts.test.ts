@@ -1,7 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { InMemoryPhotoStore } from '../adapters/photoStore';
 import {
+  computePendingDiffs,
+  removeBidirectionalEdge,
+  upsertBidirectionalEdge,
+} from '../core/graph';
+import type { Contact, RelationshipEdge } from '../core/types';
+import {
+  applyGoogleDiffs,
+  archiveAndUploadContactPhoto,
+  buildGooglePatchBody,
+  getGoogleSessionStatus,
+  GOOGLE_DRIVE_FILE_SCOPE,
+  GOOGLE_OAUTH_SCOPES,
   GOOGLE_PEOPLE_SCOPE,
   hasActiveGoogleToken,
+  isGoogleTokenExpired,
   mapGooglePersonToContact,
   pullGoogleContacts,
   requestGoogleAccessToken,
@@ -9,8 +23,58 @@ import {
   signOutGoogle,
 } from './googleContacts';
 
+const VALID_JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+const VALID_JPEG_DATA_URL = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+
+function setupGoogleTokenMock(
+  handler: (config: {
+    client_id: string;
+    scope: string;
+    callback: (response: { access_token?: string; expires_in?: number; scope?: string; error?: string }) => void;
+    error_callback?: (error: { type?: string }) => void;
+  }) => (options?: { prompt?: string }) => void,
+) {
+  const revokeSpy = vi.fn((_token: string, done: () => void) => done());
+  const initTokenClient = vi.fn((config) => ({
+    requestAccessToken: handler(config),
+  }));
+  window.google = {
+    accounts: {
+      oauth2: {
+        initTokenClient,
+        revoke: revokeSpy,
+      },
+    },
+  };
+  return { initTokenClient, revokeSpy };
+}
+
+function makeGoogleContact(overrides: Partial<Contact> & { id: string }): Contact {
+  return {
+    resourceName: overrides.id,
+    etag: 'etag-initial',
+    containerName: 'Google Contacts',
+    givenName: '',
+    familyName: '',
+    nickname: '',
+    organizationName: '',
+    jobTitle: '',
+    birthday: '',
+    phones: [],
+    emails: [],
+    relations: [],
+    photoUrl: null,
+    photoBase64: null,
+    photoRemoved: false,
+    notes: '',
+    ...overrides,
+  };
+}
+
 describe('Google Contacts People API integration', () => {
   beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
     resetGoogleSessionForTests();
   });
 
@@ -19,7 +83,7 @@ describe('Google Contacts People API integration', () => {
     delete window.google;
   });
 
-  it('maps Google People API payloads into Contact records with relations and non-default photos', () => {
+  it('maps Google People API payloads into Contact records, sanitizes social CDN URLs, and builds patch bodies', () => {
     const contact = mapGooglePersonToContact({
       resourceName: 'people/c100',
       etag: 'etag-1',
@@ -39,6 +103,7 @@ describe('Google Contacts People API integration', () => {
 
     expect(contact).toMatchObject({
       id: 'people/c100',
+      resourceName: 'people/c100',
       etag: 'etag-1',
       containerName: 'Google Contacts',
       givenName: 'Sofía',
@@ -53,25 +118,36 @@ describe('Google Contacts People API integration', () => {
       photoUrl: 'https://lh3.googleusercontent.com/real-photo.jpg',
       notes: 'Le gusta el café.',
     });
+
+    const hotlinkedContact = mapGooglePersonToContact({
+      resourceName: 'people/c101',
+      photos: [{ url: 'https://media.licdn.com/dms/image/avatar.jpg', default: false }],
+    });
+    expect(hotlinkedContact.photoUrl).toBeNull();
+
+    const patchBody = buildGooglePatchBody(contact);
+    expect(patchBody).toEqual({
+      etag: 'etag-1',
+      names: [{ givenName: 'Sofía', familyName: 'Méndez' }],
+      nicknames: [{ value: 'Sofi' }],
+      organizations: [{ name: 'Editorial Norte', title: 'Editora' }],
+      birthdays: [{ date: { year: 1990, month: 9, day: 22 } }],
+      phoneNumbers: [{ value: '+54 9 11 5311-9420', type: 'Móvil' }],
+      emailAddresses: [{ value: 'sofia@editorialnorte.ar', type: 'work' }],
+      relations: [{ person: 'Martín Ríos', type: 'spouse' }],
+      biographies: [{ value: 'Le gusta el café.', contentType: 'TEXT_PLAIN' }],
+    });
   });
 
-  it('requests an in-memory OAuth token, pulls paginated contacts, and revokes on sign-out', async () => {
-    const revokeSpy = vi.fn((_token: string, done: () => void) => done());
-    window.google = {
-      accounts: {
-        oauth2: {
-          initTokenClient: vi.fn((config) => {
-            expect(config.scope).toBe(GOOGLE_PEOPLE_SCOPE);
-            return {
-              requestAccessToken: () => {
-                config.callback({ access_token: 'mem-token-123', expires_in: 3600 });
-              },
-            };
-          }),
-          revoke: revokeSpy,
-        },
-      },
-    };
+  it('requests contacts + drive.file scopes strictly in memory, pulls paginated contacts, and revokes on sign-out', async () => {
+    const { revokeSpy } = setupGoogleTokenMock((config) => {
+      expect(config.scope).toBe(GOOGLE_OAUTH_SCOPES);
+      expect(config.scope).toContain(GOOGLE_PEOPLE_SCOPE);
+      expect(config.scope).toContain(GOOGLE_DRIVE_FILE_SCOPE);
+      return () => {
+        config.callback({ access_token: 'mem-token-123', expires_in: 3600 });
+      };
+    });
 
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
@@ -81,6 +157,7 @@ describe('Google Contacts People API integration', () => {
             connections: [
               {
                 resourceName: 'people/c1',
+                etag: 'etag-c1',
                 names: [{ givenName: 'Martín', familyName: 'Ríos' }],
                 relations: [{ type: 'spouse', person: 'Sofía Méndez' }],
               },
@@ -96,6 +173,7 @@ describe('Google Contacts People API integration', () => {
             connections: [
               {
                 resourceName: 'people/c2',
+                etag: 'etag-c2',
                 names: [{ givenName: 'Sofía', familyName: 'Méndez' }],
                 relations: [{ type: 'spouse', person: 'Martín Ríos' }],
               },
@@ -107,6 +185,14 @@ describe('Google Contacts People API integration', () => {
 
     await requestGoogleAccessToken('test-client-id.apps.googleusercontent.com');
     expect(hasActiveGoogleToken()).toBe(true);
+    expect(isGoogleTokenExpired()).toBe(false);
+    expect(getGoogleSessionStatus().grantedScopes).toEqual([
+      GOOGLE_PEOPLE_SCOPE,
+      GOOGLE_DRIVE_FILE_SCOPE,
+    ]);
+    // Verify OAuth token is never persisted in browser storage.
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
 
     const contacts = await pullGoogleContacts('test-client-id.apps.googleusercontent.com');
     expect(contacts).toHaveLength(2);
@@ -115,19 +201,252 @@ describe('Google Contacts People API integration', () => {
 
     signOutGoogle();
     expect(hasActiveGoogleToken()).toBe(false);
+    expect(isGoogleTokenExpired()).toBe(false);
     expect(revokeSpy).toHaveBeenCalledWith('mem-token-123', expect.any(Function));
   });
 
-  it('rejects cleanly when Google Identity Services is missing or Client ID is blank', () => {
+  it('queues symmetric bidirectional edits on both contacts and pushes both with current etag values', async () => {
+    setupGoogleTokenMock((config) => () => {
+      config.callback({ access_token: 'sync-token-456', expires_in: 3600 });
+    });
+    await requestGoogleAccessToken('client.apps.googleusercontent.com');
+
+    const baselineContacts: Contact[] = [
+      makeGoogleContact({
+        id: 'people/c1',
+        etag: 'etag-ana-1',
+        givenName: 'Ana',
+        familyName: 'Pérez',
+      }),
+      makeGoogleContact({
+        id: 'people/c2',
+        etag: 'etag-bruno-1',
+        givenName: 'Bruno',
+        familyName: 'Díaz',
+      }),
+    ];
+
+    const created = upsertBidirectionalEdge(baselineContacts, [], {
+      fromId: 'people/c1',
+      toId: 'people/c2',
+      fromLabel: 'manager',
+    });
+
+    const createDiffs = computePendingDiffs(created.contacts, baselineContacts);
+    expect(createDiffs.map((diff) => diff.id)).toEqual(['people/c1', 'people/c2']);
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ resourceName: 'people/c1', etag: 'etag-ana-2' }), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ resourceName: 'people/c2', etag: 'etag-bruno-2' }), {
+          status: 200,
+        }),
+      );
+
+    const pushResult = await applyGoogleDiffs(
+      createDiffs,
+      created.contacts,
+      'client.apps.googleusercontent.com',
+    );
+
+    expect(pushResult.applied).toBe(2);
+    expect(pushResult.failures).toEqual([]);
+    expect(pushResult.tokenExpired).toBe(false);
+    expect(pushResult.hasConflicts).toBe(false);
+    expect(pushResult.updatedContactsById.get('people/c1')?.etag).toBe('etag-ana-2');
+    expect(pushResult.updatedContactsById.get('people/c2')?.etag).toBe('etag-bruno-2');
+
+    const firstPatchBody = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body)) as {
+      etag: string;
+      relations: Array<{ type: string; person: string }>;
+    };
+    const secondPatchBody = JSON.parse(String(fetchSpy.mock.calls[1]?.[1]?.body)) as {
+      etag: string;
+      relations: Array<{ type: string; person: string }>;
+    };
+    expect(firstPatchBody.etag).toBe('etag-ana-1');
+    expect(firstPatchBody.relations).toEqual([{ type: 'manager', person: 'Bruno Díaz' }]);
+    expect(secondPatchBody.etag).toBe('etag-bruno-1');
+    expect(secondPatchBody.relations).toEqual([{ type: 'assistant', person: 'Ana Pérez' }]);
+
+    // Now delete the relationship and verify both contacts queue relation removal.
+    const syncedContacts = [
+      pushResult.updatedContactsById.get('people/c1')!,
+      pushResult.updatedContactsById.get('people/c2')!,
+    ];
+    const removed = removeBidirectionalEdge(
+      syncedContacts,
+      created.edges as RelationshipEdge[],
+      created.edge!.id,
+    );
+    const deleteDiffs = computePendingDiffs(removed.contacts, syncedContacts);
+    expect(deleteDiffs.map((diff) => diff.id)).toEqual(['people/c1', 'people/c2']);
+  });
+
+  it('surfaces clear Spanish ETAG_CONFLICT errors on 409, 412, and 400 FAILED_PRECONDITION responses', async () => {
+    setupGoogleTokenMock((config) => () => {
+      config.callback({ access_token: 'sync-token-conflict', expires_in: 3600 });
+    });
+    await requestGoogleAccessToken('client.apps.googleusercontent.com');
+
+    const baseline = [
+      makeGoogleContact({ id: 'people/c1', etag: 'stale-etag-1', givenName: 'Ana', familyName: 'Pérez' }),
+      makeGoogleContact({ id: 'people/c2', etag: 'stale-etag-2', givenName: 'Bruno', familyName: 'Díaz' }),
+      makeGoogleContact({ id: 'people/c3', etag: 'stale-etag-3', givenName: 'Clara', familyName: 'Gil' }),
+    ];
+    const edited = baseline.map((contact) => ({ ...contact, notes: 'Editado localmente' }));
+    const diffs = computePendingDiffs(edited, baseline);
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 412, message: 'Precondition failed' } }), {
+          status: 412,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 409, message: 'Conflict' } }), {
+          status: 409,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 400,
+              status: 'FAILED_PRECONDITION',
+              message: 'person.etag is different than the current etag',
+            },
+          }),
+          { status: 400 },
+        ),
+      );
+
+    const result = await applyGoogleDiffs(diffs, edited, 'client.apps.googleusercontent.com');
+    expect(result.applied).toBe(0);
+    expect(result.hasConflicts).toBe(true);
+    expect(result.tokenExpired).toBe(false);
+    expect(result.failures).toHaveLength(3);
+    for (const failure of result.failures) {
+      expect(failure.code).toBe('ETAG_CONFLICT');
+      expect(failure.error).toMatch(/conflicto de etag/i);
+    }
+  });
+
+  it('detects expired tokens on 401, stops remaining batch writes, and clears in-memory session', async () => {
+    let tokenRequestCount = 0;
+    setupGoogleTokenMock((config) => () => {
+      tokenRequestCount += 1;
+      if (tokenRequestCount === 1) {
+        config.callback({ access_token: 'initial-token', expires_in: 3600 });
+      } else {
+        // Silent refresh fails when user consent/session expired.
+        config.callback({ error: 'interaction_required' });
+      }
+    });
+    await requestGoogleAccessToken('client.apps.googleusercontent.com');
+
+    const baseline = [
+      makeGoogleContact({ id: 'people/c1', etag: 'etag-1', givenName: 'Ana' }),
+      makeGoogleContact({ id: 'people/c2', etag: 'etag-2', givenName: 'Bruno' }),
+    ];
+    const edited = baseline.map((contact) => ({ ...contact, notes: 'Cambio' }));
+    const diffs = computePendingDiffs(edited, baseline);
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 401, message: 'Invalid Credentials' } }), {
+          status: 401,
+        }),
+      );
+
+    const result = await applyGoogleDiffs(diffs, edited, 'client.apps.googleusercontent.com');
+    expect(result.applied).toBe(0);
+    expect(result.tokenExpired).toBe(true);
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0].code).toBe('TOKEN_EXPIRED');
+    expect(result.failures[0].error).toMatch(/sesión de Google venció/i);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(hasActiveGoogleToken()).toBe(false);
+    expect(isGoogleTokenExpired()).toBe(true);
+  });
+
+  it('archives 512x512 JPEG photos via PhotoStore and pushes them with people.updateContactPhoto', async () => {
+    setupGoogleTokenMock((config) => () => {
+      config.callback({ access_token: 'photo-token', expires_in: 3600 });
+    });
+    await requestGoogleAccessToken('client.apps.googleusercontent.com');
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          person: {
+            resourceName: 'people/c100',
+            etag: 'etag-after-photo',
+            photos: [{ url: 'https://lh3.googleusercontent.com/new-avatar.jpg', default: false }],
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const photoStore = new InMemoryPhotoStore();
+    const contact = makeGoogleContact({
+      id: 'people/c100',
+      etag: 'etag-before-photo',
+      givenName: 'Sofía',
+      familyName: 'Méndez',
+    });
+
+    const result = await archiveAndUploadContactPhoto({
+      contact,
+      photoBytes: VALID_JPEG_BYTES,
+      photoDataUrl: VALID_JPEG_DATA_URL,
+      width: 512,
+      height: 512,
+      userId: 'uid-sofia',
+      photoStore,
+      clientId: 'client.apps.googleusercontent.com',
+      uploadToGoogle: true,
+    });
+
+    expect(result.uploadedToGoogle).toBe(true);
+    expect(result.archivedPhoto.contactId).toBe('people_c100');
+    expect(result.updatedContact.etag).toBe('etag-after-photo');
+    expect(result.updatedContact.photoUrl).toBe('https://lh3.googleusercontent.com/new-avatar.jpg');
+    expect(await photoStore.get('uid-sofia', 'photo-people_c100')).not.toBeNull();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(String(fetchSpy.mock.calls[0]?.[0])).toBe(
+      'https://people.googleapis.com/v1/people/c100:updateContactPhoto',
+    );
+    expect(fetchSpy.mock.calls[0]?.[1]?.method).toBe('PATCH');
+  });
+
+  it('rejects malformed Google resource names and missing GIS / blank Client ID', async () => {
     expect(() => requestGoogleAccessToken('client-id')).toThrow(/Google Identity Services/);
 
-    window.google = {
-      accounts: {
-        oauth2: {
-          initTokenClient: vi.fn(),
-        },
-      },
-    };
+    setupGoogleTokenMock((config) => () => {
+      config.callback({ access_token: 'safe-token', expires_in: 3600 });
+    });
     expect(() => requestGoogleAccessToken('   ')).toThrow(/Client ID/);
+
+    await requestGoogleAccessToken('client.apps.googleusercontent.com');
+    const badContact = makeGoogleContact({
+      id: 'people/../../evil',
+      resourceName: 'people/../../evil',
+      givenName: 'Bad',
+    });
+    const result = await applyGoogleDiffs(
+      [{ id: badContact.id, name: 'Bad', containerName: 'Google Contacts', action: 'update', changes: ['Notas'] }],
+      [badContact],
+      'client.apps.googleusercontent.com',
+    );
+    expect(result.failures[0]?.code).toBe('INVALID_RESOURCE');
   });
 });

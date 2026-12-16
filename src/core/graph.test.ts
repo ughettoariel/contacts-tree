@@ -5,7 +5,9 @@ import {
   getContactFullName,
   getContactInitials,
   inferEdgesFromRelations,
+  removeBidirectionalEdge,
   syncRelationsFromEdges,
+  upsertBidirectionalEdge,
 } from './graph';
 import type { Contact, RelationshipEdge } from './types';
 
@@ -238,5 +240,51 @@ describe('graph bidirectional sync, inference, and diffing', () => {
         'Relaciones: Amigo/a: Luis Gómez',
       ]),
     );
+  });
+
+  it('creates, updates, and deletes bidirectional edges symmetrically across both contacts', () => {
+    const baseline = [
+      makeContact({ id: 'c1', givenName: 'Ana', familyName: 'Pérez' }),
+      makeContact({ id: 'c2', givenName: 'Bruno', familyName: 'Díaz' }),
+    ];
+
+    const created = upsertBidirectionalEdge(baseline, [], {
+      fromId: 'c1',
+      toId: 'c2',
+      fromLabel: 'father',
+    });
+    expect(created.edge).toMatchObject({
+      fromId: 'c1',
+      toId: 'c2',
+      fromLabel: 'father',
+      toLabel: 'child',
+    });
+    expect(computePendingDiffs(created.contacts, baseline).map((diff) => diff.id)).toEqual([
+      'c1',
+      'c2',
+    ]);
+
+    const updated = upsertBidirectionalEdge(created.contacts, created.edges, {
+      edgeId: created.edge!.id,
+      fromId: 'c1',
+      toId: 'c2',
+      fromLabel: 'spouse',
+      toLabel: 'spouse',
+    });
+    expect(updated.edges).toHaveLength(1);
+    expect(updated.edges[0].id).toBe(created.edge!.id);
+    expect(updated.contacts[1].relations[0]).toMatchObject({
+      label: 'spouse',
+      value: 'Ana Pérez',
+    });
+
+    const removed = removeBidirectionalEdge(updated.contacts, updated.edges, created.edge!.id);
+    expect(removed.edges).toEqual([]);
+    expect(removed.contacts[0].relations).toEqual([]);
+    expect(removed.contacts[1].relations).toEqual([]);
+    expect(computePendingDiffs(removed.contacts, updated.contacts).map((diff) => diff.id)).toEqual([
+      'c1',
+      'c2',
+    ]);
   });
 });
