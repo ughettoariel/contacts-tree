@@ -53,6 +53,7 @@ export interface GoogleDrivePhotoStoreOptions {
   getAccessToken: () => Promise<string>;
   fetchImpl?: typeof fetch;
   folderName?: string;
+  onUnauthorized?: () => void;
 }
 
 function escapeDriveQueryValue(value: string): string {
@@ -139,12 +140,14 @@ export class GoogleDrivePhotoStore implements PhotoStore {
   private readonly getAccessToken: () => Promise<string>;
   private readonly fetchImpl: typeof fetch;
   private readonly folderName: string;
+  private readonly onUnauthorized?: () => void;
   private cachedFolderId: string | null = null;
 
   constructor(options: GoogleDrivePhotoStoreOptions) {
     this.getAccessToken = options.getAccessToken;
     this.fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.folderName = options.folderName?.trim() || DEFAULT_GOOGLE_DRIVE_FOLDER_NAME;
+    this.onUnauthorized = options.onUnauthorized;
   }
 
   clearCache(): void {
@@ -179,6 +182,7 @@ export class GoogleDrivePhotoStore implements PhotoStore {
 
     if (response.status === 401) {
       this.cachedFolderId = null;
+      this.onUnauthorized?.();
       throw new GoogleDrivePhotoStoreError(
         'TOKEN_EXPIRED',
         'Tu sesión de Google venció. Volvé a conectar tu cuenta para guardar fotos en Google Drive.',

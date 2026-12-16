@@ -10,10 +10,12 @@ import {
   applyGoogleDiffs,
   archiveAndUploadContactPhoto,
   buildGooglePatchBody,
+  createGoogleDrivePhotoStore,
   getGoogleSessionStatus,
   GOOGLE_DRIVE_FILE_SCOPE,
   GOOGLE_OAUTH_SCOPES,
   GOOGLE_PEOPLE_SCOPE,
+  GoogleApiError,
   hasActiveGoogleToken,
   isGoogleTokenExpired,
   mapGooglePersonToContact,
@@ -535,5 +537,51 @@ describe('Google Contacts People API integration', () => {
       code: 'ETAG_CONFLICT',
     });
     expect(pushResult.failures[0]?.error).not.toContain('secret-token-');
+  });
+
+  it('invalidates the in-memory OAuth token when Drive returns 401 or silent refresh requires interaction', async () => {
+    let callCount = 0;
+    setupGoogleTokenMock((config) => () => {
+      callCount += 1;
+      if (callCount === 1) {
+        config.callback({ access_token: 'drive-revoked-token', expires_in: 3600 });
+      } else {
+        config.callback({ error: 'interaction_required' });
+      }
+    });
+
+    await requestGoogleAccessToken('client.apps.googleusercontent.com');
+    expect(hasActiveGoogleToken()).toBe(true);
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code: 401, message: 'Invalid Credentials' } }), {
+        status: 401,
+      }),
+    );
+
+    const driveStore = createGoogleDrivePhotoStore('client.apps.googleusercontent.com');
+    const contact = makeGoogleContact({ id: 'people/c1', givenName: 'Ana', familyName: 'Pérez' });
+
+    await expect(
+      archiveAndUploadContactPhoto({
+        contact,
+        photoBytes: VALID_JPEG_BYTES,
+        photoDataUrl: VALID_JPEG_DATA_URL,
+        width: 512,
+        height: 512,
+        userId: 'uid-ana',
+        photoStore: driveStore,
+        clientId: 'client.apps.googleusercontent.com',
+        uploadToGoogle: true,
+      }),
+    ).rejects.toMatchObject({ code: 'TOKEN_EXPIRED', status: 401 });
+
+    expect(hasActiveGoogleToken()).toBe(false);
+    expect(isGoogleTokenExpired()).toBe(true);
+
+    await expect(
+      requestGoogleAccessToken('client.apps.googleusercontent.com', { prompt: '' }),
+    ).rejects.toBeInstanceOf(GoogleApiError);
+    expect(isGoogleTokenExpired()).toBe(true);
   });
 });

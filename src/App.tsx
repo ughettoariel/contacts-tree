@@ -198,8 +198,8 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
   );
 
   const pendingDiffs = useMemo(
-    () => computePendingDiffs(contacts, baselineContacts),
-    [contacts, baselineContacts],
+    () => (activeSource === 'google' ? computePendingDiffs(contacts, baselineContacts) : []),
+    [activeSource, contacts, baselineContacts],
   );
 
   const pendingDiffsById = useMemo(
@@ -398,7 +398,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         // Ignore storage write errors in restricted browsing modes.
       }
       await requestGoogleAccessToken(trimmedClientId, {
-        prompt: activeSource === 'google' ? '' : 'consent',
+        prompt: activeSource === 'google' && !googleTokenExpired ? '' : 'consent',
       });
       const pulledContacts = await pullGoogleContacts(trimmedClientId);
       if (pulledContacts.length === 0) {

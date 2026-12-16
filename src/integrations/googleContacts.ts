@@ -289,11 +289,26 @@ export function requestGoogleAccessToken(
       scope: requestedScope,
       callback: (response) => {
         if (response.error) {
-          const message =
-            response.error === 'access_denied'
-              ? 'Cancelaste el permiso de Google Contacts y Google Drive.'
-              : `Error de autorización de Google: ${response.error}`;
-          pendingTokenReject?.(new Error(message));
+          if (
+            response.error === 'interaction_required' ||
+            response.error === 'login_required' ||
+            response.error === 'consent_required'
+          ) {
+            clearExpiredToken();
+            pendingTokenReject?.(
+              new GoogleApiError(
+                'TOKEN_EXPIRED',
+                'Tu sesión de Google venció. Volvé a conectar tu cuenta para sincronizar.',
+                { status: 401 },
+              ),
+            );
+          } else {
+            const message =
+              response.error === 'access_denied'
+                ? 'Cancelaste el permiso de Google Contacts y Google Drive.'
+                : `Error de autorización de Google: ${response.error}`;
+            pendingTokenReject?.(new Error(message));
+          }
         } else if (response.access_token) {
           accessToken = response.access_token;
           tokenExpiresAt = Date.now() + Number(response.expires_in ?? 3500) * 1000;
@@ -361,6 +376,9 @@ export async function ensureGoogleAccessToken(
 export function createGoogleDrivePhotoStore(clientId: string = activeClientId): GoogleDrivePhotoStore {
   return new GoogleDrivePhotoStore({
     getAccessToken: () => ensureGoogleAccessToken(clientId),
+    onUnauthorized: () => {
+      clearExpiredToken();
+    },
   });
 }
 
@@ -669,14 +687,22 @@ export async function archiveAndUploadContactPhoto(
   input: ArchiveAndUploadContactPhotoInput,
 ): Promise<ArchiveAndUploadContactPhotoResult> {
   const safeContactId = normalizePhotoContactId(input.contact.resourceName || input.contact.id);
-  const archivedPhoto = await input.photoStore.archive({
-    userId: input.userId,
-    contactId: safeContactId,
-    bytes: input.photoBytes,
-    mimeType: PHOTO_MIME_TYPE,
-    width: input.width ?? PHOTO_MAX_DIMENSION,
-    height: input.height ?? PHOTO_MAX_DIMENSION,
-  });
+  let archivedPhoto: ArchivedPhoto;
+  try {
+    archivedPhoto = await input.photoStore.archive({
+      userId: input.userId,
+      contactId: safeContactId,
+      bytes: input.photoBytes,
+      mimeType: PHOTO_MIME_TYPE,
+      width: input.width ?? PHOTO_MAX_DIMENSION,
+      height: input.height ?? PHOTO_MAX_DIMENSION,
+    });
+  } catch (error) {
+    if (error instanceof GoogleDrivePhotoStoreError && error.code === 'TOKEN_EXPIRED') {
+      clearExpiredToken();
+    }
+    throw error;
+  }
 
   const targetResourceName = input.contact.resourceName || input.contact.id;
   if (input.uploadToGoogle && isValidGoogleResourceName(targetResourceName)) {
@@ -893,6 +919,7 @@ export async function applyGoogleDiffs(
         hasConflicts = true;
       }
       if (apiError.code === 'TOKEN_EXPIRED') {
+        clearExpiredToken();
         tokenExpired = true;
       }
 

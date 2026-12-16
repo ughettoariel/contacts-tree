@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyStoredGraph, InMemoryGraphRepository, InMemoryPhotoStore } from './adapters';
 import { App } from './App';
@@ -316,6 +316,14 @@ describe('App account connection flows without demo data', () => {
 
     expect(screen.getByText('2 pendientes')).toBeInTheDocument();
     expect(screen.getByText('Cambios sin sincronizar')).toBeInTheDocument();
+    expect(screen.getByText('Pendiente de guardar en Google')).toBeInTheDocument();
+
+    // Verify AgendaTray and TreeCanvas also surface pending badges in Google mode.
+    fireEvent.click(screen.getByRole('radio', { name: 'Todos' }));
+    const tray = screen.getByRole('complementary', { name: 'Bandeja de agenda' });
+    expect(within(tray).getAllByText('Pendiente')).toHaveLength(2);
+    const canvas = screen.getByRole('main');
+    expect(within(canvas).getAllByText('Pendiente de sincronizar')).toHaveLength(2);
 
     fireEvent.click(screen.getByRole('button', { name: 'Guardar en Google (2)' }));
 
@@ -501,7 +509,7 @@ describe('App account connection flows without demo data', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Fotos' }));
 
-    // Verify mobile camera capture input is present.
+    // Verify mobile camera capture input is present and uploads through the same 512x512 pipeline.
     const cameraInput = screen.getByLabelText('Sacar foto con cámara para Ana Pérez');
     expect(cameraInput).toHaveAttribute('capture', 'user');
 
@@ -523,6 +531,35 @@ describe('App account connection flows without demo data', () => {
     );
     expect(await photoStore.get('google-session', 'photo-people_c1')).not.toBeNull();
 
+    // Capture a photo via the mobile camera input.
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          person: {
+            resourceName: 'people/c1',
+            etag: 'etag-photo-camera',
+            photos: [{ url: 'https://lh3.googleusercontent.com/camera-1.jpg', default: false }],
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+    const cameraFile = new File([new Uint8Array(TEST_CROPPED_PHOTO.bytes)], 'camera.jpg', {
+      type: 'image/jpeg',
+    });
+    fireEvent.change(cameraInput, {
+      target: { files: [cameraFile] },
+    });
+
+    await waitFor(() => {
+      expect(cropPhotoSpy).toHaveBeenCalledTimes(2);
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+      expect(screen.getByRole('button', { name: 'Subir foto' })).not.toBeDisabled();
+    });
+    expect(String(fetchSpy.mock.calls[2]?.[0])).toBe(
+      'https://people.googleapis.com/v1/people/c1:updateContactPhoto',
+    );
+
     // Paste an image via Ctrl+V (window paste event).
     const pastedFile = new File([new Uint8Array(TEST_CROPPED_PHOTO.bytes)], 'clipboard.jpg', {
       type: 'image/jpeg',
@@ -537,11 +574,11 @@ describe('App account connection flows without demo data', () => {
     fireEvent(window, pasteEvent);
 
     await waitFor(() => {
-      expect(cropPhotoSpy).toHaveBeenCalledTimes(2);
-      expect(fetchSpy).toHaveBeenCalledTimes(3);
+      expect(cropPhotoSpy).toHaveBeenCalledTimes(3);
+      expect(fetchSpy).toHaveBeenCalledTimes(4);
       expect(screen.getByRole('button', { name: 'Subir foto' })).not.toBeDisabled();
     });
-    expect(String(fetchSpy.mock.calls[2]?.[0])).toBe(
+    expect(String(fetchSpy.mock.calls[3]?.[0])).toBe(
       'https://people.googleapis.com/v1/people/c1:updateContactPhoto',
     );
   });
@@ -691,5 +728,73 @@ describe('App account connection flows without demo data', () => {
     for (const [url] of fetchSpy.mock.calls) {
       expect(String(url)).not.toContain('drive-and-people-token');
     }
+  });
+
+  it('never displays Google pending sync warnings in Apple vCard mode and surfaces reconnect on silent Sincronizar expiry', async () => {
+    const fixture = createSampleGraphFixture();
+    const vcfText = exportContactsToVCard(fixture.contacts.slice(0, 2));
+    const vcfFile = new File([vcfText], 'apple.vcf', { type: 'text/vcard' });
+    Object.defineProperty(vcfFile, 'text', { value: () => Promise.resolve(vcfText) });
+
+    const { unmount } = render(<App />);
+    fireEvent.change(screen.getByLabelText('Seleccionar archivo Apple vCard'), {
+      target: { files: [vcfFile] },
+    });
+    await waitFor(() => {
+      expect(screen.getByText('2 contactos')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Nuevo' }));
+    fireEvent.change(screen.getByLabelText('Contacto'), { target: { value: fixture.contacts[1].id } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear vínculo' }));
+
+    expect(screen.queryByText('Pendiente de guardar en Google')).not.toBeInTheDocument();
+    expect(screen.queryByText('Pendiente de sincronizar')).not.toBeInTheDocument();
+    expect(screen.queryByText('Cambios sin sincronizar')).not.toBeInTheDocument();
+    unmount();
+
+    // Now test silent Sincronizar returning interaction_required surfaces Reconectar con Google.
+    let tokenCalls = 0;
+    window.google = {
+      accounts: {
+        oauth2: {
+          initTokenClient: vi.fn((config) => ({
+            requestAccessToken: () => {
+              tokenCalls += 1;
+              if (tokenCalls === 1) {
+                config.callback({ access_token: 'initial-token', expires_in: 3600 });
+              } else {
+                config.callback({ error: 'interaction_required' });
+              }
+            },
+          })),
+          revoke: vi.fn((_token, done) => done()),
+        },
+      },
+    };
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          connections: [
+            { resourceName: 'people/c1', etag: 'etag-1', names: [{ givenName: 'Ana', familyName: 'Pérez' }] },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
+      target: { value: 'real-client.apps.googleusercontent.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
+    await waitFor(() => {
+      expect(screen.getByText('1 contactos')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sincronizar' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Reconectar con Google' })).toBeInTheDocument();
+    });
   });
 });
