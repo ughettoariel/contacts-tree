@@ -212,4 +212,27 @@ describe('GitHub and Bluesky public lookup and PhotoStore avatar archival', () =
     expect(archived.dataUrl).toMatch(/^data:image\/jpeg;base64,/);
     expect(await photoStore.listByUser('uid-google')).toHaveLength(1);
   });
+
+  it('rejects avatar downloads that redirect to a disallowed or blocked CDN origin', async () => {
+    const photoStore = new InMemoryPhotoStore();
+    const redirectedResponse = new Response(VALID_JPEG_BYTES, {
+      status: 200,
+      headers: { 'Content-Type': 'image/jpeg' },
+    });
+    Object.defineProperty(redirectedResponse, 'url', {
+      value: 'https://media.licdn.com/dms/image/redirected.jpg',
+    });
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(redirectedResponse);
+
+    await expect(
+      archiveSocialAvatar({
+        photoStore,
+        userId: 'uid-redirect',
+        contactId: 'contact-1',
+        avatarUrl: 'https://avatars.githubusercontent.com/u/42?v=4',
+        fetchImpl: fetchMock,
+      }),
+    ).rejects.toThrow(/redirigió a un origen externo no permitido/i);
+    expect(await photoStore.listByUser('uid-redirect')).toEqual([]);
+  });
 });

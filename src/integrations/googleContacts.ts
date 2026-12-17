@@ -186,14 +186,28 @@ export interface ArchiveAndUploadContactPhotoResult {
 }
 
 // Keep the OAuth access token strictly in memory (never written to localStorage or sessionStorage).
+const MIN_TOKEN_LIFETIME_SECONDS = 1;
+const MAX_TOKEN_LIFETIME_SECONDS = 86_400;
+const DEFAULT_TOKEN_LIFETIME_SECONDS = 3500;
+
 let accessToken: string | null = null;
 let tokenExpiresAt = 0;
 let sessionWasConnected = false;
 let grantedScopes: string[] = [];
 let activeClientId = '';
+let activeScope = '';
 let tokenClient: GoogleTokenClient | null = null;
+let pendingTokenPromise: Promise<string> | null = null;
 let pendingTokenResolve: ((token: string) => void) | null = null;
 let pendingTokenReject: ((error: Error) => void) | null = null;
+
+function resolveTokenLifetimeMs(rawExpiresIn: number | string | undefined): number {
+  const parsed = Number(rawExpiresIn);
+  if (!Number.isFinite(parsed) || parsed < MIN_TOKEN_LIFETIME_SECONDS) {
+    return DEFAULT_TOKEN_LIFETIME_SECONDS * 1000;
+  }
+  return Math.min(parsed, MAX_TOKEN_LIFETIME_SECONDS) * 1000;
+}
 
 export function hasActiveGoogleToken(): boolean {
   return Boolean(accessToken && Date.now() < tokenExpiresAt - 30_000);
@@ -218,7 +232,9 @@ export function resetGoogleSessionForTests(): void {
   sessionWasConnected = false;
   grantedScopes = [];
   activeClientId = '';
+  activeScope = '';
   tokenClient = null;
+  pendingTokenPromise = null;
   pendingTokenResolve = null;
   pendingTokenReject = null;
 }
@@ -231,10 +247,18 @@ export function signOutGoogle(): void {
       // Ignore revoke errors during sign-out cleanup.
     }
   }
+  const rejectPending = pendingTokenReject;
   accessToken = null;
   tokenExpiresAt = 0;
   sessionWasConnected = false;
   grantedScopes = [];
+  activeClientId = '';
+  activeScope = '';
+  tokenClient = null;
+  pendingTokenPromise = null;
+  pendingTokenResolve = null;
+  pendingTokenReject = null;
+  rejectPending?.(new Error('Se cerró la sesión de Google antes de completar la autorización.'));
 }
 
 function clearExpiredToken(): void {
@@ -282,12 +306,23 @@ export function requestGoogleAccessToken(
   }
 
   const requestedScope = options.scope?.trim() || GOOGLE_OAUTH_SCOPES;
-  if (!tokenClient || activeClientId !== cleanClientId) {
+  if (pendingTokenPromise && activeClientId === cleanClientId && activeScope === requestedScope) {
+    return pendingTokenPromise;
+  }
+
+  if (!tokenClient || activeClientId !== cleanClientId || activeScope !== requestedScope) {
     activeClientId = cleanClientId;
+    activeScope = requestedScope;
     tokenClient = oauth2.initTokenClient({
       client_id: cleanClientId,
       scope: requestedScope,
       callback: (response) => {
+        const resolve = pendingTokenResolve;
+        const reject = pendingTokenReject;
+        pendingTokenPromise = null;
+        pendingTokenResolve = null;
+        pendingTokenReject = null;
+
         if (response.error) {
           if (
             response.error === 'interaction_required' ||
@@ -295,7 +330,7 @@ export function requestGoogleAccessToken(
             response.error === 'consent_required'
           ) {
             clearExpiredToken();
-            pendingTokenReject?.(
+            reject?.(
               new GoogleApiError(
                 'TOKEN_EXPIRED',
                 'Tu sesión de Google venció. Volvé a conectar tu cuenta para sincronizar.',
@@ -307,41 +342,61 @@ export function requestGoogleAccessToken(
               response.error === 'access_denied'
                 ? 'Cancelaste el permiso de Google Contacts y Google Drive.'
                 : `Error de autorización de Google: ${response.error}`;
-            pendingTokenReject?.(new Error(message));
+            reject?.(new Error(message));
           }
         } else if (response.access_token) {
           accessToken = response.access_token;
-          tokenExpiresAt = Date.now() + Number(response.expires_in ?? 3500) * 1000;
+          tokenExpiresAt = Date.now() + resolveTokenLifetimeMs(response.expires_in);
           sessionWasConnected = true;
           grantedScopes = (response.scope ?? requestedScope)
             .split(/\s+/)
             .map((scope) => scope.trim())
             .filter(Boolean);
-          pendingTokenResolve?.(accessToken);
+          resolve?.(accessToken);
         } else {
-          pendingTokenReject?.(new Error('Google no devolvió un token de acceso.'));
+          reject?.(new Error('Google no devolvió un token de acceso.'));
         }
-        pendingTokenResolve = null;
-        pendingTokenReject = null;
       },
       error_callback: (error) => {
+        const reject = pendingTokenReject;
+        pendingTokenPromise = null;
+        pendingTokenResolve = null;
+        pendingTokenReject = null;
         const message =
           error?.type === 'popup_closed'
             ? 'Se cerró la ventana de inicio de sesión antes de terminar.'
             : 'No se pudo abrir la ventana de inicio de sesión de Google.';
-        pendingTokenReject?.(new Error(message));
-        pendingTokenResolve = null;
-        pendingTokenReject = null;
+        reject?.(new Error(message));
       },
     });
   }
 
   const prompt = options.prompt ?? 'consent';
-  return new Promise<string>((resolve, reject) => {
-    pendingTokenResolve = resolve;
-    pendingTokenReject = reject;
-    tokenClient?.requestAccessToken({ prompt });
+  let requestSettled = false;
+  const requestPromise = new Promise<string>((resolve, reject) => {
+    pendingTokenResolve = (token) => {
+      requestSettled = true;
+      resolve(token);
+    };
+    pendingTokenReject = (error) => {
+      requestSettled = true;
+      reject(error);
+    };
   });
+  pendingTokenPromise = requestPromise;
+  try {
+    tokenClient?.requestAccessToken({ prompt });
+  } catch (error) {
+    const reject = pendingTokenReject;
+    pendingTokenPromise = null;
+    pendingTokenResolve = null;
+    pendingTokenReject = null;
+    reject?.(error instanceof Error ? error : new Error('No se pudo iniciar la autorización de Google.'));
+  }
+  if (requestSettled) {
+    pendingTokenPromise = null;
+  }
+  return requestPromise;
 }
 
 export async function ensureGoogleAccessToken(

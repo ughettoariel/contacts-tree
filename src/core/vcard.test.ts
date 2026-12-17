@@ -157,4 +157,21 @@ describe('Apple vCard (.vcf) import and export round-trip', () => {
     ]);
     expect(parsed[1].photoBase64).toBeNull();
   });
+
+  it('rejects oversized vCard payloads and strips oversized embedded base64 photos', () => {
+    const oversizedText = 'A'.repeat(25 * 1024 * 1024 + 1);
+    expect(() => parseVCardText(oversizedText)).toThrow(/25 MB/);
+
+    const hugePhotoBase64 = `/9j/${'A'.repeat(700_005)}`;
+    const cardWithHugePhoto = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'N:Pérez;Ana;;;',
+      `PHOTO;ENCODING=b;TYPE=JPEG:${hugePhotoBase64}`,
+      'END:VCARD',
+    ].join('\r\n');
+    const [parsed] = parseVCardText(cardWithHugePhoto);
+    expect(parsed.givenName).toBe('Ana');
+    expect(parsed.photoBase64).toBeNull();
+  });
 });

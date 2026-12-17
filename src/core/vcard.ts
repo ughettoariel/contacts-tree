@@ -2,6 +2,10 @@ import { getContactFullName } from './graph';
 import { createRandomId } from './relations';
 import type { Contact } from './types';
 
+export const MAX_VCARD_FILE_BYTES = 25 * 1024 * 1024;
+export const MAX_VCARD_CONTACTS = 5_000;
+const MAX_VCARD_PHOTO_BASE64_CHARS = 700_000;
+
 export const APPLE_RELATION_LABELS: Readonly<Record<string, string>> = {
   spouse: '_$!<Spouse>!$_',
   partner: '_$!<Partner>!$_',
@@ -130,14 +134,21 @@ export function exportContactsToVCard(contacts: readonly Contact[]): string {
 }
 
 export function parseVCardText(text: string): Contact[] {
+  const safeText = String(text ?? '');
+  if (safeText.length > MAX_VCARD_FILE_BYTES) {
+    throw new Error('El archivo .vcf supera el límite máximo permitido de 25 MB.');
+  }
   // Unfold folded lines per RFC 2426 / 6350
-  const unfolded = String(text ?? '')
+  const unfolded = safeText
     .replace(/\r\n[ \t]/g, '')
     .replace(/\n[ \t]/g, '');
   const rawCards = unfolded.split(/BEGIN:VCARD/i).slice(1);
   const contacts: Contact[] = [];
 
   for (const rawCard of rawCards) {
+    if (contacts.length >= MAX_VCARD_CONTACTS) {
+      break;
+    }
     const endIndex = rawCard.search(/END:VCARD/i);
     const body = endIndex >= 0 ? rawCard.slice(0, endIndex) : rawCard;
     const lines = body.split(/\r?\n/).filter(Boolean);
@@ -208,10 +219,13 @@ export function parseVCardText(text: string): Contact[] {
           rawValue.startsWith('/9j/') ||
           rawValue.startsWith('iVBOR');
         if (isBase64 && rawValue.length > 40) {
-          const mimeType = parameters.some((parameter) => /PNG/i.test(parameter))
-            ? 'image/png'
-            : 'image/jpeg';
-          contact.photoBase64 = `data:${mimeType};base64,${rawValue.replace(/\s+/g, '')}`;
+          const compactBase64 = rawValue.replace(/\s+/g, '');
+          if (compactBase64.length <= MAX_VCARD_PHOTO_BASE64_CHARS) {
+            const mimeType = parameters.some((parameter) => /PNG/i.test(parameter))
+              ? 'image/png'
+              : 'image/jpeg';
+            contact.photoBase64 = `data:${mimeType};base64,${compactBase64}`;
+          }
         }
       } else if (upperKey.endsWith('.X-ABRELATEDNAMES')) {
         const itemPrefix = upperKey.split('.')[0];
