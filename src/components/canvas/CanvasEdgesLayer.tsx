@@ -1,0 +1,205 @@
+import { memo, type CSSProperties } from 'react';
+import {
+  getContactFullName,
+  type Contact,
+  type CoupleBranchGeometry,
+  type NodePosition,
+  type NodePositionMap,
+  type RelationshipEdge,
+} from '../../core';
+import { EDGE_COLORS } from '../avatarUtils';
+import type { DirectEdgeGeometry, WireDragState } from './types';
+
+interface CanvasEdgesLayerProps {
+  visibleContactsCount: number;
+  edgesCount: number;
+  allContactsById: ReadonlyMap<string, Contact>;
+  positions: NodePositionMap;
+  selectedContactId: string;
+  activeEdgeEditId: string | null;
+  wireDrag: WireDragState | null;
+  coupleGeometries: readonly CoupleBranchGeometry[];
+  directEdgeGeometries: readonly DirectEdgeGeometry[];
+  onOpenEdgePopover: (edge: RelationshipEdge, customAnchor?: NodePosition) => void;
+}
+
+export const CanvasEdgesLayer = memo(function CanvasEdgesLayer({
+  visibleContactsCount,
+  edgesCount,
+  allContactsById,
+  positions,
+  selectedContactId,
+  activeEdgeEditId,
+  wireDrag,
+  coupleGeometries,
+  directEdgeGeometries,
+  onOpenEdgePopover,
+}: CanvasEdgesLayerProps) {
+  const hasSelectedContact = Boolean(selectedContactId && allContactsById.has(selectedContactId));
+  const wireOriginPoint = wireDrag ? (positions[wireDrag.fromId] ?? null) : null;
+  const wireTargetPoint =
+    wireDrag?.hoverTargetId && positions[wireDrag.hoverTargetId]
+      ? positions[wireDrag.hoverTargetId]
+      : (wireDrag?.pointerWorld ?? null);
+
+  return (
+    <>
+      <svg
+        className="edges-svg"
+        role="img"
+        aria-label={`Red de ${visibleContactsCount} contactos y ${edgesCount} vínculos`}
+        width={1}
+        height={1}
+      >
+        {coupleGeometries.map((geometry) => {
+          const isHighlighted = Boolean(
+            hasSelectedContact &&
+              (geometry.branch.partnerA === selectedContactId ||
+                geometry.branch.partnerB === selectedContactId ||
+                geometry.branch.childIds.includes(selectedContactId)),
+          );
+          const stateClass = isHighlighted
+            ? 'is-highlighted'
+            : hasSelectedContact
+              ? 'is-dimmed'
+              : '';
+
+          return (
+            <g key={geometry.branch.partnerEdge.id} className={`edge-group ${stateClass}`}>
+              <path
+                d={geometry.partnerPath}
+                className="edge-hit-path"
+                onClick={() =>
+                  onOpenEdgePopover(geometry.branch.partnerEdge, geometry.partnerLabelPoint)
+                }
+              />
+              <path
+                d={geometry.partnerPath}
+                stroke={EDGE_COLORS.partner}
+                className="edge-path"
+              />
+              <path
+                d={geometry.familyPath}
+                className="edge-hit-path"
+                onClick={() =>
+                  onOpenEdgePopover(geometry.branch.sampleChildEdge, geometry.familyLabelPoint)
+                }
+              />
+              <path
+                d={geometry.familyPath}
+                stroke={EDGE_COLORS.family}
+                className="edge-path"
+              />
+              <circle
+                cx={geometry.hubPoint.x}
+                cy={geometry.hubPoint.y}
+                r={5.5}
+                className="couple-hub"
+              />
+            </g>
+          );
+        })}
+
+        {directEdgeGeometries.map((item) => {
+          const stateClass = item.touchesSelected
+            ? 'is-highlighted'
+            : hasSelectedContact
+              ? 'is-dimmed'
+              : '';
+
+          return (
+            <g key={item.edge.id} className={`edge-group ${stateClass}`}>
+              <path
+                d={item.pathData}
+                className="edge-hit-path"
+                onClick={() => onOpenEdgePopover(item.edge, item.labelPoint)}
+              />
+              <path d={item.pathData} stroke={item.strokeColor} className="edge-path" />
+            </g>
+          );
+        })}
+
+        {wireOriginPoint && wireTargetPoint ? (
+          <path
+            d={`M ${wireOriginPoint.x} ${wireOriginPoint.y} L ${wireTargetPoint.x} ${wireTargetPoint.y}`}
+            className="wire-preview-path"
+          />
+        ) : null}
+      </svg>
+
+      <div className="edge-pills-layer">
+        {coupleGeometries.map((geometry) => {
+          const partnerAName = getContactFullName(allContactsById.get(geometry.branch.partnerA));
+          const partnerBName = getContactFullName(allContactsById.get(geometry.branch.partnerB));
+          const isHighlighted = Boolean(
+            hasSelectedContact &&
+              (geometry.branch.partnerA === selectedContactId ||
+                geometry.branch.partnerB === selectedContactId ||
+                geometry.branch.childIds.includes(selectedContactId)),
+          );
+          const isDimmed = Boolean(hasSelectedContact && !isHighlighted);
+
+          return (
+            <div key={geometry.branch.partnerEdge.id}>
+              <button
+                type="button"
+                className={`edge-pill-btn edge-pill-partner ${isDimmed ? 'is-dimmed' : ''}`}
+                aria-label={`Editar vínculo ${geometry.partnerLabel} entre ${partnerAName} y ${partnerBName}`}
+                style={
+                  {
+                    '--pill-x': `${geometry.partnerLabelPoint.x}px`,
+                    '--pill-y': `${geometry.partnerLabelPoint.y}px`,
+                  } as CSSProperties
+                }
+                onClick={() =>
+                  onOpenEdgePopover(geometry.branch.partnerEdge, geometry.partnerLabelPoint)
+                }
+              >
+                {geometry.partnerLabel}
+              </button>
+              <button
+                type="button"
+                className={`edge-pill-btn edge-pill-family ${isDimmed ? 'is-dimmed' : ''}`}
+                aria-label={`Editar vínculo familiar ${geometry.familyLabel} de ${partnerAName} y ${partnerBName}`}
+                style={
+                  {
+                    '--pill-x': `${geometry.familyLabelPoint.x}px`,
+                    '--pill-y': `${geometry.familyLabelPoint.y}px`,
+                  } as CSSProperties
+                }
+                onClick={() =>
+                  onOpenEdgePopover(geometry.branch.sampleChildEdge, geometry.familyLabelPoint)
+                }
+              >
+                {geometry.familyLabel}
+              </button>
+            </div>
+          );
+        })}
+
+        {directEdgeGeometries.map((item) => {
+          const isDimmed = Boolean(hasSelectedContact && !item.touchesSelected);
+          return (
+            <button
+              key={item.edge.id}
+              type="button"
+              className={`edge-pill-btn edge-pill-${item.relationCategory} ${
+                isDimmed ? 'is-dimmed' : ''
+              } ${activeEdgeEditId === item.edge.id ? 'is-active' : ''}`}
+              aria-label={`Editar vínculo ${item.relationLabel} entre ${item.fromName} y ${item.toName}`}
+              style={
+                {
+                  '--pill-x': `${item.labelPoint.x}px`,
+                  '--pill-y': `${item.labelPoint.y}px`,
+                } as CSSProperties
+              }
+              onClick={() => onOpenEdgePopover(item.edge, item.labelPoint)}
+            >
+              {item.relationLabel}
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+});

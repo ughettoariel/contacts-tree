@@ -1,0 +1,206 @@
+import type { VerifiedSocialLink } from '../adapters';
+import type {
+  Contact,
+  NodePosition,
+  NodePositionMap,
+  PendingContactDiff,
+  RelationshipEdge,
+} from '../core';
+import type { CandidateContactPhoto } from '../integrations';
+import { AgendaTray, type TrayFilter } from './AgendaTray';
+import { ContactInspector } from './ContactInspector';
+import type { SocialDialogTab } from './SocialImportDialog';
+import { TreeCanvas, type LayoutMode } from './TreeCanvas';
+
+interface DesktopWorkspaceViewProps {
+  contacts: readonly Contact[];
+  contactsById: ReadonlyMap<string, Contact>;
+  edges: readonly RelationshipEdge[];
+  visibleContacts: readonly Contact[];
+  visibleEdges: readonly RelationshipEdge[];
+  visiblePositions: NodePositionMap;
+  trayContacts: readonly Contact[];
+  unlinkedCount: number;
+  noPhotoCount: number;
+  trayFilter: TrayFilter;
+  searchQuery: string;
+  isTrayCollapsed: boolean;
+  selectedContact: Contact | null;
+  selectedContactSocialLinks: readonly VerifiedSocialLink[];
+  selectedContactPendingDiff: PendingContactDiff | null;
+  selectedContactCandidatePhotos: readonly CandidateContactPhoto[];
+  visibleOnCanvasIds: ReadonlySet<string>;
+  matchingIds: ReadonlySet<string> | null;
+  pendingContactIds: ReadonlySet<string>;
+  draggingTrayContactId: string | null;
+  activeEdgeEditId: string | null;
+  focusRequest: { contactId: string; nonce: number } | null;
+  datasetNonce: number;
+  layoutMode: LayoutMode;
+  coupleBranchesEnabled: boolean;
+  isGoogleConnected: boolean;
+  isUploadingPhoto: boolean;
+  useGooglePhotoPipeline: boolean;
+  onToggleTrayCollapse: () => void;
+  onTrayFilterChange: (filter: TrayFilter) => void;
+  onSearchQueryChange: (query: string) => void;
+  onSelectContact: (contactId: string) => void;
+  onBringToCanvas: (contactId: string) => void;
+  onTrayDragStart: (contactId: string) => void;
+  onTrayDragEnd: () => void;
+  onMoveNode: (contactId: string, position: NodePosition) => void;
+  onMoveNodeEnd: (contactId: string, position: NodePosition) => void;
+  onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
+  onUpdateEdge: (edgeId: string, fromLabel: string, toLabel: string) => void;
+  onInvertEdge: (edgeId: string) => void;
+  onDeleteEdge: (edgeId: string) => void;
+  onDropTrayContactOnCanvas: (contactId: string, worldPosition: NodePosition) => void;
+  onDropTrayContactOnCard: (draggedContactId: string, targetContactId: string) => void;
+  onRequestEdgeEdit: (edgeId: string | null) => void;
+  onUpdateContact: (contactId: string, updated: Contact) => void;
+  onUpdateContactPhoto: (contactId: string, photoBase64: string) => void;
+  onProcessContactPhotoFile: (contactId: string, file: File) => Promise<void>;
+  onRemoveContactPhoto: (contactId: string) => void;
+  onApplyCandidatePhoto: (contactId: string, candidateId: string) => Promise<void>;
+  onDismissCandidatePhoto: (contactId: string, candidateId: string) => void;
+  onOpenExtensionCapture: () => void;
+  onRemoveSocialLink: (contactId: string, link: VerifiedSocialLink) => void;
+  onOpenSocialImporter: (tab?: SocialDialogTab) => void;
+  onReportError: (message: string) => void;
+}
+
+export function DesktopWorkspaceView({
+  contacts,
+  contactsById,
+  edges,
+  visibleContacts,
+  visibleEdges,
+  visiblePositions,
+  trayContacts,
+  unlinkedCount,
+  noPhotoCount,
+  trayFilter,
+  searchQuery,
+  isTrayCollapsed,
+  selectedContact,
+  selectedContactSocialLinks,
+  selectedContactPendingDiff,
+  selectedContactCandidatePhotos,
+  visibleOnCanvasIds,
+  matchingIds,
+  pendingContactIds,
+  draggingTrayContactId,
+  activeEdgeEditId,
+  focusRequest,
+  datasetNonce,
+  layoutMode,
+  coupleBranchesEnabled,
+  isGoogleConnected,
+  isUploadingPhoto,
+  useGooglePhotoPipeline,
+  onToggleTrayCollapse,
+  onTrayFilterChange,
+  onSearchQueryChange,
+  onSelectContact,
+  onBringToCanvas,
+  onTrayDragStart,
+  onTrayDragEnd,
+  onMoveNode,
+  onMoveNodeEnd,
+  onCreateEdge,
+  onUpdateEdge,
+  onInvertEdge,
+  onDeleteEdge,
+  onDropTrayContactOnCanvas,
+  onDropTrayContactOnCard,
+  onRequestEdgeEdit,
+  onUpdateContact,
+  onUpdateContactPhoto,
+  onProcessContactPhotoFile,
+  onRemoveContactPhoto,
+  onApplyCandidatePhoto,
+  onDismissCandidatePhoto,
+  onOpenExtensionCapture,
+  onRemoveSocialLink,
+  onOpenSocialImporter,
+  onReportError,
+}: DesktopWorkspaceViewProps) {
+  const selectedContactId = selectedContact?.id ?? '';
+
+  return (
+    <div className={`workspace ${isTrayCollapsed ? 'is-tray-collapsed' : ''}`}>
+      <AgendaTray
+        contacts={trayContacts}
+        totalCount={contacts.length}
+        unlinkedCount={unlinkedCount}
+        noPhotoCount={noPhotoCount}
+        trayFilter={trayFilter}
+        searchQuery={searchQuery}
+        selectedContactId={selectedContactId}
+        visibleOnCanvasIds={visibleOnCanvasIds}
+        pendingContactIds={pendingContactIds}
+        isCollapsed={isTrayCollapsed}
+        onToggleCollapse={onToggleTrayCollapse}
+        onTrayFilterChange={onTrayFilterChange}
+        onSearchQueryChange={onSearchQueryChange}
+        onSelectContact={onSelectContact}
+        onBringToCanvas={onBringToCanvas}
+        onTrayDragStart={onTrayDragStart}
+        onTrayDragEnd={onTrayDragEnd}
+      />
+
+      <TreeCanvas
+        visibleContacts={visibleContacts}
+        allContactsById={contactsById}
+        edges={visibleEdges}
+        positions={visiblePositions}
+        layoutMode={layoutMode}
+        coupleBranchesEnabled={coupleBranchesEnabled}
+        selectedContactId={selectedContactId}
+        matchingIds={matchingIds}
+        pendingContactIds={pendingContactIds}
+        draggingTrayContactId={draggingTrayContactId}
+        activeEdgeEditId={activeEdgeEditId}
+        focusRequest={focusRequest}
+        datasetNonce={datasetNonce}
+        totalContactCount={contacts.length}
+        onSelectContact={onSelectContact}
+        onMoveNode={onMoveNode}
+        onMoveNodeEnd={onMoveNodeEnd}
+        onCreateEdge={onCreateEdge}
+        onUpdateEdge={onUpdateEdge}
+        onInvertEdge={onInvertEdge}
+        onDeleteEdge={onDeleteEdge}
+        onDropTrayContactOnCanvas={onDropTrayContactOnCanvas}
+        onDropTrayContactOnCard={onDropTrayContactOnCard}
+        onRequestEdgeEdit={onRequestEdgeEdit}
+      />
+
+      <ContactInspector
+        selectedContact={selectedContact}
+        allContacts={contacts}
+        allContactsById={contactsById}
+        edges={edges}
+        socialLinks={selectedContactSocialLinks}
+        pendingDiff={selectedContactPendingDiff}
+        candidatePhotos={selectedContactCandidatePhotos}
+        isGoogleConnected={isGoogleConnected}
+        isUploadingPhoto={isUploadingPhoto}
+        onSelectContact={onSelectContact}
+        onCreateEdge={onCreateEdge}
+        onDeleteEdge={onDeleteEdge}
+        onEditEdge={onRequestEdgeEdit}
+        onUpdateContact={onUpdateContact}
+        onUpdateContactPhoto={onUpdateContactPhoto}
+        onProcessContactPhotoFile={useGooglePhotoPipeline ? onProcessContactPhotoFile : undefined}
+        onRemoveContactPhoto={onRemoveContactPhoto}
+        onApplyCandidatePhoto={onApplyCandidatePhoto}
+        onDismissCandidatePhoto={onDismissCandidatePhoto}
+        onOpenExtensionCapture={onOpenExtensionCapture}
+        onRemoveSocialLink={onRemoveSocialLink}
+        onOpenSocialImporter={onOpenSocialImporter}
+        onReportError={onReportError}
+      />
+    </div>
+  );
+}
