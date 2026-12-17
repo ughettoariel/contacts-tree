@@ -2273,11 +2273,11 @@ textarea {
 
 @media (prefers-reduced-motion: no-preference) {
   .mobile-sheet {
-    animation: mobile-sheet-enter 240ms var(--ease) both;
+    animation: mobile-sheet-enter 240ms var(--ease) backwards;
   }
 
   .mobile-sheet-backdrop {
-    animation: mobile-backdrop-enter 180ms ease-out both;
+    animation: mobile-backdrop-enter 180ms ease-out backwards;
   }
 }
 

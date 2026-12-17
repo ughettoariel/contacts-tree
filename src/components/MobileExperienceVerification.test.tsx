@@ -128,4 +128,21 @@ describe('Zero-context verification edge cases for issue #13', () => {
     expect(zoomAfterSingleFingerPan).toBe(initialZoom);
     expect(viewport).not.toHaveClass('is-panning');
   });
+
+  it('cleans up wire-port pointer state when released outside the canvas viewport', async () => {
+    mockMobileMatchMedia(false);
+    await renderPopulatedMobileApp();
+
+    const main = screen.getByRole('main');
+    const viewport = main.querySelector<HTMLDivElement>('.canvas-viewport')!;
+    const portButton = screen.getByRole('button', {
+      name: 'Conectar a Martín Ríos con otro contacto',
+    });
+
+    dispatchPointer(portButton, 'pointerdown', { pointerId: 31, clientX: 200, clientY: 200 });
+    dispatchPointer(window, 'pointerup', { pointerId: 31, clientX: 200, clientY: 900 });
+    dispatchPointer(viewport, 'pointermove', { pointerId: 31, clientX: 340, clientY: 240 });
+
+    expect(main.querySelector('.wire-preview-path')).toBeNull();
+  });
 });

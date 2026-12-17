@@ -328,18 +328,18 @@ export function TreeCanvas({
     };
   }, []);
 
-  // Reclaim pointers released outside the canvas viewport so ghost pointers never trigger pinch zoom.
+  // Reclaim pointers released outside the canvas viewport so ghost pointers never trigger pinch zoom or stale drags.
   useEffect(() => {
     function handleWindowPointerRelease(event: PointerEvent) {
-      if (!activePointersRef.current.has(event.pointerId)) {
-        return;
+      if (activePointersRef.current.has(event.pointerId)) {
+        activePointersRef.current.delete(event.pointerId);
+        if (pinchOriginRef.current && activePointersRef.current.size < 2) {
+          pinchOriginRef.current = null;
+          setIsPanning(false);
+          panGestureRef.current = null;
+        }
       }
-      activePointersRef.current.delete(event.pointerId);
-      if (pinchOriginRef.current && activePointersRef.current.size < 2) {
-        pinchOriginRef.current = null;
-        setIsPanning(false);
-        panGestureRef.current = null;
-      } else if (panGestureRef.current && panGestureRef.current.pointerId === event.pointerId) {
+      if (panGestureRef.current && panGestureRef.current.pointerId === event.pointerId) {
         panGestureRef.current = null;
         setIsPanning(false);
       }
