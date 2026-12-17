@@ -17,6 +17,21 @@ interface MobileBottomSheetProps {
   children: ReactNode;
 }
 
+interface SheetDragState {
+  source: 'header' | 'body';
+  pointerId: number;
+  startX: number;
+  startY: number;
+  engagedOffsetY: number;
+  engaged: boolean;
+  lastY: number;
+  lastTime: number;
+  velocityY: number;
+}
+
+const BODY_PULL_THRESHOLD_PX = 10;
+const BODY_VERTICAL_BIAS = 1.4;
+
 export function MobileBottomSheet({
   isOpen,
   title,
@@ -27,16 +42,11 @@ export function MobileBottomSheet({
 }: MobileBottomSheetProps) {
   const titleId = useId();
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  const dragStateRef = useRef<{
-    pointerId: number;
-    startY: number;
-    lastY: number;
-    lastTime: number;
-    velocityY: number;
-  } | null>(null);
+  const dragStateRef = useRef<SheetDragState | null>(null);
 
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -77,6 +87,15 @@ export function MobileBottomSheet({
     return null;
   }
 
+  function updateVelocity(drag: SheetDragState, clientY: number) {
+    const now = performance.now();
+    const dt = Math.max(1, now - drag.lastTime);
+    const instantVelocity = ((clientY - drag.lastY) / dt) * 1000;
+    drag.velocityY = drag.velocityY * 0.4 + instantVelocity * 0.6;
+    drag.lastY = clientY;
+    drag.lastTime = now;
+  }
+
   function handleHandlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.button !== 0) {
       return;
@@ -86,8 +105,12 @@ export function MobileBottomSheet({
       return;
     }
     dragStateRef.current = {
+      source: 'header',
       pointerId: event.pointerId,
+      startX: event.clientX,
       startY: event.clientY,
+      engagedOffsetY: 0,
+      engaged: true,
       lastY: event.clientY,
       lastTime: performance.now(),
       velocityY: 0,
@@ -98,15 +121,10 @@ export function MobileBottomSheet({
 
   function handleHandlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const drag = dragStateRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) {
+    if (!drag || drag.source !== 'header' || drag.pointerId !== event.pointerId) {
       return;
     }
-    const now = performance.now();
-    const dt = Math.max(1, now - drag.lastTime);
-    const instantVelocity = ((event.clientY - drag.lastY) / dt) * 1000;
-    drag.velocityY = drag.velocityY * 0.4 + instantVelocity * 0.6;
-    drag.lastY = event.clientY;
-    drag.lastTime = now;
+    updateVelocity(drag, event.clientY);
 
     const rawDelta = event.clientY - drag.startY;
     const visualOffset =
@@ -114,15 +132,85 @@ export function MobileBottomSheet({
     setDragOffsetY(Math.round(visualOffset));
   }
 
-  function handleHandlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+  function handleBodyPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) {
+      return;
+    }
+    const body = bodyRef.current;
+    if (!body || body.scrollTop > 0) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('input, select, textarea, [data-no-sheet-drag]')) {
+      return;
+    }
+    dragStateRef.current = {
+      source: 'body',
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      engagedOffsetY: 0,
+      engaged: false,
+      lastY: event.clientY,
+      lastTime: performance.now(),
+      velocityY: 0,
+    };
+  }
+
+  function handleBodyPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const drag = dragStateRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) {
+    if (!drag || drag.source !== 'body' || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    const body = bodyRef.current;
+    if (!body) {
+      return;
+    }
+
+    if (!drag.engaged) {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-swipe-locking="true"]') || body.scrollTop > 0) {
+        dragStateRef.current = null;
+        return;
+      }
+
+      const deltaX = event.clientX - drag.startX;
+      const deltaY = event.clientY - drag.startY;
+      if (Math.max(Math.abs(deltaX), Math.abs(deltaY)) < BODY_PULL_THRESHOLD_PX) {
+        return;
+      }
+
+      // Only engage sheet dismissal when cleanly pulling down from the top of the list.
+      if (deltaY <= 0 || deltaY <= Math.abs(deltaX) * BODY_VERTICAL_BIAS) {
+        dragStateRef.current = null;
+        return;
+      }
+
+      drag.engaged = true;
+      drag.engagedOffsetY = deltaY;
+      drag.lastY = event.clientY;
+      drag.lastTime = performance.now();
+      setIsDragging(true);
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    }
+
+    updateVelocity(drag, event.clientY);
+    const rawDelta = Math.max(0, event.clientY - drag.startY - drag.engagedOffsetY);
+    setDragOffsetY(Math.round(rawDelta));
+  }
+
+  function finishDrag(event: ReactPointerEvent<HTMLDivElement>, expectedSource: 'header' | 'body') {
+    const drag = dragStateRef.current;
+    if (!drag || drag.source !== expectedSource || drag.pointerId !== event.pointerId) {
       return;
     }
     dragStateRef.current = null;
-    setIsDragging(false);
+    if (!drag.engaged) {
+      return;
+    }
 
-    const rawDelta = Math.max(0, event.clientY - drag.startY);
+    setIsDragging(false);
+    const rawDelta = Math.max(0, event.clientY - drag.startY - drag.engagedOffsetY);
     const sheetHeight = sheetRef.current?.getBoundingClientRect().height || 520;
     if (event.type !== 'pointercancel' && shouldDismissSheet(rawDelta, drag.velocityY, sheetHeight)) {
       setDragOffsetY(0);
@@ -132,11 +220,15 @@ export function MobileBottomSheet({
     setDragOffsetY(0);
   }
 
+  const backdropOpacity =
+    dragOffsetY > 0 ? Math.max(0.12, Number((1 - dragOffsetY / 420).toFixed(2))) : undefined;
+
   return (
     <div className="mobile-sheet-layer">
       <div
-        className="mobile-sheet-backdrop"
+        className={`mobile-sheet-backdrop ${isDragging ? 'is-dragging' : ''}`}
         aria-hidden="true"
+        style={backdropOpacity !== undefined ? { opacity: backdropOpacity } : undefined}
         onClick={onClose}
       />
       <div
@@ -152,8 +244,8 @@ export function MobileBottomSheet({
           className="mobile-sheet-header"
           onPointerDown={handleHandlePointerDown}
           onPointerMove={handleHandlePointerMove}
-          onPointerUp={handleHandlePointerUp}
-          onPointerCancel={handleHandlePointerUp}
+          onPointerUp={(event) => finishDrag(event, 'header')}
+          onPointerCancel={(event) => finishDrag(event, 'header')}
         >
           <div className="mobile-sheet-grabber" aria-hidden="true" />
           <div className="mobile-sheet-title-row">
@@ -173,7 +265,16 @@ export function MobileBottomSheet({
             </button>
           </div>
         </div>
-        <div className="mobile-sheet-body">{children}</div>
+        <div
+          ref={bodyRef}
+          className="mobile-sheet-body"
+          onPointerDown={handleBodyPointerDown}
+          onPointerMove={handleBodyPointerMove}
+          onPointerUp={(event) => finishDrag(event, 'body')}
+          onPointerCancel={(event) => finishDrag(event, 'body')}
+        >
+          {children}
+        </div>
       </div>
     </div>
   );

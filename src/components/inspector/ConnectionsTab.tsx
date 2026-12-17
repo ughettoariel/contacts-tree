@@ -8,6 +8,10 @@ import {
   type Contact,
   type RelationshipEdge,
 } from '../../core';
+import { ContactAvatar } from '../ContactAvatar';
+import { SwipeActionCard } from '../mobile/SwipeActionCard';
+import { SwipeActionGroup } from '../mobile/SwipeActionGroup';
+import { useIsMobileViewport } from '../useIsMobileViewport';
 import { SocialLinksSection } from './SocialLinksSection';
 
 interface ConnectionsTabProps {
@@ -18,6 +22,7 @@ interface ConnectionsTabProps {
   allContactsById: ReadonlyMap<string, Contact>;
   edges: readonly RelationshipEdge[];
   socialLinks: readonly VerifiedSocialLink[];
+  isMobileLayout?: boolean;
   onSelectContact: (contactId: string) => void;
   onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
   onDeleteEdge: (edgeId: string) => void;
@@ -34,6 +39,7 @@ export function ConnectionsTab({
   allContactsById,
   edges,
   socialLinks,
+  isMobileLayout,
   onSelectContact,
   onCreateEdge,
   onDeleteEdge,
@@ -41,6 +47,9 @@ export function ConnectionsTab({
   onRemoveSocialLink,
   onOpenSocialImporter,
 }: ConnectionsTabProps) {
+  const isMobileViewport = useIsMobileViewport();
+  const useMobileCards = isMobileLayout ?? isMobileViewport;
+
   const [isAddLinkOpen, setIsAddLinkOpen] = useState(false);
   const [newTargetId, setNewTargetId] = useState('');
   const [newRelationKey, setNewRelationKey] = useState('friend');
@@ -62,13 +71,17 @@ export function ConnectionsTab({
         if (!otherContact) {
           return null;
         }
+        const forwardInfo = getRelationInfo(isOrigin ? edge.fromLabel : edge.toLabel);
+        const inverseInfo = getRelationInfo(isOrigin ? edge.toLabel : edge.fromLabel);
         return {
           edgeId: edge.id,
           otherId,
+          otherContact,
           otherName: getContactFullName(otherContact),
           otherGivenName: otherContact.givenName || getContactFullName(otherContact),
-          forwardLabel: getRelationInfo(isOrigin ? edge.fromLabel : edge.toLabel).label,
-          inverseLabel: getRelationInfo(isOrigin ? edge.toLabel : edge.fromLabel).label,
+          forwardLabel: forwardInfo.label,
+          forwardCategory: forwardInfo.category,
+          inverseLabel: inverseInfo.label,
         };
       })
       .filter((item): item is NonNullable<typeof item> => Boolean(item));
@@ -108,47 +121,102 @@ export function ConnectionsTab({
   return (
     <div className="inspector-panel-body">
       <section className="inspector-section" aria-labelledby={`${fieldIdPrefix}-links-heading`}>
-        <h3 id={`${fieldIdPrefix}-links-heading`} className="subsection-heading">
-          Vínculos bidireccionales ({selectedBidirectionalLinks.length})
-        </h3>
+        <div className="inspector-section-head">
+          <h3 id={`${fieldIdPrefix}-links-heading`} className="subsection-heading">
+            Vínculos bidireccionales ({selectedBidirectionalLinks.length})
+          </h3>
+          {useMobileCards && selectedBidirectionalLinks.length > 0 ? (
+            <p className="swipe-hint-caption">Deslizá una fila para editar o quitar</p>
+          ) : null}
+        </div>
 
         {selectedBidirectionalLinks.length > 0 ? (
-          <ul className="relations-list" role="list">
-            {selectedBidirectionalLinks.map((link) => (
-              <li key={link.edgeId} className="relation-row">
-                <button
-                  type="button"
-                  className="relation-item"
-                  onClick={() => onSelectContact(link.otherId)}
-                >
-                  <span className="relation-main">
-                    {link.forwardLabel}: {link.otherName}
-                  </span>
-                  <span className="relation-inverse">
-                    En {link.otherGivenName}: {link.inverseLabel}
-                  </span>
-                </button>
-                <div className="relation-row-actions">
+          useMobileCards ? (
+            <SwipeActionGroup>
+              <ul className="relations-list relations-list-mobile" role="list">
+                {selectedBidirectionalLinks.map((link) => (
+                  <li key={link.edgeId} className="relation-row-mobile-item">
+                    <SwipeActionCard
+                      cardId={`edge-${link.edgeId}`}
+                      itemLabel={`vínculo con ${link.otherName}`}
+                      trailingActions={[
+                        {
+                          id: 'edit',
+                          label: 'Editar',
+                          ariaLabel: `Editar vínculo con ${link.otherName}`,
+                          tone: 'secondary',
+                          onAction: () => onEditEdge(link.edgeId),
+                        },
+                        {
+                          id: 'delete',
+                          label: 'Quitar',
+                          ariaLabel: `Quitar vínculo con ${link.otherName}`,
+                          tone: 'danger',
+                          onAction: () => onDeleteEdge(link.edgeId),
+                        },
+                      ]}
+                    >
+                      <button
+                        type="button"
+                        className="relation-item-mobile"
+                        onClick={() => onSelectContact(link.otherId)}
+                      >
+                        <ContactAvatar contact={link.otherContact} size="sm" />
+                        <span className="relation-item-mobile-copy">
+                          <span className="relation-item-mobile-top">
+                            <span className="relation-main">{link.otherName}</span>
+                            <span className={`relation-pill relation-pill-${link.forwardCategory}`}>
+                              {link.forwardLabel}
+                            </span>
+                          </span>
+                          <span className="relation-inverse">
+                            En {link.otherGivenName}: {link.inverseLabel}
+                          </span>
+                        </span>
+                      </button>
+                    </SwipeActionCard>
+                  </li>
+                ))}
+              </ul>
+            </SwipeActionGroup>
+          ) : (
+            <ul className="relations-list" role="list">
+              {selectedBidirectionalLinks.map((link) => (
+                <li key={link.edgeId} className="relation-row">
                   <button
                     type="button"
-                    className="btn btn-compact"
-                    aria-label={`Editar vínculo con ${link.otherName}`}
-                    onClick={() => onEditEdge(link.edgeId)}
+                    className="relation-item"
+                    onClick={() => onSelectContact(link.otherId)}
                   >
-                    Editar
+                    <span className="relation-main">
+                      {link.forwardLabel}: {link.otherName}
+                    </span>
+                    <span className="relation-inverse">
+                      En {link.otherGivenName}: {link.inverseLabel}
+                    </span>
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-compact btn-danger-subtle"
-                    aria-label={`Quitar vínculo con ${link.otherName}`}
-                    onClick={() => onDeleteEdge(link.edgeId)}
-                  >
-                    Quitar
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
+                  <div className="relation-row-actions">
+                    <button
+                      type="button"
+                      className="btn btn-compact"
+                      aria-label={`Editar vínculo con ${link.otherName}`}
+                      onClick={() => onEditEdge(link.edgeId)}
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-compact btn-danger-subtle"
+                      aria-label={`Quitar vínculo con ${link.otherName}`}
+                      onClick={() => onDeleteEdge(link.edgeId)}
+                    >
+                      Quitar
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )
         ) : (
           <p className="muted-text">Todavía no tiene vínculos registrados.</p>
         )}
@@ -158,6 +226,7 @@ export function ConnectionsTab({
         headingId={`${fieldIdPrefix}-social-heading`}
         contactId={selectedContact.id}
         socialLinks={socialLinks}
+        isMobileLayout={useMobileCards}
         onRemoveSocialLink={onRemoveSocialLink}
         onOpenSocialImporter={onOpenSocialImporter}
       />
