@@ -178,6 +178,16 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
   edgesRef.current = edges;
   const positionsRef = useRef(positions);
   positionsRef.current = positions;
+  const pinnedContactIdsRef = useRef(pinnedContactIds);
+  pinnedContactIdsRef.current = pinnedContactIds;
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+  const selectedContactIdRef = useRef(selectedContactId);
+  selectedContactIdRef.current = selectedContactId;
+  const isMobileViewportRef = useRef(isMobileViewport);
+  isMobileViewportRef.current = isMobileViewport;
+  const activeEdgeEditIdRef = useRef(activeEdgeEditId);
+  activeEdgeEditIdRef.current = activeEdgeEditId;
 
   const fallbackPhotoStore = useMemo(() => new InMemoryPhotoStore(), []);
   const googleDrivePhotoStore = useMemo(
@@ -253,6 +263,8 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     () => new Map(contacts.map((contact) => [contact.id, contact])),
     [contacts],
   );
+  const contactsByIdRef = useRef(contactsById);
+  contactsByIdRef.current = contactsById;
 
   const pendingDiffs = useMemo(
     () => (activeSource === 'google' ? computePendingDiffs(contacts, baselineContacts) : []),
@@ -277,6 +289,8 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     }
     return linked;
   }, [edges]);
+  const linkedContactIdsRef = useRef(linkedContactIds);
+  linkedContactIdsRef.current = linkedContactIds;
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const normalizedQuery = deferredSearchQuery.trim().toLowerCase();
@@ -333,6 +347,9 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
       positions: graphPositions,
     };
   }, [contacts, edges, effectiveTreeRootId, graphContacts, hasContacts, layoutMode, positions]);
+
+  const visibleGraphPositionsRef = useRef(visibleGraph.positions);
+  visibleGraphPositionsRef.current = visibleGraph.positions;
 
   const visibleOnCanvasIds = useMemo(
     () => new Set(visibleGraph.contacts.map((contact) => contact.id)),
@@ -691,83 +708,95 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     setStatusMessage('Cuenta desconectada.');
   }
 
-  function requestFocusOnContact(contactId: string) {
+  const requestFocusOnContact = useCallback((contactId: string) => {
     focusCounterRef.current += 1;
     setFocusRequest({ contactId, nonce: focusCounterRef.current });
-  }
+  }, []);
 
-  function handleBringToCanvas(contactId: string) {
-    const targetContact = contactsById.get(contactId);
-    if (!targetContact) {
-      return;
-    }
-    setSelectedContactId(contactId);
-    if (isMobileViewport) {
-      setMobileTab('map');
-    }
-    if (layoutMode === 'tree') {
+  const handleBringToCanvas = useCallback(
+    (contactId: string) => {
+      const targetContact = contactsByIdRef.current.get(contactId);
+      if (!targetContact) {
+        return;
+      }
+      setSelectedContactId(contactId);
+      if (isMobileViewportRef.current) {
+        setMobileTab('map');
+      }
+      if (layoutModeRef.current === 'tree') {
+        requestFocusOnContact(contactId);
+        setStatusMessage(`Mostrando árbol enfocado en ${getContactFullName(targetContact)}.`);
+        return;
+      }
+      const alreadyVisible =
+        linkedContactIdsRef.current.has(contactId) || pinnedContactIdsRef.current.has(contactId);
+      if (!alreadyVisible) {
+        const currentPositions = positionsRef.current;
+        const anchorPosition = currentPositions[selectedContactIdRef.current];
+        const nextSpot = findOpenSpotNear(anchorPosition, visibleGraphPositionsRef.current);
+        const nextPositions = { ...currentPositions, [contactId]: nextSpot };
+        setPositions(nextPositions);
+        setPinnedContactIds((current) => {
+          const next = new Set(current);
+          next.add(contactId);
+          return next;
+        });
+        persistGraphToCloud(contactsRef.current, edgesRef.current, nextPositions);
+        setStatusMessage(`Se trajo a ${getContactFullName(targetContact)} al mapa.`);
+      }
       requestFocusOnContact(contactId);
-      setStatusMessage(`Mostrando árbol enfocado en ${getContactFullName(targetContact)}.`);
-      return;
-    }
-    const alreadyVisible = linkedContactIds.has(contactId) || pinnedContactIds.has(contactId);
-    if (!alreadyVisible) {
-      const anchorPosition = positions[selectedContactId];
-      const nextSpot = findOpenSpotNear(anchorPosition, visibleGraph.positions);
-      const nextPositions = { ...positions, [contactId]: nextSpot };
+    },
+    [persistGraphToCloud, requestFocusOnContact],
+  );
+
+  const handleDropTrayContactOnCanvas = useCallback(
+    (contactId: string, worldPosition: NodePosition) => {
+      const contact = contactsByIdRef.current.get(contactId);
+      if (!contact) {
+        return;
+      }
+      if (layoutModeRef.current === 'tree') {
+        setLayoutMode('graph');
+      }
+      const nextPositions = { ...positionsRef.current, [contactId]: worldPosition };
       setPositions(nextPositions);
       setPinnedContactIds((current) => {
         const next = new Set(current);
         next.add(contactId);
         return next;
       });
-      persistGraphToCloud(contacts, edges, nextPositions);
-      setStatusMessage(`Se trajo a ${getContactFullName(targetContact)} al mapa.`);
-    }
-    requestFocusOnContact(contactId);
-  }
+      setSelectedContactId(contactId);
+      persistGraphToCloud(contactsRef.current, edgesRef.current, nextPositions);
+      setStatusMessage(`Se ubicó a ${getContactFullName(contact)} en el mapa.`);
+    },
+    [persistGraphToCloud],
+  );
 
-  function handleDropTrayContactOnCanvas(contactId: string, worldPosition: NodePosition) {
-    const contact = contactsById.get(contactId);
-    if (!contact) {
-      return;
-    }
-    if (layoutMode === 'tree') {
-      setLayoutMode('graph');
-    }
-    const nextPositions = { ...positions, [contactId]: worldPosition };
-    setPositions(nextPositions);
-    setPinnedContactIds((current) => {
-      const next = new Set(current);
-      next.add(contactId);
-      return next;
-    });
-    setSelectedContactId(contactId);
-    persistGraphToCloud(contacts, edges, nextPositions);
-    setStatusMessage(`Se ubicó a ${getContactFullName(contact)} en el mapa.`);
-  }
-
-  function handleDropTrayContactOnCard(draggedContactId: string, targetContactId: string) {
-    if (draggedContactId === targetContactId) {
-      return;
-    }
-    if (layoutMode === 'tree') {
-      setLayoutMode('graph');
-    }
-    if (!positions[draggedContactId]) {
-      const targetPosition = visibleGraph.positions[targetContactId];
-      const adjacentSpot = findOpenSpotNear(targetPosition, visibleGraph.positions);
-      const nextPositions = { ...positions, [draggedContactId]: adjacentSpot };
-      setPositions(nextPositions);
-      persistGraphToCloud(contacts, edges, nextPositions);
-    }
-    setPinnedContactIds((current) => {
-      const next = new Set(current);
-      next.add(draggedContactId);
-      return next;
-    });
-    setSelectedContactId(draggedContactId);
-  }
+  const handleDropTrayContactOnCard = useCallback(
+    (draggedContactId: string, targetContactId: string) => {
+      if (draggedContactId === targetContactId) {
+        return;
+      }
+      if (layoutModeRef.current === 'tree') {
+        setLayoutMode('graph');
+      }
+      const currentPositions = positionsRef.current;
+      if (!currentPositions[draggedContactId]) {
+        const targetPosition = visibleGraphPositionsRef.current[targetContactId];
+        const adjacentSpot = findOpenSpotNear(targetPosition, visibleGraphPositionsRef.current);
+        const nextPositions = { ...currentPositions, [draggedContactId]: adjacentSpot };
+        setPositions(nextPositions);
+        persistGraphToCloud(contactsRef.current, edgesRef.current, nextPositions);
+      }
+      setPinnedContactIds((current) => {
+        const next = new Set(current);
+        next.add(draggedContactId);
+        return next;
+      });
+      setSelectedContactId(draggedContactId);
+    },
+    [persistGraphToCloud],
+  );
 
   const handleMoveNode = useCallback((contactId: string, position: NodePosition) => {
     setPositions((current) => {
@@ -794,173 +823,196 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     [persistGraphToCloud],
   );
 
-  function handleCreateEdge(
-    fromId: string,
-    toId: string,
-    fromLabel: string,
-    toLabel: string,
-  ) {
-    if (fromId === toId) {
-      return;
-    }
-    const fromContact = contactsById.get(fromId);
-    const toContact = contactsById.get(toId);
-    if (!fromContact || !toContact) {
-      return;
-    }
+  const handleCreateEdge = useCallback(
+    (fromId: string, toId: string, fromLabel: string, toLabel: string) => {
+      if (fromId === toId) {
+        return;
+      }
+      const fromContact = contactsByIdRef.current.get(fromId);
+      const toContact = contactsByIdRef.current.get(toId);
+      if (!fromContact || !toContact) {
+        return;
+      }
 
-    const previousEdges = edges;
-    const existingIndex = edges.findIndex(
-      (edge) =>
-        (edge.fromId === fromId && edge.toId === toId) ||
-        (edge.fromId === toId && edge.toId === fromId),
-    );
+      const currentContacts = contactsRef.current;
+      const previousEdges = edgesRef.current;
+      const existingIndex = previousEdges.findIndex(
+        (edge) =>
+          (edge.fromId === fromId && edge.toId === toId) ||
+          (edge.fromId === toId && edge.toId === fromId),
+      );
 
-    let nextEdges: RelationshipEdge[];
-    if (existingIndex >= 0) {
-      const existing = edges[existingIndex];
-      const updatedEdge: RelationshipEdge =
-        existing.fromId === fromId
-          ? { ...existing, fromLabel, toLabel }
-          : { ...existing, fromLabel: toLabel, toLabel: fromLabel };
-      nextEdges = edges.map((edge, index) => (index === existingIndex ? updatedEdge : edge));
-    } else {
-      const created = createBidirectionalEdge(fromId, toId, fromLabel, toLabel);
-      nextEdges = [...edges, created];
-    }
+      let nextEdges: RelationshipEdge[];
+      if (existingIndex >= 0) {
+        const existing = previousEdges[existingIndex];
+        const updatedEdge: RelationshipEdge =
+          existing.fromId === fromId
+            ? { ...existing, fromLabel, toLabel }
+            : { ...existing, fromLabel: toLabel, toLabel: fromLabel };
+        nextEdges = previousEdges.map((edge, index) =>
+          index === existingIndex ? updatedEdge : edge,
+        );
+      } else {
+        const created = createBidirectionalEdge(fromId, toId, fromLabel, toLabel);
+        nextEdges = [...previousEdges, created];
+      }
 
-    const nextContacts = syncRelationsFromEdges(contacts, nextEdges);
-    const nextPositions = { ...positions };
-    if (!nextPositions[fromId]) {
-      nextPositions[fromId] = findOpenSpotNear(nextPositions[toId], nextPositions);
-    }
-    if (!nextPositions[toId]) {
-      nextPositions[toId] = findOpenSpotNear(nextPositions[fromId], nextPositions);
-    }
+      const nextContacts = syncRelationsFromEdges(currentContacts, nextEdges);
+      const nextPositions = { ...positionsRef.current };
+      if (!nextPositions[fromId]) {
+        nextPositions[fromId] = findOpenSpotNear(nextPositions[toId], nextPositions);
+      }
+      if (!nextPositions[toId]) {
+        nextPositions[toId] = findOpenSpotNear(nextPositions[fromId], nextPositions);
+      }
 
-    setEdges(nextEdges);
-    setContacts(nextContacts);
-    setPositions(nextPositions);
-    persistGraphToCloud(nextContacts, nextEdges, nextPositions);
+      setEdges(nextEdges);
+      setContacts(nextContacts);
+      setPositions(nextPositions);
+      persistGraphToCloud(nextContacts, nextEdges, nextPositions);
 
-    showToast(
-      `Vínculo creado entre ${getContactFullName(fromContact)} y ${getContactFullName(toContact)}.`,
-      () => {
-        const restoredContacts = syncRelationsFromEdges(contacts, previousEdges);
+      showToast(
+        `Vínculo creado entre ${getContactFullName(fromContact)} y ${getContactFullName(toContact)}.`,
+        () => {
+          const restoredContacts = syncRelationsFromEdges(currentContacts, previousEdges);
+          setEdges(previousEdges);
+          setContacts(restoredContacts);
+          persistGraphToCloud(restoredContacts, previousEdges, nextPositions);
+          setStatusMessage('Se deshizo el último vínculo.');
+        },
+      );
+    },
+    [persistGraphToCloud, showToast],
+  );
+
+  const handleUpdateEdge = useCallback(
+    (edgeId: string, fromLabel: string, toLabel: string) => {
+      const currentContacts = contactsRef.current;
+      const previousEdges = edgesRef.current;
+      const currentPositions = positionsRef.current;
+      const targetEdge = previousEdges.find((edge) => edge.id === edgeId);
+      if (!targetEdge) {
+        return;
+      }
+
+      const nextEdges = previousEdges.map((edge) =>
+        edge.id === edgeId ? { ...edge, fromLabel, toLabel } : edge,
+      );
+      const nextContacts = syncRelationsFromEdges(currentContacts, nextEdges);
+      setEdges(nextEdges);
+      setContacts(nextContacts);
+      persistGraphToCloud(nextContacts, nextEdges, currentPositions);
+
+      showToast('Vínculo actualizado.', () => {
+        const restoredContacts = syncRelationsFromEdges(currentContacts, previousEdges);
         setEdges(previousEdges);
         setContacts(restoredContacts);
-        persistGraphToCloud(restoredContacts, previousEdges, nextPositions);
-        setStatusMessage('Se deshizo el último vínculo.');
-      },
-    );
-  }
+        persistGraphToCloud(restoredContacts, previousEdges, positionsRef.current);
+        setStatusMessage('Se restauró el vínculo anterior.');
+      });
+    },
+    [persistGraphToCloud, showToast],
+  );
 
-  function handleUpdateEdge(edgeId: string, fromLabel: string, toLabel: string) {
-    const previousEdges = edges;
-    const targetEdge = edges.find((edge) => edge.id === edgeId);
-    if (!targetEdge) {
-      return;
-    }
+  const handleInvertEdge = useCallback(
+    (edgeId: string) => {
+      const currentContacts = contactsRef.current;
+      const previousEdges = edgesRef.current;
+      const currentPositions = positionsRef.current;
+      const targetEdge = previousEdges.find((edge) => edge.id === edgeId);
+      if (!targetEdge) {
+        return;
+      }
 
-    const nextEdges = edges.map((edge) =>
-      edge.id === edgeId ? { ...edge, fromLabel, toLabel } : edge,
-    );
-    const nextContacts = syncRelationsFromEdges(contacts, nextEdges);
-    setEdges(nextEdges);
-    setContacts(nextContacts);
-    persistGraphToCloud(nextContacts, nextEdges, positions);
+      const nextEdges = previousEdges.map((edge) =>
+        edge.id === edgeId
+          ? { ...edge, fromLabel: edge.toLabel, toLabel: edge.fromLabel }
+          : edge,
+      );
+      const nextContacts = syncRelationsFromEdges(currentContacts, nextEdges);
+      setEdges(nextEdges);
+      setContacts(nextContacts);
+      persistGraphToCloud(nextContacts, nextEdges, currentPositions);
 
-    showToast('Vínculo actualizado.', () => {
-      const restoredContacts = syncRelationsFromEdges(contacts, previousEdges);
-      setEdges(previousEdges);
-      setContacts(restoredContacts);
-      persistGraphToCloud(restoredContacts, previousEdges, positions);
-      setStatusMessage('Se restauró el vínculo anterior.');
-    });
-  }
+      showToast('Se invirtió la dirección del vínculo.', () => {
+        const restoredContacts = syncRelationsFromEdges(currentContacts, previousEdges);
+        setEdges(previousEdges);
+        setContacts(restoredContacts);
+        persistGraphToCloud(restoredContacts, previousEdges, positionsRef.current);
+        setStatusMessage('Se restauró la dirección anterior.');
+      });
+    },
+    [persistGraphToCloud, showToast],
+  );
 
-  function handleInvertEdge(edgeId: string) {
-    const previousEdges = edges;
-    const targetEdge = edges.find((edge) => edge.id === edgeId);
-    if (!targetEdge) {
-      return;
-    }
+  const handleDeleteEdge = useCallback(
+    (edgeId: string) => {
+      const currentContacts = contactsRef.current;
+      const previousEdges = edgesRef.current;
+      const currentPositions = positionsRef.current;
+      const removedEdge = previousEdges.find((edge) => edge.id === edgeId);
+      if (!removedEdge) {
+        return;
+      }
+      const nextEdges = previousEdges.filter((edge) => edge.id !== edgeId);
+      const nextContacts = syncRelationsFromEdges(currentContacts, nextEdges);
+      const fromName = getContactFullName(contactsByIdRef.current.get(removedEdge.fromId));
+      const toName = getContactFullName(contactsByIdRef.current.get(removedEdge.toId));
 
-    const nextEdges = edges.map((edge) =>
-      edge.id === edgeId
-        ? { ...edge, fromLabel: edge.toLabel, toLabel: edge.fromLabel }
-        : edge,
-    );
-    const nextContacts = syncRelationsFromEdges(contacts, nextEdges);
-    setEdges(nextEdges);
-    setContacts(nextContacts);
-    persistGraphToCloud(nextContacts, nextEdges, positions);
+      setEdges(nextEdges);
+      setContacts(nextContacts);
+      if (activeEdgeEditIdRef.current === edgeId) {
+        setActiveEdgeEditId(null);
+      }
+      persistGraphToCloud(nextContacts, nextEdges, currentPositions);
 
-    showToast('Se invirtió la dirección del vínculo.', () => {
-      const restoredContacts = syncRelationsFromEdges(contacts, previousEdges);
-      setEdges(previousEdges);
-      setContacts(restoredContacts);
-      persistGraphToCloud(restoredContacts, previousEdges, positions);
-      setStatusMessage('Se restauró la dirección anterior.');
-    });
-  }
+      showToast(`Se eliminó el vínculo entre ${fromName} y ${toName}.`, () => {
+        const restoredContacts = syncRelationsFromEdges(currentContacts, previousEdges);
+        setEdges(previousEdges);
+        setContacts(restoredContacts);
+        persistGraphToCloud(restoredContacts, previousEdges, positionsRef.current);
+        setStatusMessage(`Se restauró el vínculo entre ${fromName} y ${toName}.`);
+      });
+    },
+    [persistGraphToCloud, showToast],
+  );
 
-  function handleDeleteEdge(edgeId: string) {
-    const removedEdge = edges.find((edge) => edge.id === edgeId);
-    if (!removedEdge) {
-      return;
-    }
-    const previousEdges = edges;
-    const nextEdges = edges.filter((edge) => edge.id !== edgeId);
-    const nextContacts = syncRelationsFromEdges(contacts, nextEdges);
-    const fromName = getContactFullName(contactsById.get(removedEdge.fromId));
-    const toName = getContactFullName(contactsById.get(removedEdge.toId));
+  const handleUpdateContact = useCallback(
+    (contactId: string, updatedContact: Contact) => {
+      const currentEdges = edgesRef.current;
+      const replaced = contactsRef.current.map((contact) =>
+        contact.id === contactId ? updatedContact : contact,
+      );
+      const nextContacts = syncRelationsFromEdges(replaced, currentEdges);
+      setContacts(nextContacts);
+      persistGraphToCloud(nextContacts, currentEdges, positionsRef.current);
+      setStatusMessage(`Se guardaron los cambios de ${getContactFullName(updatedContact)}.`);
+    },
+    [persistGraphToCloud],
+  );
 
-    setEdges(nextEdges);
-    setContacts(nextContacts);
-    if (activeEdgeEditId === edgeId) {
-      setActiveEdgeEditId(null);
-    }
-    persistGraphToCloud(nextContacts, nextEdges, positions);
-
-    showToast(`Se eliminó el vínculo entre ${fromName} y ${toName}.`, () => {
-      const restoredContacts = syncRelationsFromEdges(contacts, previousEdges);
-      setEdges(previousEdges);
-      setContacts(restoredContacts);
-      persistGraphToCloud(restoredContacts, previousEdges, positions);
-      setStatusMessage(`Se restauró el vínculo entre ${fromName} y ${toName}.`);
-    });
-  }
-
-  function handleUpdateContact(contactId: string, updatedContact: Contact) {
-    const replaced = contacts.map((contact) =>
-      contact.id === contactId ? updatedContact : contact,
-    );
-    const nextContacts = syncRelationsFromEdges(replaced, edges);
-    setContacts(nextContacts);
-    persistGraphToCloud(nextContacts, edges, positions);
-    setStatusMessage(`Se guardaron los cambios de ${getContactFullName(updatedContact)}.`);
-  }
-
-  function handleUpdateContactPhoto(contactId: string, photoBase64: string) {
-    const target = contactsById.get(contactId);
-    if (!target) {
-      return;
-    }
-    const sanitizedPhoto = sanitizeContactPhotoBase64(photoBase64);
-    if (!sanitizedPhoto) {
-      setErrorMessage('Formato de imagen no válido.');
-      return;
-    }
-    const nextContacts = contacts.map((contact) =>
-      contact.id === contactId
-        ? { ...contact, photoBase64: sanitizedPhoto, photoUrl: null, photoRemoved: false }
-        : contact,
-    );
-    setContacts(nextContacts);
-    persistGraphToCloud(nextContacts, edges, positions);
-    setStatusMessage(`Foto actualizada para ${getContactFullName(target)}.`);
-  }
+  const handleUpdateContactPhoto = useCallback(
+    (contactId: string, photoBase64: string) => {
+      const target = contactsByIdRef.current.get(contactId);
+      if (!target) {
+        return;
+      }
+      const sanitizedPhoto = sanitizeContactPhotoBase64(photoBase64);
+      if (!sanitizedPhoto) {
+        setErrorMessage('Formato de imagen no válido.');
+        return;
+      }
+      const nextContacts = contactsRef.current.map((contact) =>
+        contact.id === contactId
+          ? { ...contact, photoBase64: sanitizedPhoto, photoUrl: null, photoRemoved: false }
+          : contact,
+      );
+      setContacts(nextContacts);
+      persistGraphToCloud(nextContacts, edgesRef.current, positionsRef.current);
+      setStatusMessage(`Foto actualizada para ${getContactFullName(target)}.`);
+    },
+    [persistGraphToCloud],
+  );
 
   const handleProcessContactPhotoFile = useCallback(
     async (contactId: string, file: File) => {
@@ -1013,7 +1065,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
           setStatusMessage(`Foto actualizada para ${getContactFullName(target)}.`);
         }
 
-        persistGraphToCloud(nextContacts, edges, positions);
+        persistGraphToCloud(nextContacts, edgesRef.current, positionsRef.current);
       } catch (error) {
         if (cropped && isGoogleTokenExpiredError(error)) {
           const pendingContact: Contact = {
@@ -1053,46 +1105,48 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
       activeSource,
       contacts,
       contactsById,
-      edges,
       googleClientId,
       persistGraphToCloud,
-      positions,
     ],
   );
 
-  function handleRemoveContactPhoto(contactId: string) {
-    const target = contactsById.get(contactId);
-    if (!target) {
-      return;
-    }
-    const previousPhotoBase64 = target.photoBase64;
-    const previousPhotoUrl = target.photoUrl;
-    const previousPhotoRemoved = target.photoRemoved;
+  const handleRemoveContactPhoto = useCallback(
+    (contactId: string) => {
+      const target = contactsByIdRef.current.get(contactId);
+      if (!target) {
+        return;
+      }
+      const previousPhotoBase64 = target.photoBase64;
+      const previousPhotoUrl = target.photoUrl;
+      const previousPhotoRemoved = target.photoRemoved;
 
-    const nextContacts = contacts.map((contact) =>
-      contact.id === contactId
-        ? { ...contact, photoBase64: null, photoUrl: null, photoRemoved: true }
-        : contact,
-    );
-    setContacts(nextContacts);
-    persistGraphToCloud(nextContacts, edges, positions);
-
-    showToast(`Se quitó la foto de ${getContactFullName(target)}.`, () => {
-      const restoredContacts = contacts.map((contact) =>
+      const currentContacts = contactsRef.current;
+      const nextContacts = currentContacts.map((contact) =>
         contact.id === contactId
-          ? {
-              ...contact,
-              photoBase64: previousPhotoBase64,
-              photoUrl: previousPhotoUrl,
-              photoRemoved: previousPhotoRemoved,
-            }
+          ? { ...contact, photoBase64: null, photoUrl: null, photoRemoved: true }
           : contact,
       );
-      setContacts(restoredContacts);
-      persistGraphToCloud(restoredContacts, edges, positions);
-      setStatusMessage(`Se restauró la foto de ${getContactFullName(target)}.`);
-    });
-  }
+      setContacts(nextContacts);
+      persistGraphToCloud(nextContacts, edgesRef.current, positionsRef.current);
+
+      showToast(`Se quitó la foto de ${getContactFullName(target)}.`, () => {
+        const restoredContacts = contactsRef.current.map((contact) =>
+          contact.id === contactId
+            ? {
+                ...contact,
+                photoBase64: previousPhotoBase64,
+                photoUrl: previousPhotoUrl,
+                photoRemoved: previousPhotoRemoved,
+              }
+            : contact,
+        );
+        setContacts(restoredContacts);
+        persistGraphToCloud(restoredContacts, edgesRef.current, positionsRef.current);
+        setStatusMessage(`Se restauró la foto de ${getContactFullName(target)}.`);
+      });
+    },
+    [persistGraphToCloud, showToast],
+  );
 
   const handleReceiveCapturedProfile = useCallback((capture: CapturedProfilePayload) => {
     setErrorMessage('');
@@ -1170,7 +1224,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
 
         latestSocialLinksRef.current = nextSocialLinks;
         setSocialLinks(nextSocialLinks);
-        persistGraphToCloud(contacts, edges, positions, nextSocialLinks);
+        persistGraphToCloud(contacts, edgesRef.current, positionsRef.current, nextSocialLinks);
         setSelectedContactId(contactId);
         setPendingCaptures((current) => {
           const remaining = current.filter((item) => item.id !== capture.id);
@@ -1203,9 +1257,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
       activePhotoUserId,
       contacts,
       contactsById,
-      edges,
       persistGraphToCloud,
-      positions,
       showToast,
       socialLinks,
     ],
@@ -1263,7 +1315,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
           setGoogleTokenExpired(false);
         }
 
-        persistGraphToCloud(nextContacts, edges, positions, nextSocialLinks);
+        persistGraphToCloud(nextContacts, edgesRef.current, positionsRef.current, nextSocialLinks);
         setSelectedContactId(contactId);
         setPendingCaptures((current) => {
           const remaining = current.filter((item) => item.id !== capture.id);
@@ -1300,11 +1352,9 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
       activeSource,
       contacts,
       contactsById,
-      edges,
       googleClientId,
       handleSaveCapturedProfileAsCandidate,
       persistGraphToCloud,
-      positions,
       showToast,
       socialLinks,
     ],
@@ -1382,7 +1432,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
           return { ...current, [contactId]: remaining };
         });
 
-        persistGraphToCloud(nextContacts, edges, positions);
+        persistGraphToCloud(nextContacts, edgesRef.current, positionsRef.current);
         showToast(
           uploadedToGoogle
             ? `Foto candidata aplicada en Google Contacts para ${getContactFullName(target)}.`
@@ -1409,10 +1459,8 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
       candidatePhotosByContact,
       contacts,
       contactsById,
-      edges,
       googleClientId,
       persistGraphToCloud,
-      positions,
       showToast,
     ],
   );
@@ -1595,42 +1643,50 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     setStatusMessage('Sugerencia descartada sin modificar el contacto.');
   }
 
-  function handleRemoveSocialLink(contactId: string, targetLink: VerifiedSocialLink) {
-    const targetContact = contactsById.get(contactId);
-    if (!targetContact) {
-      return;
-    }
-    const previousSocialLinks = socialLinks;
-    const currentList = socialLinks[contactId] ?? [];
-    const remaining = currentList.filter(
-      (item) =>
-        !(
-          item.platform === targetLink.platform &&
-          item.handle === targetLink.handle &&
-          item.url === targetLink.url
-        ),
-    );
+  const handleRemoveSocialLink = useCallback(
+    (contactId: string, targetLink: VerifiedSocialLink) => {
+      const targetContact = contactsByIdRef.current.get(contactId);
+      if (!targetContact) {
+        return;
+      }
+      const previousSocialLinks = latestSocialLinksRef.current;
+      const currentList = previousSocialLinks[contactId] ?? [];
+      const remaining = currentList.filter(
+        (item) =>
+          !(
+            item.platform === targetLink.platform &&
+            item.handle === targetLink.handle &&
+            item.url === targetLink.url
+          ),
+      );
 
-    const nextSocialLinks: VerifiedSocialLinksMap = { ...socialLinks };
-    if (remaining.length > 0) {
-      nextSocialLinks[contactId] = remaining;
-    } else {
-      delete nextSocialLinks[contactId];
-    }
+      const nextSocialLinks: VerifiedSocialLinksMap = { ...previousSocialLinks };
+      if (remaining.length > 0) {
+        nextSocialLinks[contactId] = remaining;
+      } else {
+        delete nextSocialLinks[contactId];
+      }
 
-    latestSocialLinksRef.current = nextSocialLinks;
-    setSocialLinks(nextSocialLinks);
-    persistGraphToCloud(contacts, edges, positions, nextSocialLinks);
+      latestSocialLinksRef.current = nextSocialLinks;
+      setSocialLinks(nextSocialLinks);
+      persistGraphToCloud(contactsRef.current, edgesRef.current, positionsRef.current, nextSocialLinks);
 
-    const platformLabel = getSocialPlatformLabel(targetLink.platform);
-    const contactName = getContactFullName(targetContact);
-    showToast(`Se quitó ${platformLabel} de ${contactName}.`, () => {
-      latestSocialLinksRef.current = previousSocialLinks;
-      setSocialLinks(previousSocialLinks);
-      persistGraphToCloud(contacts, edges, positions, previousSocialLinks);
-      setStatusMessage(`Se restauró ${platformLabel} en ${contactName}.`);
-    });
-  }
+      const platformLabel = getSocialPlatformLabel(targetLink.platform);
+      const contactName = getContactFullName(targetContact);
+      showToast(`Se quitó ${platformLabel} de ${contactName}.`, () => {
+        latestSocialLinksRef.current = previousSocialLinks;
+        setSocialLinks(previousSocialLinks);
+        persistGraphToCloud(
+          contactsRef.current,
+          edgesRef.current,
+          positionsRef.current,
+          previousSocialLinks,
+        );
+        setStatusMessage(`Se restauró ${platformLabel} en ${contactName}.`);
+      });
+    },
+    [persistGraphToCloud, showToast],
+  );
 
   async function handleArchiveSocialAvatar(
     contactId: string,

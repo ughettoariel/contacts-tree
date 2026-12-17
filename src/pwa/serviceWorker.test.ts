@@ -317,4 +317,46 @@ describe('public/sw.js runtime caching and security behavior', () => {
         ?.entries.has('https://contacts-tree.vercel.app/assets/private.js'),
     ).toBe(false);
   });
+
+  it('never caches HTML SPA fallback responses under /assets/ or static asset keys and avoids resolving undefined offline', async () => {
+    const htmlFallbackResponse = createMockResponse('<!doctype html><html>spa</html>', {
+      status: 200,
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(htmlFallbackResponse)
+      .mockRejectedValueOnce(new Error('offline'));
+
+    const harness = createServiceWorkerHarness(fetchMock);
+
+    // Missing hashed asset rewritten to /index.html by Vercel SPA fallback must not poison /assets/ cache.
+    const rewrittenAsset = harness.dispatchFetch({
+      url: 'https://contacts-tree.vercel.app/assets/stale-chunk-999.js',
+      destination: 'script',
+    });
+    await rewrittenAsset.responsePromise;
+    expect(
+      harness.cacheStores
+        .get('contacts-tree-assets-v2')
+        ?.entries.has('https://contacts-tree.vercel.app/assets/stale-chunk-999.js'),
+    ).toBe(false);
+
+    // Uncached static asset failing offline must either reject or resolve to a valid Response, never undefined.
+    const uncachedOfflineIcon = harness.dispatchFetch({
+      url: 'https://contacts-tree.vercel.app/icons/icon-maskable-512.png',
+      destination: 'image',
+    });
+    expect(uncachedOfflineIcon.intercepted).toBe(true);
+    let resolvedValue: unknown = null;
+    let rejected = false;
+    try {
+      resolvedValue = await uncachedOfflineIcon.responsePromise;
+    } catch {
+      rejected = true;
+    }
+    if (!rejected) {
+      expect(resolvedValue).toBeInstanceOf(Response);
+    }
+  });
 });

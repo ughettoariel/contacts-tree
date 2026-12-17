@@ -50,10 +50,20 @@ function shouldBypassCache(request, requestUrl) {
   if (request.cache === 'no-store') {
     return true;
   }
-  if (request.headers && typeof request.headers.has === 'function' && request.headers.has('authorization')) {
+  if (
+    request.headers &&
+    typeof request.headers.has === 'function' &&
+    request.headers.has('authorization')
+  ) {
     return true;
   }
   return false;
+}
+
+function readContentType(response) {
+  return response && response.headers && typeof response.headers.get === 'function'
+    ? String(response.headers.get('content-type') || '').toLowerCase()
+    : '';
 }
 
 function isCacheableStaticResponse(response) {
@@ -68,6 +78,25 @@ function isCacheableStaticResponse(response) {
     return false;
   }
   return true;
+}
+
+// Reject HTML SPA fallback responses from being cached under /assets/* or other non-navigation static keys.
+function isCacheableNonHtmlStaticResponse(response) {
+  if (!isCacheableStaticResponse(response)) {
+    return false;
+  }
+  const contentType = readContentType(response);
+  if (contentType.includes('text/html') || contentType.includes('application/xhtml+xml')) {
+    return false;
+  }
+  return true;
+}
+
+function createOfflineResponse() {
+  return new Response('Sin conexión. Abrí Contacts Tree cuando recuperes internet.', {
+    status: 503,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  });
 }
 
 async function trimCache(cacheName, maxEntries) {
@@ -89,15 +118,17 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((cacheNames) =>
-      Promise.all(
-        cacheNames
-          .filter((name) => !ACTIVE_CACHE_NAMES.includes(name))
-          .map((name) => caches.delete(name)),
-      ),
-    ),
+    caches
+      .keys()
+      .then((cacheNames) =>
+        Promise.all(
+          cacheNames
+            .filter((name) => !ACTIVE_CACHE_NAMES.includes(name))
+            .map((name) => caches.delete(name)),
+        ),
+      )
+      .then(() => self.clients.claim()),
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -117,11 +148,11 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const contentType =
-            response.headers && typeof response.headers.get === 'function'
-              ? String(response.headers.get('content-type') || '').toLowerCase()
-              : '';
-          if (isCacheableStaticResponse(response) && (!contentType || contentType.includes('text/html'))) {
+          const contentType = readContentType(response);
+          if (
+            isCacheableStaticResponse(response) &&
+            (!contentType || contentType.includes('text/html'))
+          ) {
             const copy = response.clone();
             void caches.open(SHELL_CACHE_NAME).then((cache) => cache.put('/index.html', copy));
           }
@@ -129,13 +160,7 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(async () => {
           const cachedShell = await caches.match('/index.html');
-          return (
-            cachedShell ||
-            new Response('Sin conexión. Abrí Contacts Tree cuando recuperes internet.', {
-              status: 503,
-              headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-            })
-          );
+          return cachedShell || createOfflineResponse();
         }),
     );
     return;
@@ -149,12 +174,16 @@ self.addEventListener('fetch', (event) => {
         if (cachedAsset) {
           return cachedAsset;
         }
-        const networkResponse = await fetch(request);
-        if (isCacheableStaticResponse(networkResponse)) {
-          await cache.put(request, networkResponse.clone());
-          void trimCache(ASSETS_CACHE_NAME, MAX_ASSET_CACHE_ENTRIES);
+        try {
+          const networkResponse = await fetch(request);
+          if (isCacheableNonHtmlStaticResponse(networkResponse)) {
+            await cache.put(request, networkResponse.clone());
+            void trimCache(ASSETS_CACHE_NAME, MAX_ASSET_CACHE_ENTRIES);
+          }
+          return networkResponse;
+        } catch {
+          return createOfflineResponse();
         }
-        return networkResponse;
       }),
     );
     return;
@@ -174,12 +203,12 @@ self.addEventListener('fetch', (event) => {
       const cachedResponse = await cache.match(request);
       const networkFetch = fetch(request)
         .then((response) => {
-          if (isCacheableStaticResponse(response)) {
+          if (isCacheableNonHtmlStaticResponse(response)) {
             void cache.put(request, response.clone());
           }
           return response;
         })
-        .catch(() => cachedResponse);
+        .catch(() => cachedResponse || createOfflineResponse());
 
       return cachedResponse ?? networkFetch;
     }),

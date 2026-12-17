@@ -153,7 +153,14 @@ async function createRuntimeServices(config: FirebaseOptions): Promise<FirebaseR
   // Defer loading the Firestore SDK chunk until an authenticated user actually reads or writes their graph.
   let firestorePromise: Promise<Firestore> | null = null;
   const loadFirestore = () => {
-    firestorePromise ??= import('firebase/firestore').then(({ getFirestore }) => getFirestore(app));
+    if (!firestorePromise) {
+      firestorePromise = import('firebase/firestore')
+        .then(({ getFirestore }) => getFirestore(app))
+        .catch((error) => {
+          firestorePromise = null;
+          throw error;
+        });
+    }
     return firestorePromise;
   };
   const graphRepository = createFirestoreGraphRepository(loadFirestore);

@@ -340,7 +340,12 @@ export function createFirebaseFirestoreDriver(
 ): FirestoreDocumentDriver {
   let cachedSdkPromise: Promise<typeof import('firebase/firestore')> | null = null;
   const loadSdk = () => {
-    cachedSdkPromise ??= import('firebase/firestore');
+    if (!cachedSdkPromise) {
+      cachedSdkPromise = import('firebase/firestore').catch((error) => {
+        cachedSdkPromise = null;
+        throw error;
+      });
+    }
     return cachedSdkPromise;
   };
   const resolveFirestore =

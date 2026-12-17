@@ -1,9 +1,13 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
+import { App } from '../App';
 import * as core from '../core';
+import { exportContactsToVCard } from '../core';
 import { parseSocialExportFile } from '../social/exportFileLoader';
 import { createSampleGraphFixture } from '../test/fixtures';
+import { AgendaTray } from './AgendaTray';
+import { ContactInspector } from './ContactInspector';
 import { TreeCanvas } from './TreeCanvas';
 
 describe('TreeCanvas memoization and lazy ZIP parser loading', () => {
@@ -96,5 +100,78 @@ describe('TreeCanvas memoization and lazy ZIP parser loading', () => {
     expect(result.detectedPlatforms).toEqual(['instagram']);
     expect(result.profiles).toHaveLength(1);
     expect(result.profiles[0]?.handle).toBe('ana_perez');
+  });
+
+  it('does not re-render memoized AgendaTray or ContactInspector while dragging a node and skips TreeCanvas re-render on tray toggle', async () => {
+    const fixture = createSampleGraphFixture();
+    const vcfText = exportContactsToVCard(fixture.contacts);
+    const vcfFile = new File([vcfText], 'agenda.vcf', { type: 'text/vcard' });
+    Object.defineProperty(vcfFile, 'text', { value: () => Promise.resolve(vcfText) });
+
+    const agendaRenderSpy = vi.spyOn(
+      AgendaTray as unknown as { type: (...args: unknown[]) => unknown },
+      'type',
+    );
+    const inspectorRenderSpy = vi.spyOn(
+      ContactInspector as unknown as { type: (...args: unknown[]) => unknown },
+      'type',
+    );
+    const canvasRenderSpy = vi.spyOn(
+      TreeCanvas as unknown as { type: (...args: unknown[]) => unknown },
+      'type',
+    );
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Seleccionar archivo Apple vCard'), {
+      target: { files: [vcfFile] },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('13 contactos')).toBeInTheDocument();
+    });
+
+    agendaRenderSpy.mockClear();
+    inspectorRenderSpy.mockClear();
+    canvasRenderSpy.mockClear();
+
+    const viewport = document.querySelector('.canvas-viewport') as HTMLElement;
+    const nodeShell = document.querySelector('.contact-node-shell') as HTMLElement;
+    const nodeButton = nodeShell.querySelector('.contact-node') as HTMLElement;
+    const initialNodeX = nodeShell.style.getPropertyValue('--node-x');
+
+    const dispatchPointer = (
+      target: Element,
+      type: 'pointerdown' | 'pointermove' | 'pointerup',
+      clientX: number,
+      clientY: number,
+    ) => {
+      const event = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        clientX,
+        clientY,
+      });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      fireEvent(target, event);
+    };
+
+    dispatchPointer(nodeButton, 'pointerdown', 200, 200);
+    dispatchPointer(viewport, 'pointermove', 225, 215);
+    dispatchPointer(viewport, 'pointermove', 260, 240);
+    dispatchPointer(viewport, 'pointerup', 260, 240);
+
+    expect(nodeShell.style.getPropertyValue('--node-x')).not.toBe(initialNodeX);
+    expect(agendaRenderSpy).not.toHaveBeenCalled();
+    expect(inspectorRenderSpy).not.toHaveBeenCalled();
+
+    // Collapsing the Agenda tray must not re-render TreeCanvas.
+    canvasRenderSpy.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Ocultar bandeja Agenda' }));
+    expect(canvasRenderSpy).not.toHaveBeenCalled();
+
+    agendaRenderSpy.mockRestore();
+    inspectorRenderSpy.mockRestore();
+    canvasRenderSpy.mockRestore();
   });
 });

@@ -310,6 +310,15 @@ export function requestGoogleAccessToken(
     return pendingTokenPromise;
   }
 
+  // If a previous authorization request was still unsettled for another client or scope, reject it cleanly before replacing callbacks.
+  if (pendingTokenReject) {
+    const staleReject = pendingTokenReject;
+    pendingTokenPromise = null;
+    pendingTokenResolve = null;
+    pendingTokenReject = null;
+    staleReject(new Error('Se reemplazó la solicitud de autorización de Google pendiente.'));
+  }
+
   if (!tokenClient || activeClientId !== cleanClientId || activeScope !== requestedScope) {
     activeClientId = cleanClientId;
     activeScope = requestedScope;
@@ -387,11 +396,12 @@ export function requestGoogleAccessToken(
   try {
     tokenClient?.requestAccessToken({ prompt });
   } catch (error) {
-    const reject = pendingTokenReject;
     pendingTokenPromise = null;
     pendingTokenResolve = null;
     pendingTokenReject = null;
-    reject?.(error instanceof Error ? error : new Error('No se pudo iniciar la autorización de Google.'));
+    return Promise.reject(
+      error instanceof Error ? error : new Error('No se pudo iniciar la autorización de Google.'),
+    );
   }
   if (requestSettled) {
     pendingTokenPromise = null;
