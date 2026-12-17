@@ -1,0 +1,320 @@
+import type { VerifiedSocialLink } from '../adapters';
+import type {
+  Contact,
+  NodePosition,
+  NodePositionMap,
+  PendingContactDiff,
+  RelationshipEdge,
+} from '../core';
+import type { AccountSource } from '../hooks/types';
+import type { CandidateContactPhoto } from '../integrations';
+import { AgendaTray, type TrayFilter } from './AgendaTray';
+import { ContactInspector } from './ContactInspector';
+import { MobileActionsSheetContent } from './MobileActionsSheetContent';
+import { MobileBottomSheet } from './MobileBottomSheet';
+import { MobileTabBar, type MobileSheetTab } from './MobileTabBar';
+import type { SocialDialogTab } from './SocialImportDialog';
+import { TreeCanvas, type LayoutMode } from './TreeCanvas';
+
+interface MobileWorkspaceViewProps {
+  contacts: readonly Contact[];
+  contactsById: ReadonlyMap<string, Contact>;
+  edges: readonly RelationshipEdge[];
+  visibleContacts: readonly Contact[];
+  visibleEdges: readonly RelationshipEdge[];
+  visiblePositions: NodePositionMap;
+  trayContacts: readonly Contact[];
+  unlinkedCount: number;
+  noPhotoCount: number;
+  trayFilter: TrayFilter;
+  searchQuery: string;
+  selectedContact: Contact | null;
+  selectedContactSocialLinks: readonly VerifiedSocialLink[];
+  selectedContactPendingDiff: PendingContactDiff | null;
+  selectedContactCandidatePhotos: readonly CandidateContactPhoto[];
+  visibleOnCanvasIds: ReadonlySet<string>;
+  matchingIds: ReadonlySet<string> | null;
+  pendingContactIds: ReadonlySet<string>;
+  draggingTrayContactId: string | null;
+  activeEdgeEditId: string | null;
+  focusRequest: { contactId: string; nonce: number } | null;
+  datasetNonce: number;
+  layoutMode: LayoutMode;
+  coupleBranchesEnabled: boolean;
+  activeSource: AccountSource;
+  sourceLabel: string | null;
+  pendingDiffsCount: number;
+  pendingSocialSuggestionsCount: number;
+  pendingCapturesCount: number;
+  isConnectingGoogle: boolean;
+  isPushingGoogle: boolean;
+  isUploadingPhoto: boolean;
+  useGooglePhotoPipeline: boolean;
+  mobileTab: MobileSheetTab;
+  mobileActionsBadgeCount: number;
+  onSelectMobileTab: (tab: MobileSheetTab) => void;
+  onCloseMobileSheet: () => void;
+  onOpenSelectedInspector: () => void;
+  onSelectContact: (contactId: string) => void;
+  onMobileSelectTrayContact: (contactId: string) => void;
+  onTrayFilterChange: (filter: TrayFilter) => void;
+  onSearchQueryChange: (query: string) => void;
+  onBringToCanvas: (contactId: string) => void;
+  onTrayDragStart: (contactId: string) => void;
+  onTrayDragEnd: () => void;
+  onMoveNode: (contactId: string, position: NodePosition) => void;
+  onMoveNodeEnd: (contactId: string, position: NodePosition) => void;
+  onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
+  onUpdateEdge: (edgeId: string, fromLabel: string, toLabel: string) => void;
+  onInvertEdge: (edgeId: string) => void;
+  onDeleteEdge: (edgeId: string) => void;
+  onDropTrayContactOnCanvas: (contactId: string, worldPosition: NodePosition) => void;
+  onDropTrayContactOnCard: (draggedContactId: string, targetContactId: string) => void;
+  onRequestEdgeEdit: (edgeId: string | null) => void;
+  onMobileEditEdge: (edgeId: string) => void;
+  onUpdateContact: (contactId: string, updated: Contact) => void;
+  onUpdateContactPhoto: (contactId: string, photoBase64: string) => void;
+  onProcessContactPhotoFile: (contactId: string, file: File) => Promise<void>;
+  onRemoveContactPhoto: (contactId: string) => void;
+  onApplyCandidatePhoto: (contactId: string, candidateId: string) => Promise<void>;
+  onDismissCandidatePhoto: (contactId: string, candidateId: string) => void;
+  onMobileOpenExtensionCapture: () => void;
+  onRemoveSocialLink: (contactId: string, link: VerifiedSocialLink) => void;
+  onMobileOpenSocialImporter: (tab?: SocialDialogTab) => void;
+  onReportError: (message: string) => void;
+  onToggleCoupleBranches: () => void;
+  onPushGoogleDiffs: () => void;
+  onSyncGoogle: () => void;
+  onOpenSocialImporter: () => void;
+  onOpenExtensionModal: () => void;
+  onImportVCard: () => void;
+  onExportVCard: () => void;
+  onDisconnect: () => void;
+}
+
+export function MobileWorkspaceView({
+  contacts,
+  contactsById,
+  edges,
+  visibleContacts,
+  visibleEdges,
+  visiblePositions,
+  trayContacts,
+  unlinkedCount,
+  noPhotoCount,
+  trayFilter,
+  searchQuery,
+  selectedContact,
+  selectedContactSocialLinks,
+  selectedContactPendingDiff,
+  selectedContactCandidatePhotos,
+  visibleOnCanvasIds,
+  matchingIds,
+  pendingContactIds,
+  draggingTrayContactId,
+  activeEdgeEditId,
+  focusRequest,
+  datasetNonce,
+  layoutMode,
+  coupleBranchesEnabled,
+  activeSource,
+  sourceLabel,
+  pendingDiffsCount,
+  pendingSocialSuggestionsCount,
+  pendingCapturesCount,
+  isConnectingGoogle,
+  isPushingGoogle,
+  isUploadingPhoto,
+  useGooglePhotoPipeline,
+  mobileTab,
+  mobileActionsBadgeCount,
+  onSelectMobileTab,
+  onCloseMobileSheet,
+  onOpenSelectedInspector,
+  onSelectContact,
+  onMobileSelectTrayContact,
+  onTrayFilterChange,
+  onSearchQueryChange,
+  onBringToCanvas,
+  onTrayDragStart,
+  onTrayDragEnd,
+  onMoveNode,
+  onMoveNodeEnd,
+  onCreateEdge,
+  onUpdateEdge,
+  onInvertEdge,
+  onDeleteEdge,
+  onDropTrayContactOnCanvas,
+  onDropTrayContactOnCard,
+  onRequestEdgeEdit,
+  onMobileEditEdge,
+  onUpdateContact,
+  onUpdateContactPhoto,
+  onProcessContactPhotoFile,
+  onRemoveContactPhoto,
+  onApplyCandidatePhoto,
+  onDismissCandidatePhoto,
+  onMobileOpenExtensionCapture,
+  onRemoveSocialLink,
+  onMobileOpenSocialImporter,
+  onReportError,
+  onToggleCoupleBranches,
+  onPushGoogleDiffs,
+  onSyncGoogle,
+  onOpenSocialImporter,
+  onOpenExtensionModal,
+  onImportVCard,
+  onExportVCard,
+  onDisconnect,
+}: MobileWorkspaceViewProps) {
+  const selectedContactId = selectedContact?.id ?? '';
+
+  return (
+    <div className="mobile-workspace">
+      <TreeCanvas
+        visibleContacts={visibleContacts}
+        allContactsById={contactsById}
+        edges={visibleEdges}
+        positions={visiblePositions}
+        layoutMode={layoutMode}
+        coupleBranchesEnabled={coupleBranchesEnabled}
+        selectedContactId={selectedContactId}
+        matchingIds={matchingIds}
+        pendingContactIds={pendingContactIds}
+        draggingTrayContactId={draggingTrayContactId}
+        activeEdgeEditId={activeEdgeEditId}
+        focusRequest={focusRequest}
+        datasetNonce={datasetNonce}
+        totalContactCount={contacts.length}
+        isMobileLayout
+        onOpenSelectedInspector={onOpenSelectedInspector}
+        onSelectContact={onSelectContact}
+        onMoveNode={onMoveNode}
+        onMoveNodeEnd={onMoveNodeEnd}
+        onCreateEdge={onCreateEdge}
+        onUpdateEdge={onUpdateEdge}
+        onInvertEdge={onInvertEdge}
+        onDeleteEdge={onDeleteEdge}
+        onDropTrayContactOnCanvas={onDropTrayContactOnCanvas}
+        onDropTrayContactOnCard={onDropTrayContactOnCard}
+        onRequestEdgeEdit={onRequestEdgeEdit}
+      />
+
+      <MobileBottomSheet
+        isOpen={mobileTab === 'agenda'}
+        title="Agenda"
+        subtitle={`${trayContacts.length} de ${contacts.length} contactos`}
+        onClose={onCloseMobileSheet}
+      >
+        <AgendaTray
+          contacts={trayContacts}
+          totalCount={contacts.length}
+          unlinkedCount={unlinkedCount}
+          noPhotoCount={noPhotoCount}
+          trayFilter={trayFilter}
+          searchQuery={searchQuery}
+          selectedContactId={selectedContactId}
+          visibleOnCanvasIds={visibleOnCanvasIds}
+          pendingContactIds={pendingContactIds}
+          isCollapsed={false}
+          embeddedInSheet
+          onToggleCollapse={onCloseMobileSheet}
+          onTrayFilterChange={onTrayFilterChange}
+          onSearchQueryChange={onSearchQueryChange}
+          onSelectContact={onMobileSelectTrayContact}
+          onBringToCanvas={onBringToCanvas}
+          onTrayDragStart={onTrayDragStart}
+          onTrayDragEnd={onTrayDragEnd}
+        />
+      </MobileBottomSheet>
+
+      <MobileBottomSheet
+        isOpen={mobileTab === 'inspector'}
+        title="Ficha"
+        onClose={onCloseMobileSheet}
+      >
+        <ContactInspector
+          selectedContact={selectedContact}
+          allContacts={contacts}
+          allContactsById={contactsById}
+          edges={edges}
+          socialLinks={selectedContactSocialLinks}
+          pendingDiff={selectedContactPendingDiff}
+          candidatePhotos={selectedContactCandidatePhotos}
+          isGoogleConnected={activeSource === 'google'}
+          isUploadingPhoto={isUploadingPhoto}
+          embeddedInSheet
+          onSelectContact={onSelectContact}
+          onCreateEdge={onCreateEdge}
+          onDeleteEdge={onDeleteEdge}
+          onEditEdge={onMobileEditEdge}
+          onUpdateContact={onUpdateContact}
+          onUpdateContactPhoto={onUpdateContactPhoto}
+          onProcessContactPhotoFile={useGooglePhotoPipeline ? onProcessContactPhotoFile : undefined}
+          onRemoveContactPhoto={onRemoveContactPhoto}
+          onApplyCandidatePhoto={onApplyCandidatePhoto}
+          onDismissCandidatePhoto={onDismissCandidatePhoto}
+          onOpenExtensionCapture={onMobileOpenExtensionCapture}
+          onRemoveSocialLink={onRemoveSocialLink}
+          onOpenSocialImporter={onMobileOpenSocialImporter}
+          onReportError={onReportError}
+        />
+      </MobileBottomSheet>
+
+      <MobileBottomSheet
+        isOpen={mobileTab === 'actions'}
+        title={activeSource === 'google' ? 'Sincronizar y acciones' : 'Acciones'}
+        subtitle={sourceLabel ?? undefined}
+        onClose={onCloseMobileSheet}
+      >
+        <MobileActionsSheetContent
+          activeSource={activeSource}
+          coupleBranchesEnabled={coupleBranchesEnabled}
+          pendingDiffsCount={pendingDiffsCount}
+          pendingSocialSuggestionsCount={pendingSocialSuggestionsCount}
+          pendingCapturesCount={pendingCapturesCount}
+          isConnectingGoogle={isConnectingGoogle}
+          isPushingGoogle={isPushingGoogle}
+          onToggleCoupleBranches={onToggleCoupleBranches}
+          onPushGoogleDiffs={() => {
+            onSelectMobileTab('map');
+            onPushGoogleDiffs();
+          }}
+          onSyncGoogle={() => {
+            onSelectMobileTab('map');
+            onSyncGoogle();
+          }}
+          onOpenSocialImporter={() => {
+            onSelectMobileTab('map');
+            onOpenSocialImporter();
+          }}
+          onOpenExtensionModal={() => {
+            onSelectMobileTab('map');
+            onOpenExtensionModal();
+          }}
+          onImportVCard={() => {
+            onSelectMobileTab('map');
+            onImportVCard();
+          }}
+          onExportVCard={() => {
+            onSelectMobileTab('map');
+            onExportVCard();
+          }}
+          onDisconnect={() => {
+            onSelectMobileTab('map');
+            onDisconnect();
+          }}
+        />
+      </MobileBottomSheet>
+
+      <MobileTabBar
+        activeTab={mobileTab}
+        agendaBadgeCount={unlinkedCount}
+        selectedContactHasPending={Boolean(selectedContactPendingDiff)}
+        actionsBadgeCount={mobileActionsBadgeCount}
+        actionsLabel={activeSource === 'google' ? 'Sincronizar' : 'Acciones'}
+        onSelectTab={onSelectMobileTab}
+      />
+    </div>
+  );
+}

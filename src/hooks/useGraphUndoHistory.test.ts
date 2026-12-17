@@ -1,0 +1,121 @@
+import { act, renderHook } from '@testing-library/react';
+import { useRef, useState } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import type { MobileSheetTab } from '../components/MobileTabBar';
+import { createSampleGraphFixture } from '../test/fixtures';
+import { useContactsGraphState } from './useContactsGraphState';
+import { useGraphUndoHistory } from './useGraphUndoHistory';
+
+describe('useGraphUndoHistory', () => {
+  function setupHook() {
+    const fixture = createSampleGraphFixture();
+    const persistGraphToCloud = vi.fn();
+    const requestFocusOnContact = vi.fn();
+
+    const hook = renderHook(() => {
+      const state = useContactsGraphState();
+      const [mobileTab, setMobileTab] = useState<MobileSheetTab>('map');
+      const isMobileViewportRef = useRef(false);
+      const linkedContactIdsRef = useRef(
+        new Set(state.edges.flatMap((edge) => [edge.fromId, edge.toId])),
+      );
+      linkedContactIdsRef.current = new Set(
+        state.edges.flatMap((edge) => [edge.fromId, edge.toId]),
+      );
+      const visibleGraphPositionsRef = useRef(state.positions);
+      visibleGraphPositionsRef.current = state.positions;
+
+      const history = useGraphUndoHistory({
+        refs: state.refs,
+        linkedContactIdsRef,
+        visibleGraphPositionsRef,
+        isMobileViewportRef,
+        setContacts: state.setContacts,
+        setEdges: state.setEdges,
+        setPositions: state.setPositions,
+        setPinnedContactIds: state.setPinnedContactIds,
+        setSelectedContactId: state.setSelectedContactId,
+        setLayoutMode: state.setLayoutMode,
+        setActiveEdgeEditId: state.setActiveEdgeEditId,
+        setMobileTab,
+        setStatusMessage: state.setStatusMessage,
+        requestFocusOnContact,
+        persistGraphToCloud,
+      });
+
+      return { state, history, mobileTab };
+    });
+
+    act(() => {
+      hook.result.current.state.setContacts(fixture.contacts);
+      hook.result.current.state.setEdges(fixture.edges);
+      hook.result.current.state.setPositions(fixture.positions);
+      hook.result.current.state.setSelectedContactId(fixture.contacts[0].id);
+    });
+
+    return { fixture, hook, persistGraphToCloud, requestFocusOnContact };
+  }
+
+  it('creates an edge with symmetric relations and restores previous state on undo', () => {
+    const { fixture, hook, persistGraphToCloud } = setupHook();
+    const initialEdgeCount = fixture.edges.length;
+
+    act(() => {
+      hook.result.current.history.handleCreateEdge('contact-1', 'contact-13', 'friend', 'friend');
+    });
+
+    expect(hook.result.current.state.edges).toHaveLength(initialEdgeCount + 1);
+    expect(hook.result.current.history.toast?.undoLabel).toBe('Deshacer');
+    expect(persistGraphToCloud).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      hook.result.current.history.toast?.onUndo?.();
+    });
+
+    expect(hook.result.current.state.edges).toHaveLength(initialEdgeCount);
+    expect(persistGraphToCloud).toHaveBeenCalledTimes(2);
+  });
+
+  it('updates, inverts, and deletes edges with reversible undo callbacks', () => {
+    const { hook } = setupHook();
+    const targetEdge = hook.result.current.state.edges[0];
+    expect(targetEdge).toBeDefined();
+
+    act(() => {
+      hook.result.current.history.handleUpdateEdge(targetEdge.id, 'Socio', 'Socia');
+    });
+    expect(hook.result.current.state.edges.find((e) => e.id === targetEdge.id)?.fromLabel).toBe(
+      'Socio',
+    );
+
+    act(() => {
+      hook.result.current.history.handleInvertEdge(targetEdge.id);
+    });
+    expect(hook.result.current.state.edges.find((e) => e.id === targetEdge.id)?.fromLabel).toBe(
+      'Socia',
+    );
+
+    act(() => {
+      hook.result.current.history.handleDeleteEdge(targetEdge.id);
+    });
+    expect(hook.result.current.state.edges.find((e) => e.id === targetEdge.id)).toBeUndefined();
+
+    act(() => {
+      hook.result.current.history.toast?.onUndo?.();
+    });
+    expect(hook.result.current.state.edges.find((e) => e.id === targetEdge.id)).toBeDefined();
+  });
+
+  it('pins and focuses an unlinked contact when brought to canvas', () => {
+    const { hook, persistGraphToCloud, requestFocusOnContact } = setupHook();
+
+    act(() => {
+      hook.result.current.history.handleBringToCanvas('contact-13');
+    });
+
+    expect(hook.result.current.state.pinnedContactIds.has('contact-13')).toBe(true);
+    expect(hook.result.current.state.positions['contact-13']).toBeDefined();
+    expect(requestFocusOnContact).toHaveBeenCalledWith('contact-13');
+    expect(persistGraphToCloud).toHaveBeenCalledTimes(1);
+  });
+});
