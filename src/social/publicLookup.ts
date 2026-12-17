@@ -381,6 +381,10 @@ export async function archiveSocialAvatar(
     throw new Error(`No se pudo descargar el avatar público (HTTP ${response.status}).`);
   }
 
+  if (response.url && !sanitizeAllowedSocialAvatarUrl(response.url)) {
+    throw new Error('El avatar público redirigió a un origen externo no permitido.');
+  }
+
   const contentType = (response.headers.get('content-type') ?? '')
     .split(';')[0]
     .trim()

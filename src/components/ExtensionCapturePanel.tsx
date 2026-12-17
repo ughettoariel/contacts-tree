@@ -151,6 +151,7 @@ export function ExtensionCapturePanel({
                   alt={`Foto capturada de ${activeCapture.displayName}`}
                   width={72}
                   height={72}
+                  decoding="async"
                   className="capture-avatar-preview"
                 />
               ) : (

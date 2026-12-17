@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { memo, useId } from 'react';
 import { getContactFullName, type Contact } from '../core';
 import { ContactAvatar } from './ContactAvatar';
 
@@ -33,7 +33,7 @@ const FILTER_DESCRIPTIONS: Record<TrayFilter, string> = {
   all: 'Todos los contactos cargados desde tu cuenta.',
 };
 
-export function AgendaTray({
+export const AgendaTray = memo(function AgendaTray({
   contacts,
   totalCount,
   unlinkedCount,
@@ -103,6 +103,9 @@ export function AgendaTray({
           id={searchInputId}
           type="search"
           enterKeyHint="search"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           className="field-input tray-search-input"
           value={searchQuery}
           onChange={(event) => onSearchQueryChange(event.target.value)}
@@ -205,4 +208,4 @@ export function AgendaTray({
       )}
     </aside>
   );
-}
+});

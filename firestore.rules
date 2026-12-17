@@ -6,12 +6,41 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == userId;
     }
 
-    match /users/{userId} {
-      allow read, write: if isOwner(userId);
+    function isValidGraphDocument(data) {
+      return data.keys().hasOnly([
+          'schemaVersion',
+          'contacts',
+          'edges',
+          'positions',
+          'socialLinks',
+          'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'schemaVersion',
+          'contacts',
+          'edges',
+          'positions',
+          'socialLinks',
+          'updatedAt'
+        ])
+        && data.schemaVersion is int
+        && data.schemaVersion == 1
+        && data.contacts is list
+        && data.contacts.size() <= 5000
+        && data.edges is list
+        && data.edges.size() <= 10000
+        && data.positions is map
+        && data.positions.size() <= 5000
+        && data.socialLinks is map
+        && data.socialLinks.size() <= 5000
+        && data.updatedAt is string
+        && data.updatedAt.size() >= 10
+        && data.updatedAt.size() <= 64;
+    }
 
-      match /{document=**} {
-        allow read, write: if isOwner(userId);
-      }
+    match /users/{userId}/graph/main {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidGraphDocument(request.resource.data);
     }
 
     match /{document=**} {

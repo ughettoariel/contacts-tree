@@ -379,17 +379,38 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
     setCloudError('');
   }, []);
 
-  return {
-    isConfigured,
-    missingEnvKeys: isConfigured ? [] : configResult.missingKeys,
-    user,
-    syncState,
-    lastSyncedAt,
-    cloudError,
-    repositoryKind: user && cloudRepository ? cloudRepository.kind : fallbackRepository.kind,
-    clearCloudError,
-    signInWithGoogle,
-    signOut: signOutUser,
-    saveGraph,
-  };
+  const missingEnvKeys = useMemo(
+    () => (isConfigured ? [] : configResult.missingKeys),
+    [configResult.missingKeys, isConfigured],
+  );
+
+  return useMemo(
+    () => ({
+      isConfigured,
+      missingEnvKeys,
+      user,
+      syncState,
+      lastSyncedAt,
+      cloudError,
+      repositoryKind: user && cloudRepository ? cloudRepository.kind : fallbackRepository.kind,
+      clearCloudError,
+      signInWithGoogle,
+      signOut: signOutUser,
+      saveGraph,
+    }),
+    [
+      clearCloudError,
+      cloudError,
+      cloudRepository,
+      fallbackRepository.kind,
+      isConfigured,
+      lastSyncedAt,
+      missingEnvKeys,
+      saveGraph,
+      signInWithGoogle,
+      signOutUser,
+      syncState,
+      user,
+    ],
+  );
 }

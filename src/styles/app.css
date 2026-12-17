@@ -801,6 +801,8 @@ textarea {
   border: 1px solid transparent;
   background: var(--bg-canvas);
   cursor: grab;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 3.5rem;
   transition:
     border-color 140ms var(--ease),
     background-color 140ms var(--ease),
@@ -2025,6 +2027,8 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 10px 14px;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 7.5rem;
 }
 
 .social-queue-meta {

@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -16,6 +17,7 @@ import {
   getContactFullName,
   getRelationInfo,
   type Contact,
+  type CoupleBranchGeometry,
   type NodePosition,
   type NodePositionMap,
   type RelationshipEdge,
@@ -87,8 +89,310 @@ const DEFAULT_VIEWPORT_WIDTH = 760;
 const DEFAULT_VIEWPORT_HEIGHT = 560;
 const CARD_HALF_WIDTH = 92;
 const CARD_HALF_HEIGHT = 32;
+const EMPTY_COUPLE_TOPOLOGY = {
+  branches: [] as ReturnType<typeof findCoupleBranches>['branches'],
+  consumedEdgeIds: new Set<string>(),
+};
 
-export function TreeCanvas({
+interface DirectEdgeGeometry {
+  edge: RelationshipEdge;
+  pathData: string;
+  labelPoint: NodePosition;
+  relationLabel: string;
+  relationCategory: ReturnType<typeof getRelationInfo>['category'];
+  strokeColor: string;
+  fromName: string;
+  toName: string;
+  touchesSelected: boolean;
+}
+
+interface CanvasWorldContentProps {
+  visibleContacts: readonly Contact[];
+  allContactsById: ReadonlyMap<string, Contact>;
+  edgesCount: number;
+  positions: NodePositionMap;
+  selectedContactId: string;
+  matchingIds: ReadonlySet<string> | null;
+  pendingContactIds?: ReadonlySet<string>;
+  activeEdgeEditId: string | null;
+  trayDropTargetId: string | null;
+  connectingFromId: string | null;
+  draggingNodeId: string | null;
+  wireDrag: WireDragState | null;
+  coupleGeometries: readonly CoupleBranchGeometry[];
+  directEdgeGeometries: readonly DirectEdgeGeometry[];
+  onOpenEdgePopover: (edge: RelationshipEdge, customAnchor?: NodePosition) => void;
+  onCardDragOver: (event: DragEvent<HTMLDivElement>, targetContactId: string) => void;
+  onCardDragLeave: (targetContactId: string) => void;
+  onCardDrop: (event: DragEvent<HTMLDivElement>, targetContactId: string) => void;
+  onNodePointerDown: (event: ReactPointerEvent<HTMLButtonElement>, contactId: string) => void;
+  onNodeClick: (contactId: string) => void;
+  onPortPointerDown: (event: ReactPointerEvent<HTMLButtonElement>, contactId: string) => void;
+  onPortClick: (event: React.MouseEvent<HTMLButtonElement>, contactId: string) => void;
+}
+
+const CanvasWorldContent = memo(function CanvasWorldContent({
+  visibleContacts,
+  allContactsById,
+  edgesCount,
+  positions,
+  selectedContactId,
+  matchingIds,
+  pendingContactIds,
+  activeEdgeEditId,
+  trayDropTargetId,
+  connectingFromId,
+  draggingNodeId,
+  wireDrag,
+  coupleGeometries,
+  directEdgeGeometries,
+  onOpenEdgePopover,
+  onCardDragOver,
+  onCardDragLeave,
+  onCardDrop,
+  onNodePointerDown,
+  onNodeClick,
+  onPortPointerDown,
+  onPortClick,
+}: CanvasWorldContentProps) {
+  const hasSelectedContact = Boolean(selectedContactId && allContactsById.has(selectedContactId));
+  const wireOriginPoint = wireDrag ? (positions[wireDrag.fromId] ?? null) : null;
+  const wireTargetPoint =
+    wireDrag?.hoverTargetId && positions[wireDrag.hoverTargetId]
+      ? positions[wireDrag.hoverTargetId]
+      : (wireDrag?.pointerWorld ?? null);
+
+  return (
+    <>
+      <svg
+        className="edges-svg"
+        role="img"
+        aria-label={`Red de ${visibleContacts.length} contactos y ${edgesCount} vínculos`}
+        width={1}
+        height={1}
+      >
+        {coupleGeometries.map((geometry) => {
+          const isHighlighted = Boolean(
+            hasSelectedContact &&
+              (geometry.branch.partnerA === selectedContactId ||
+                geometry.branch.partnerB === selectedContactId ||
+                geometry.branch.childIds.includes(selectedContactId)),
+          );
+          const stateClass = isHighlighted
+            ? 'is-highlighted'
+            : hasSelectedContact
+              ? 'is-dimmed'
+              : '';
+
+          return (
+            <g key={geometry.branch.partnerEdge.id} className={`edge-group ${stateClass}`}>
+              <path
+                d={geometry.partnerPath}
+                className="edge-hit-path"
+                onClick={() =>
+                  onOpenEdgePopover(geometry.branch.partnerEdge, geometry.partnerLabelPoint)
+                }
+              />
+              <path
+                d={geometry.partnerPath}
+                stroke={EDGE_COLORS.partner}
+                className="edge-path"
+              />
+              <path
+                d={geometry.familyPath}
+                className="edge-hit-path"
+                onClick={() =>
+                  onOpenEdgePopover(geometry.branch.sampleChildEdge, geometry.familyLabelPoint)
+                }
+              />
+              <path
+                d={geometry.familyPath}
+                stroke={EDGE_COLORS.family}
+                className="edge-path"
+              />
+              <circle
+                cx={geometry.hubPoint.x}
+                cy={geometry.hubPoint.y}
+                r={5.5}
+                className="couple-hub"
+              />
+            </g>
+          );
+        })}
+
+        {directEdgeGeometries.map((item) => {
+          const stateClass = item.touchesSelected
+            ? 'is-highlighted'
+            : hasSelectedContact
+              ? 'is-dimmed'
+              : '';
+
+          return (
+            <g key={item.edge.id} className={`edge-group ${stateClass}`}>
+              <path
+                d={item.pathData}
+                className="edge-hit-path"
+                onClick={() => onOpenEdgePopover(item.edge, item.labelPoint)}
+              />
+              <path d={item.pathData} stroke={item.strokeColor} className="edge-path" />
+            </g>
+          );
+        })}
+
+        {wireOriginPoint && wireTargetPoint ? (
+          <path
+            d={`M ${wireOriginPoint.x} ${wireOriginPoint.y} L ${wireTargetPoint.x} ${wireTargetPoint.y}`}
+            className="wire-preview-path"
+          />
+        ) : null}
+      </svg>
+
+      <div className="edge-pills-layer">
+        {coupleGeometries.map((geometry) => {
+          const partnerAName = getContactFullName(allContactsById.get(geometry.branch.partnerA));
+          const partnerBName = getContactFullName(allContactsById.get(geometry.branch.partnerB));
+          const isHighlighted = Boolean(
+            hasSelectedContact &&
+              (geometry.branch.partnerA === selectedContactId ||
+                geometry.branch.partnerB === selectedContactId ||
+                geometry.branch.childIds.includes(selectedContactId)),
+          );
+          const isDimmed = Boolean(hasSelectedContact && !isHighlighted);
+
+          return (
+            <div key={geometry.branch.partnerEdge.id}>
+              <button
+                type="button"
+                className={`edge-pill-btn edge-pill-partner ${isDimmed ? 'is-dimmed' : ''}`}
+                aria-label={`Editar vínculo ${geometry.partnerLabel} entre ${partnerAName} y ${partnerBName}`}
+                style={
+                  {
+                    '--pill-x': `${geometry.partnerLabelPoint.x}px`,
+                    '--pill-y': `${geometry.partnerLabelPoint.y}px`,
+                  } as CSSProperties
+                }
+                onClick={() =>
+                  onOpenEdgePopover(geometry.branch.partnerEdge, geometry.partnerLabelPoint)
+                }
+              >
+                {geometry.partnerLabel}
+              </button>
+              <button
+                type="button"
+                className={`edge-pill-btn edge-pill-family ${isDimmed ? 'is-dimmed' : ''}`}
+                aria-label={`Editar vínculo familiar ${geometry.familyLabel} de ${partnerAName} y ${partnerBName}`}
+                style={
+                  {
+                    '--pill-x': `${geometry.familyLabelPoint.x}px`,
+                    '--pill-y': `${geometry.familyLabelPoint.y}px`,
+                  } as CSSProperties
+                }
+                onClick={() =>
+                  onOpenEdgePopover(geometry.branch.sampleChildEdge, geometry.familyLabelPoint)
+                }
+              >
+                {geometry.familyLabel}
+              </button>
+            </div>
+          );
+        })}
+
+        {directEdgeGeometries.map((item) => {
+          const isDimmed = Boolean(hasSelectedContact && !item.touchesSelected);
+          return (
+            <button
+              key={item.edge.id}
+              type="button"
+              className={`edge-pill-btn edge-pill-${item.relationCategory} ${
+                isDimmed ? 'is-dimmed' : ''
+              } ${activeEdgeEditId === item.edge.id ? 'is-active' : ''}`}
+              aria-label={`Editar vínculo ${item.relationLabel} entre ${item.fromName} y ${item.toName}`}
+              style={
+                {
+                  '--pill-x': `${item.labelPoint.x}px`,
+                  '--pill-y': `${item.labelPoint.y}px`,
+                } as CSSProperties
+              }
+              onClick={() => onOpenEdgePopover(item.edge, item.labelPoint)}
+            >
+              {item.relationLabel}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="nodes-layer">
+        {visibleContacts.map((contact) => {
+          const position = positions[contact.id];
+          if (!position) {
+            return null;
+          }
+          const isSelected = contact.id === selectedContactId;
+          const isDimmed = Boolean(matchingIds && !matchingIds.has(contact.id));
+          const hasPending = Boolean(pendingContactIds?.has(contact.id));
+          const isDropTarget =
+            trayDropTargetId === contact.id || wireDrag?.hoverTargetId === contact.id;
+          const isConnectingSource =
+            connectingFromId === contact.id || wireDrag?.fromId === contact.id;
+          const isDragging = draggingNodeId === contact.id;
+          const contactName = getContactFullName(contact);
+
+          return (
+            <div
+              key={contact.id}
+              data-contact-id={contact.id}
+              className={`contact-node-shell ${isSelected ? 'is-selected' : ''} ${
+                isDimmed ? 'is-dimmed' : ''
+              } ${hasPending ? 'is-pending' : ''} ${isDropTarget ? 'is-drop-target' : ''} ${
+                isConnectingSource ? 'is-connecting-source' : ''
+              } ${isDragging ? 'is-dragging' : ''}`}
+              style={
+                {
+                  '--node-x': `${position.x}px`,
+                  '--node-y': `${position.y}px`,
+                } as CSSProperties
+              }
+              onDragOver={(event) => onCardDragOver(event, contact.id)}
+              onDragLeave={() => onCardDragLeave(contact.id)}
+              onDrop={(event) => onCardDrop(event, contact.id)}
+            >
+              <button
+                type="button"
+                className="contact-node"
+                aria-pressed={isSelected}
+                onPointerDown={(event) => onNodePointerDown(event, contact.id)}
+                onClick={() => onNodeClick(contact.id)}
+              >
+                <ContactAvatar contact={contact} size="sm" />
+                <span className="contact-node-text">
+                  <span className="contact-node-name">{contactName}</span>
+                  <span className="contact-node-role">
+                    {hasPending
+                      ? 'Pendiente de sincronizar'
+                      : contact.jobTitle || contact.organizationName || 'Contacto'}
+                  </span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="node-connect-port"
+                aria-label={`Conectar a ${contactName} con otro contacto`}
+                aria-pressed={connectingFromId === contact.id}
+                onPointerDown={(event) => onPortPointerDown(event, contact.id)}
+                onClick={(event) => onPortClick(event, contact.id)}
+              >
+                +
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+});
+
+export const TreeCanvas = memo(function TreeCanvas({
   visibleContacts,
   allContactsById,
   edges,
@@ -182,21 +486,77 @@ export function TreeCanvas({
 
   const selectedContact = allContactsById.get(selectedContactId) ?? null;
 
-  const coupleRenderData = useMemo(() => {
+  const positionsRef = useRef(positions);
+  positionsRef.current = positions;
+  const allContactsByIdRef = useRef(allContactsById);
+  allContactsByIdRef.current = allContactsById;
+  const draggingTrayContactIdRef = useRef(draggingTrayContactId);
+  draggingTrayContactIdRef.current = draggingTrayContactId;
+  const connectingFromIdRef = useRef(connectingFromId);
+  connectingFromIdRef.current = connectingFromId;
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+
+  // Separate topology detection from coordinate geometry so dragging nodes or selecting contacts never re-runs findCoupleBranches.
+  const coupleTopology = useMemo(() => {
     if (!coupleBranchesEnabled) {
-      return { geometries: [], consumedEdgeIds: new Set<string>() };
+      return EMPTY_COUPLE_TOPOLOGY;
     }
-    const result = findCoupleBranches(visibleContacts, edges);
-    const geometries = result.branches
-      .map((branch) => computeCoupleBranchGeometry(branch, positions, selectedContactId))
-      .filter((geometry): geometry is NonNullable<typeof geometry> => Boolean(geometry));
-    return { geometries, consumedEdgeIds: result.consumedEdgeIds };
-  }, [coupleBranchesEnabled, edges, positions, selectedContactId, visibleContacts]);
+    return findCoupleBranches(visibleContacts, edges);
+  }, [coupleBranchesEnabled, edges, visibleContacts]);
+
+  const coupleGeometries = useMemo(
+    () =>
+      coupleTopology.branches
+        .map((branch) => computeCoupleBranchGeometry(branch, positions, selectedContactId))
+        .filter((geometry): geometry is NonNullable<typeof geometry> => Boolean(geometry)),
+    [coupleTopology.branches, positions, selectedContactId],
+  );
 
   const directEdges = useMemo(
-    () => edges.filter((edge) => !coupleRenderData.consumedEdgeIds.has(edge.id)),
-    [coupleRenderData.consumedEdgeIds, edges],
+    () => edges.filter((edge) => !coupleTopology.consumedEdgeIds.has(edge.id)),
+    [coupleTopology.consumedEdgeIds, edges],
   );
+
+  const directEdgeGeometries = useMemo<DirectEdgeGeometry[]>(() => {
+    const items: DirectEdgeGeometry[] = [];
+    for (const edge of directEdges) {
+      const start = positions[edge.fromId];
+      const end = positions[edge.toId];
+      if (!start || !end) {
+        continue;
+      }
+      const deltaX = end.x - start.x;
+      const deltaY = end.y - start.y;
+      const distance = Math.hypot(deltaX, deltaY) || 1;
+      const midX = (start.x + end.x) / 2;
+      const midY = (start.y + end.y) / 2;
+      const curveOffset = Math.min(34, distance * 0.12);
+      const controlX = Math.round((midX + (-deltaY / distance) * curveOffset) * 10) / 10;
+      const controlY = Math.round((midY + (deltaX / distance) * curveOffset) * 10) / 10;
+      const labelX = Math.round(0.25 * start.x + 0.5 * controlX + 0.25 * end.x);
+      const labelY = Math.round(0.25 * start.y + 0.5 * controlY + 0.25 * end.y);
+
+      const activeLabel = selectedContactId === edge.toId ? edge.toLabel : edge.fromLabel;
+      const relationInfo = getRelationInfo(activeLabel);
+      const touchesSelected = Boolean(
+        selectedContactId && (edge.fromId === selectedContactId || edge.toId === selectedContactId),
+      );
+
+      items.push({
+        edge,
+        pathData: `M ${start.x} ${start.y} Q ${controlX} ${controlY} ${end.x} ${end.y}`,
+        labelPoint: { x: labelX, y: labelY },
+        relationLabel: relationInfo.label,
+        relationCategory: relationInfo.category,
+        strokeColor: EDGE_COLORS[relationInfo.category],
+        fromName: getContactFullName(allContactsById.get(edge.fromId)),
+        toName: getContactFullName(allContactsById.get(edge.toId)),
+        touchesSelected,
+      });
+    }
+    return items;
+  }, [allContactsById, directEdges, positions, selectedContactId]);
 
   const getViewportDimensions = useCallback(() => {
     const viewport = viewportRef.current;
@@ -205,19 +565,17 @@ export function TreeCanvas({
     return { width, height };
   }, []);
 
-  const clientToWorld = useCallback(
-    (clientX: number, clientY: number): NodePosition => {
-      const rect = viewportRef.current?.getBoundingClientRect();
-      if (!rect) {
-        return { x: 480, y: 320 };
-      }
-      return {
-        x: Math.round((clientX - rect.left - transform.x) / transform.scale),
-        y: Math.round((clientY - rect.top - transform.y) / transform.scale),
-      };
-    },
-    [transform.scale, transform.x, transform.y],
-  );
+  const clientToWorld = useCallback((clientX: number, clientY: number): NodePosition => {
+    const rect = viewportRef.current?.getBoundingClientRect();
+    if (!rect) {
+      return { x: 480, y: 320 };
+    }
+    const currentTransform = transformRef.current;
+    return {
+      x: Math.round((clientX - rect.left - currentTransform.x) / currentTransform.scale),
+      y: Math.round((clientY - rect.top - currentTransform.y) / currentTransform.scale),
+    };
+  }, []);
 
   const worldToStageClamped = useCallback(
     (worldPoint: NodePosition, popoverWidth = 288, popoverHeight = 320): NodePosition => {
@@ -444,42 +802,50 @@ export function TreeCanvas({
     return closestId;
   }
 
-  function openRelationPopover(fromId: string, toId: string) {
-    if (fromId === toId) {
-      return;
-    }
-    const fromPoint = positions[fromId] ?? { x: 480, y: 320 };
-    const toPoint = positions[toId] ?? { x: 640, y: 320 };
-    onRequestEdgeEdit(null);
-    setConnectingFromId(null);
-    setPendingConnection({
-      fromId,
-      toId,
-      anchorWorld: {
-        x: Math.round((fromPoint.x + toPoint.x) / 2),
-        y: Math.round((fromPoint.y + toPoint.y) / 2),
-      },
-    });
-  }
+  const openRelationPopover = useCallback(
+    (fromId: string, toId: string) => {
+      if (fromId === toId) {
+        return;
+      }
+      const currentPositions = positionsRef.current;
+      const fromPoint = currentPositions[fromId] ?? { x: 480, y: 320 };
+      const toPoint = currentPositions[toId] ?? { x: 640, y: 320 };
+      onRequestEdgeEdit(null);
+      setConnectingFromId(null);
+      setPendingConnection({
+        fromId,
+        toId,
+        anchorWorld: {
+          x: Math.round((fromPoint.x + toPoint.x) / 2),
+          y: Math.round((fromPoint.y + toPoint.y) / 2),
+        },
+      });
+    },
+    [onRequestEdgeEdit],
+  );
 
-  function openEdgePopover(edge: RelationshipEdge, customAnchor?: NodePosition) {
-    const start = positions[edge.fromId];
-    const end = positions[edge.toId];
-    const anchorWorld =
-      customAnchor ??
-      (start && end
-        ? { x: Math.round((start.x + end.x) / 2), y: Math.round((start.y + end.y) / 2) }
-        : { x: 480, y: 320 });
+  const openEdgePopover = useCallback(
+    (edge: RelationshipEdge, customAnchor?: NodePosition) => {
+      const currentPositions = positionsRef.current;
+      const start = currentPositions[edge.fromId];
+      const end = currentPositions[edge.toId];
+      const anchorWorld =
+        customAnchor ??
+        (start && end
+          ? { x: Math.round((start.x + end.x) / 2), y: Math.round((start.y + end.y) / 2) }
+          : { x: 480, y: 320 });
 
-    setPendingConnection(null);
-    setEdgeEditAnchor({ edgeId: edge.id, point: anchorWorld });
-    onRequestEdgeEdit(edge.id);
-  }
+      setPendingConnection(null);
+      setEdgeEditAnchor({ edgeId: edge.id, point: anchorWorld });
+      onRequestEdgeEdit(edge.id);
+    },
+    [onRequestEdgeEdit],
+  );
 
-  function closeEdgePopover() {
+  const closeEdgePopover = useCallback(() => {
     setEdgeEditAnchor(null);
     onRequestEdgeEdit(null);
-  }
+  }, [onRequestEdgeEdit]);
 
   function handleCanvasPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.button !== 0) {
@@ -588,9 +954,10 @@ export function TreeCanvas({
         viewportRef.current?.setPointerCapture?.(event.pointerId);
       }
       if (drag.hasMoved) {
+        const currentScale = transformRef.current.scale;
         const nextPosition = {
-          x: Math.round(drag.originWorld.x + dx / transform.scale),
-          y: Math.round(drag.originWorld.y + dy / transform.scale),
+          x: Math.round(drag.originWorld.x + dx / currentScale),
+          y: Math.round(drag.originWorld.y + dy / currentScale),
         };
         drag.lastWorld = nextPosition;
         onMoveNode(drag.contactId, nextPosition);
@@ -682,64 +1049,79 @@ export function TreeCanvas({
     zoomBy(factor, { x: event.clientX, y: event.clientY });
   }
 
-  function handleNodePointerDown(
-    event: ReactPointerEvent<HTMLButtonElement>,
-    contactId: string,
-  ) {
-    if (event.button !== 0 || layoutMode === 'tree') {
-      return;
-    }
-    const originWorld = positions[contactId];
-    if (!originWorld) {
-      return;
-    }
-    nodeDragRef.current = {
-      contactId,
-      pointerId: event.pointerId,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
-      originWorld,
-      lastWorld: originWorld,
-      hasMoved: false,
-    };
-  }
+  const handleNodePointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLButtonElement>, contactId: string) => {
+      if (event.button !== 0 || layoutModeRef.current === 'tree') {
+        return;
+      }
+      const originWorld = positionsRef.current[contactId];
+      if (!originWorld) {
+        return;
+      }
+      nodeDragRef.current = {
+        contactId,
+        pointerId: event.pointerId,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        originWorld,
+        lastWorld: originWorld,
+        hasMoved: false,
+      };
+    },
+    [],
+  );
 
-  function handlePortPointerDown(
-    event: ReactPointerEvent<HTMLButtonElement>,
-    contactId: string,
-  ) {
-    event.stopPropagation();
-    if (event.button !== 0) {
-      return;
-    }
-    wireGestureRef.current = {
-      fromId: contactId,
-      pointerId: event.pointerId,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
-      hasDragged: false,
-    };
-  }
+  const handlePortPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLButtonElement>, contactId: string) => {
+      event.stopPropagation();
+      if (event.button !== 0) {
+        return;
+      }
+      wireGestureRef.current = {
+        fromId: contactId,
+        pointerId: event.pointerId,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        hasDragged: false,
+      };
+    },
+    [],
+  );
 
-  function handleNodeClick(contactId: string) {
-    if (suppressNextNodeClickRef.current) {
-      return;
-    }
-    if (connectingFromId && connectingFromId !== contactId) {
-      openRelationPopover(connectingFromId, contactId);
-      return;
-    }
-    onSelectContact(contactId);
-  }
+  const handlePortClick = useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>, contactId: string) => {
+      event.stopPropagation();
+      if (suppressNextPortClickRef.current) {
+        return;
+      }
+      setConnectingFromId((current) => (current === contactId ? null : contactId));
+    },
+    [],
+  );
 
-  function readDraggedTrayId(event: DragEvent<HTMLElement>): string {
+  const handleNodeClick = useCallback(
+    (contactId: string) => {
+      if (suppressNextNodeClickRef.current) {
+        return;
+      }
+      const currentConnectingFromId = connectingFromIdRef.current;
+      if (currentConnectingFromId && currentConnectingFromId !== contactId) {
+        openRelationPopover(currentConnectingFromId, contactId);
+        return;
+      }
+      onSelectContact(contactId);
+    },
+    [onSelectContact, openRelationPopover],
+  );
+
+  const readDraggedTrayId = useCallback((event: DragEvent<HTMLElement>): string => {
     return (
       event.dataTransfer.getData(TRAY_CONTACT_DRAG_MIME) ||
       event.dataTransfer.getData('text/plain') ||
-      draggingTrayContactId ||
+      draggingTrayContactIdRef.current ||
       ''
     ).trim();
-  }
+  }, []);
 
   function handleCanvasDragOver(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
@@ -761,27 +1143,39 @@ export function TreeCanvas({
     onDropTrayContactOnCanvas(contactId, dropWorld);
   }
 
-  function handleCardDragOver(event: DragEvent<HTMLDivElement>, targetContactId: string) {
-    event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = 'link';
-    if (trayDropTargetId !== targetContactId) {
-      setTrayDropTargetId(targetContactId);
-    }
-  }
+  const handleCardDragOver = useCallback(
+    (event: DragEvent<HTMLDivElement>, targetContactId: string) => {
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = 'link';
+      setTrayDropTargetId((current) => (current === targetContactId ? current : targetContactId));
+    },
+    [],
+  );
 
-  function handleCardDrop(event: DragEvent<HTMLDivElement>, targetContactId: string) {
-    event.preventDefault();
-    event.stopPropagation();
-    setIsTrayOverCanvas(false);
-    setTrayDropTargetId(null);
-    const draggedId = readDraggedTrayId(event);
-    if (!draggedId || draggedId === targetContactId || !allContactsById.has(draggedId)) {
-      return;
-    }
-    onDropTrayContactOnCard(draggedId, targetContactId);
-    openRelationPopover(draggedId, targetContactId);
-  }
+  const handleCardDragLeave = useCallback((targetContactId: string) => {
+    setTrayDropTargetId((current) => (current === targetContactId ? null : current));
+  }, []);
+
+  const handleCardDrop = useCallback(
+    (event: DragEvent<HTMLDivElement>, targetContactId: string) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setIsTrayOverCanvas(false);
+      setTrayDropTargetId(null);
+      const draggedId = readDraggedTrayId(event);
+      if (
+        !draggedId ||
+        draggedId === targetContactId ||
+        !allContactsByIdRef.current.has(draggedId)
+      ) {
+        return;
+      }
+      onDropTrayContactOnCard(draggedId, targetContactId);
+      openRelationPopover(draggedId, targetContactId);
+    },
+    [onDropTrayContactOnCard, openRelationPopover, readDraggedTrayId],
+  );
 
   const activeEdgeEdit: ActiveEdgeEdit | null = useMemo(() => {
     if (!activeEdgeEditId) {
@@ -827,12 +1221,6 @@ export function TreeCanvas({
   const connectingFromContact = connectingFromId
     ? allContactsById.get(connectingFromId) ?? null
     : null;
-
-  const wireOriginPoint = wireDrag ? positions[wireDrag.fromId] ?? null : null;
-  const wireTargetPoint =
-    wireDrag?.hoverTargetId && positions[wireDrag.hoverTargetId]
-      ? positions[wireDrag.hoverTargetId]
-      : wireDrag?.pointerWorld ?? null;
 
   const zoomPercent = Math.round(transform.scale * 100);
 
@@ -897,300 +1285,30 @@ export function TreeCanvas({
               transform: `translate3d(${transform.x}px, ${transform.y}px, 0) scale(${transform.scale})`,
             }}
           >
-            <svg
-              className="edges-svg"
-              role="img"
-              aria-label={`Red de ${visibleContacts.length} contactos y ${edges.length} vínculos`}
-              width={1}
-              height={1}
-            >
-              {coupleRenderData.geometries.map((geometry) => {
-                const isHighlighted = Boolean(
-                  selectedContact &&
-                    (geometry.branch.partnerA === selectedContact.id ||
-                      geometry.branch.partnerB === selectedContact.id ||
-                      geometry.branch.childIds.includes(selectedContact.id)),
-                );
-                const stateClass = isHighlighted
-                  ? 'is-highlighted'
-                  : selectedContact
-                    ? 'is-dimmed'
-                    : '';
-
-                return (
-                  <g
-                    key={geometry.branch.partnerEdge.id}
-                    className={`edge-group ${stateClass}`}
-                  >
-                    <path
-                      d={geometry.partnerPath}
-                      className="edge-hit-path"
-                      onClick={() =>
-                        openEdgePopover(geometry.branch.partnerEdge, geometry.partnerLabelPoint)
-                      }
-                    />
-                    <path
-                      d={geometry.partnerPath}
-                      stroke={EDGE_COLORS.partner}
-                      className="edge-path"
-                    />
-                    <path
-                      d={geometry.familyPath}
-                      className="edge-hit-path"
-                      onClick={() =>
-                        openEdgePopover(geometry.branch.sampleChildEdge, geometry.familyLabelPoint)
-                      }
-                    />
-                    <path
-                      d={geometry.familyPath}
-                      stroke={EDGE_COLORS.family}
-                      className="edge-path"
-                    />
-                    <circle
-                      cx={geometry.hubPoint.x}
-                      cy={geometry.hubPoint.y}
-                      r={5.5}
-                      className="couple-hub"
-                    />
-                  </g>
-                );
-              })}
-
-              {directEdges.map((edge) => {
-                const start = positions[edge.fromId];
-                const end = positions[edge.toId];
-                if (!start || !end) {
-                  return null;
-                }
-                const deltaX = end.x - start.x;
-                const deltaY = end.y - start.y;
-                const distance = Math.hypot(deltaX, deltaY) || 1;
-                const midX = (start.x + end.x) / 2;
-                const midY = (start.y + end.y) / 2;
-                const curveOffset = Math.min(34, distance * 0.12);
-                const controlX = midX + (-deltaY / distance) * curveOffset;
-                const controlY = midY + (deltaX / distance) * curveOffset;
-                const labelX = Math.round(0.25 * start.x + 0.5 * controlX + 0.25 * end.x);
-                const labelY = Math.round(0.25 * start.y + 0.5 * controlY + 0.25 * end.y);
-
-                const activeLabel =
-                  selectedContact?.id === edge.toId ? edge.toLabel : edge.fromLabel;
-                const relationInfo = getRelationInfo(activeLabel);
-                const strokeColor = EDGE_COLORS[relationInfo.category];
-                const touchesSelected = Boolean(
-                  selectedContact &&
-                    (edge.fromId === selectedContact.id || edge.toId === selectedContact.id),
-                );
-                const stateClass = touchesSelected
-                  ? 'is-highlighted'
-                  : selectedContact
-                    ? 'is-dimmed'
-                    : '';
-                const pathData = `M ${start.x} ${start.y} Q ${controlX} ${controlY} ${end.x} ${end.y}`;
-
-                return (
-                  <g key={edge.id} className={`edge-group ${stateClass}`}>
-                    <path
-                      d={pathData}
-                      className="edge-hit-path"
-                      onClick={() => openEdgePopover(edge, { x: labelX, y: labelY })}
-                    />
-                    <path d={pathData} stroke={strokeColor} className="edge-path" />
-                  </g>
-                );
-              })}
-
-              {wireOriginPoint && wireTargetPoint ? (
-                <path
-                  d={`M ${wireOriginPoint.x} ${wireOriginPoint.y} L ${wireTargetPoint.x} ${wireTargetPoint.y}`}
-                  className="wire-preview-path"
-                />
-              ) : null}
-            </svg>
-
-            <div className="edge-pills-layer">
-              {coupleRenderData.geometries.map((geometry) => {
-                const partnerAName = getContactFullName(
-                  allContactsById.get(geometry.branch.partnerA),
-                );
-                const partnerBName = getContactFullName(
-                  allContactsById.get(geometry.branch.partnerB),
-                );
-                const isHighlighted = Boolean(
-                  selectedContact &&
-                    (geometry.branch.partnerA === selectedContact.id ||
-                      geometry.branch.partnerB === selectedContact.id ||
-                      geometry.branch.childIds.includes(selectedContact.id)),
-                );
-                const isDimmed = Boolean(selectedContact && !isHighlighted);
-
-                return (
-                  <div key={geometry.branch.partnerEdge.id}>
-                    <button
-                      type="button"
-                      className={`edge-pill-btn edge-pill-partner ${isDimmed ? 'is-dimmed' : ''}`}
-                      aria-label={`Editar vínculo ${geometry.partnerLabel} entre ${partnerAName} y ${partnerBName}`}
-                      style={
-                        {
-                          '--pill-x': `${geometry.partnerLabelPoint.x}px`,
-                          '--pill-y': `${geometry.partnerLabelPoint.y}px`,
-                        } as CSSProperties
-                      }
-                      onClick={() =>
-                        openEdgePopover(geometry.branch.partnerEdge, geometry.partnerLabelPoint)
-                      }
-                    >
-                      {geometry.partnerLabel}
-                    </button>
-                    <button
-                      type="button"
-                      className={`edge-pill-btn edge-pill-family ${isDimmed ? 'is-dimmed' : ''}`}
-                      aria-label={`Editar vínculo familiar ${geometry.familyLabel} de ${partnerAName} y ${partnerBName}`}
-                      style={
-                        {
-                          '--pill-x': `${geometry.familyLabelPoint.x}px`,
-                          '--pill-y': `${geometry.familyLabelPoint.y}px`,
-                        } as CSSProperties
-                      }
-                      onClick={() =>
-                        openEdgePopover(geometry.branch.sampleChildEdge, geometry.familyLabelPoint)
-                      }
-                    >
-                      {geometry.familyLabel}
-                    </button>
-                  </div>
-                );
-              })}
-
-              {directEdges.map((edge) => {
-                const start = positions[edge.fromId];
-                const end = positions[edge.toId];
-                if (!start || !end) {
-                  return null;
-                }
-                const deltaX = end.x - start.x;
-                const deltaY = end.y - start.y;
-                const distance = Math.hypot(deltaX, deltaY) || 1;
-                const midX = (start.x + end.x) / 2;
-                const midY = (start.y + end.y) / 2;
-                const curveOffset = Math.min(34, distance * 0.12);
-                const controlX = midX + (-deltaY / distance) * curveOffset;
-                const controlY = midY + (deltaX / distance) * curveOffset;
-                const labelX = Math.round(0.25 * start.x + 0.5 * controlX + 0.25 * end.x);
-                const labelY = Math.round(0.25 * start.y + 0.5 * controlY + 0.25 * end.y);
-
-                const activeLabel =
-                  selectedContact?.id === edge.toId ? edge.toLabel : edge.fromLabel;
-                const relationInfo = getRelationInfo(activeLabel);
-                const fromName = getContactFullName(allContactsById.get(edge.fromId));
-                const toName = getContactFullName(allContactsById.get(edge.toId));
-                const touchesSelected = Boolean(
-                  selectedContact &&
-                    (edge.fromId === selectedContact.id || edge.toId === selectedContact.id),
-                );
-                const isDimmed = Boolean(selectedContact && !touchesSelected);
-
-                return (
-                  <button
-                    key={edge.id}
-                    type="button"
-                    className={`edge-pill-btn edge-pill-${relationInfo.category} ${
-                      isDimmed ? 'is-dimmed' : ''
-                    } ${activeEdgeEditId === edge.id ? 'is-active' : ''}`}
-                    aria-label={`Editar vínculo ${relationInfo.label} entre ${fromName} y ${toName}`}
-                    style={
-                      {
-                        '--pill-x': `${labelX}px`,
-                        '--pill-y': `${labelY}px`,
-                      } as CSSProperties
-                    }
-                    onClick={() => openEdgePopover(edge, { x: labelX, y: labelY })}
-                  >
-                    {relationInfo.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="nodes-layer">
-              {visibleContacts.map((contact) => {
-                const position = positions[contact.id];
-                if (!position) {
-                  return null;
-                }
-                const isSelected = contact.id === selectedContactId;
-                const isDimmed = Boolean(matchingIds && !matchingIds.has(contact.id));
-                const hasPending = Boolean(pendingContactIds?.has(contact.id));
-                const isDropTarget =
-                  trayDropTargetId === contact.id || wireDrag?.hoverTargetId === contact.id;
-                const isConnectingSource =
-                  connectingFromId === contact.id || wireDrag?.fromId === contact.id;
-                const isDragging = draggingNodeId === contact.id;
-                const contactName = getContactFullName(contact);
-
-                return (
-                  <div
-                    key={contact.id}
-                    data-contact-id={contact.id}
-                    className={`contact-node-shell ${isSelected ? 'is-selected' : ''} ${
-                      isDimmed ? 'is-dimmed' : ''
-                    } ${hasPending ? 'is-pending' : ''} ${isDropTarget ? 'is-drop-target' : ''} ${
-                      isConnectingSource ? 'is-connecting-source' : ''
-                    } ${isDragging ? 'is-dragging' : ''}`}
-                    style={
-                      {
-                        '--node-x': `${position.x}px`,
-                        '--node-y': `${position.y}px`,
-                      } as CSSProperties
-                    }
-                    onDragOver={(event) => handleCardDragOver(event, contact.id)}
-                    onDragLeave={() => {
-                      if (trayDropTargetId === contact.id) {
-                        setTrayDropTargetId(null);
-                      }
-                    }}
-                    onDrop={(event) => handleCardDrop(event, contact.id)}
-                  >
-                    <button
-                      type="button"
-                      className="contact-node"
-                      aria-pressed={isSelected}
-                      onPointerDown={(event) => handleNodePointerDown(event, contact.id)}
-                      onClick={() => handleNodeClick(contact.id)}
-                    >
-                      <ContactAvatar contact={contact} size="sm" />
-                      <span className="contact-node-text">
-                        <span className="contact-node-name">{contactName}</span>
-                        <span className="contact-node-role">
-                          {hasPending
-                            ? 'Pendiente de sincronizar'
-                            : contact.jobTitle || contact.organizationName || 'Contacto'}
-                        </span>
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="node-connect-port"
-                      aria-label={`Conectar a ${contactName} con otro contacto`}
-                      aria-pressed={connectingFromId === contact.id}
-                      onPointerDown={(event) => handlePortPointerDown(event, contact.id)}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        if (suppressNextPortClickRef.current) {
-                          return;
-                        }
-                        setConnectingFromId((current) =>
-                          current === contact.id ? null : contact.id,
-                        );
-                      }}
-                    >
-                      +
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+            <CanvasWorldContent
+              visibleContacts={visibleContacts}
+              allContactsById={allContactsById}
+              edgesCount={edges.length}
+              positions={positions}
+              selectedContactId={selectedContactId}
+              matchingIds={matchingIds}
+              pendingContactIds={pendingContactIds}
+              activeEdgeEditId={activeEdgeEditId}
+              trayDropTargetId={trayDropTargetId}
+              connectingFromId={connectingFromId}
+              draggingNodeId={draggingNodeId}
+              wireDrag={wireDrag}
+              coupleGeometries={coupleGeometries}
+              directEdgeGeometries={directEdgeGeometries}
+              onOpenEdgePopover={openEdgePopover}
+              onCardDragOver={handleCardDragOver}
+              onCardDragLeave={handleCardDragLeave}
+              onCardDrop={handleCardDrop}
+              onNodePointerDown={handleNodePointerDown}
+              onNodeClick={handleNodeClick}
+              onPortPointerDown={handlePortPointerDown}
+              onPortClick={handlePortClick}
+            />
           </div>
         )}
       </div>
@@ -1314,7 +1432,7 @@ export function TreeCanvas({
             <div className="canvas-hud-cluster">
               <div className="canvas-summary">
                 {visibleContacts.length} en mapa · {edges.length} vínculos ·{' '}
-                {coupleRenderData.geometries.length} ramas de pareja
+                {coupleGeometries.length} ramas de pareja
               </div>
             </div>
 
@@ -1348,4 +1466,4 @@ export function TreeCanvas({
       )}
     </main>
   );
-}
+});

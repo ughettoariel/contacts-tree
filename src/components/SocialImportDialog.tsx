@@ -11,19 +11,20 @@ import {
 } from 'react';
 import type { ArchivedPhoto, SocialPlatform, VerifiedSocialLink } from '../adapters';
 import { getContactFullName, type Contact } from '../core';
+import { parseSocialExportFile } from '../social/exportFileLoader';
+import { buildSocialMatchSuggestions } from '../social/matcher';
+import { fetchBlueskyProfile, fetchGitHubProfile } from '../social/publicLookup';
+import type {
+  ParsedSocialProfile,
+  PublicLookupPlatform,
+  PublicSocialProfile,
+  SocialMatchSuggestion,
+} from '../social/types';
 import {
-  buildSocialMatchSuggestions,
-  fetchBlueskyProfile,
-  fetchGitHubProfile,
   formatSocialBadgeText,
   getSocialPlatformLabel,
-  parseSocialExportFile,
   sanitizeHttpsProfileUrl,
-  type ParsedSocialProfile,
-  type PublicLookupPlatform,
-  type PublicSocialProfile,
-  type SocialMatchSuggestion,
-} from '../social';
+} from '../social/urlSafety';
 
 export type SocialDialogTab = 'exports' | 'lookup';
 
@@ -679,6 +680,10 @@ export function SocialImportDialog({
                   <input
                     id={`${fieldIdPrefix}-handle`}
                     type="text"
+                    enterKeyHint="search"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
                     className="field-input"
                     value={lookupHandle}
                     onChange={(event) => setLookupHandle(event.target.value)}

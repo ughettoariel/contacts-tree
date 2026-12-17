@@ -40,4 +40,10 @@ export type {
   RelationCategory,
   RelationshipEdge,
 } from './types';
-export { APPLE_RELATION_LABELS, exportContactsToVCard, parseVCardText } from './vcard';
+export {
+  APPLE_RELATION_LABELS,
+  exportContactsToVCard,
+  MAX_VCARD_CONTACTS,
+  MAX_VCARD_FILE_BYTES,
+  parseVCardText,
+} from './vcard';

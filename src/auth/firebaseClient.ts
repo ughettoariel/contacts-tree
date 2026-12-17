@@ -20,7 +20,7 @@ export interface AuthService {
 export interface FirebaseRuntimeServices {
   app: FirebaseApp;
   auth: Auth;
-  firestore: Firestore;
+  getFirestore: () => Promise<Firestore>;
   authService: AuthService;
   graphRepository: GraphRepository;
 }
@@ -140,20 +140,32 @@ let cachedServicesPromise: Promise<FirebaseRuntimeServices> | null = null;
 let cachedProjectKey = '';
 
 async function createRuntimeServices(config: FirebaseOptions): Promise<FirebaseRuntimeServices> {
-  const [{ getApps, initializeApp }, { getAuth }, { getFirestore }] = await Promise.all([
+  const [{ getApps, initializeApp }, { getAuth }] = await Promise.all([
     import('firebase/app'),
     import('firebase/auth'),
-    import('firebase/firestore'),
   ]);
 
   const existing = getApps().find((app) => app.name === FIREBASE_APP_NAME);
   const app = existing ?? initializeApp(config, FIREBASE_APP_NAME);
   const auth = getAuth(app);
-  const firestore = getFirestore(app);
   const authService = createFirebaseAuthService(auth);
-  const graphRepository = createFirestoreGraphRepository(firestore);
 
-  return { app, auth, firestore, authService, graphRepository };
+  // Defer loading the Firestore SDK chunk until an authenticated user actually reads or writes their graph.
+  let firestorePromise: Promise<Firestore> | null = null;
+  const loadFirestore = () => {
+    if (!firestorePromise) {
+      firestorePromise = import('firebase/firestore')
+        .then(({ getFirestore }) => getFirestore(app))
+        .catch((error) => {
+          firestorePromise = null;
+          throw error;
+        });
+    }
+    return firestorePromise;
+  };
+  const graphRepository = createFirestoreGraphRepository(loadFirestore);
+
+  return { app, auth, getFirestore: loadFirestore, authService, graphRepository };
 }
 
 export async function getFirebaseRuntimeServices(

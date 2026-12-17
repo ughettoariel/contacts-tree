@@ -584,4 +584,35 @@ describe('Google Contacts People API integration', () => {
     ).rejects.toBeInstanceOf(GoogleApiError);
     expect(isGoogleTokenExpired()).toBe(true);
   });
+
+  it('deduplicates concurrent OAuth token requests and settles pending requests cleanly on sign-out', async () => {
+    const callbacks: Array<(response: { access_token?: string; expires_in?: number }) => void> = [];
+    const requestSpy = vi.fn();
+    window.google = {
+      accounts: {
+        oauth2: {
+          initTokenClient: vi.fn((config) => {
+            callbacks.push(config.callback);
+            return { requestAccessToken: requestSpy };
+          }),
+          revoke: vi.fn((_token, done) => done()),
+        },
+      },
+    };
+
+    const firstPromise = requestGoogleAccessToken('client.apps.googleusercontent.com');
+    const secondPromise = requestGoogleAccessToken('client.apps.googleusercontent.com');
+    expect(firstPromise).toBe(secondPromise);
+    expect(requestSpy).toHaveBeenCalledTimes(1);
+
+    callbacks[0]?.({ access_token: 'deduped-token', expires_in: Number.NaN });
+    await expect(firstPromise).resolves.toBe('deduped-token');
+    expect(hasActiveGoogleToken()).toBe(true);
+
+    // Pending token request rejects cleanly if user signs out mid-flow.
+    const pendingBeforeSignOut = requestGoogleAccessToken('client.apps.googleusercontent.com');
+    signOutGoogle();
+    await expect(pendingBeforeSignOut).rejects.toThrow(/cerró la sesión/i);
+    expect(hasActiveGoogleToken()).toBe(false);
+  });
 });

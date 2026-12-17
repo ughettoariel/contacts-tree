@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { memo, type CSSProperties } from 'react';
 import { getContactInitials, type Contact } from '../core';
 import { getAvatarColor, getContactPhotoSource } from './avatarUtils';
 
@@ -13,7 +13,7 @@ const SIZE_PIXELS: Record<'sm' | 'md' | 'lg', number> = {
   lg: 56,
 };
 
-export function ContactAvatar({ contact, size = 'md' }: ContactAvatarProps) {
+export const ContactAvatar = memo(function ContactAvatar({ contact, size = 'md' }: ContactAvatarProps) {
   const photoSource = getContactPhotoSource(contact);
   const pixelSize = SIZE_PIXELS[size];
 
@@ -24,6 +24,8 @@ export function ContactAvatar({ contact, size = 'md' }: ContactAvatarProps) {
         alt=""
         width={pixelSize}
         height={pixelSize}
+        decoding="async"
+        loading={size === 'lg' ? 'eager' : 'lazy'}
         className={`avatar-photo avatar-photo-${size}`}
       />
     );
@@ -38,4 +40,4 @@ export function ContactAvatar({ contact, size = 'md' }: ContactAvatarProps) {
       {getContactInitials(contact)}
     </span>
   );
-}
+});
