@@ -22,6 +22,13 @@ import {
 } from '../core';
 import { TRAY_CONTACT_DRAG_MIME } from './AgendaTray';
 import { EDGE_COLORS } from './avatarUtils';
+import {
+  clampNumber,
+  computePinchTransform,
+  createPinchOrigin,
+  type PinchOrigin,
+  type ScreenPoint,
+} from './canvasGestures';
 import { ContactAvatar } from './ContactAvatar';
 import { EdgeEditPopover } from './EdgeEditPopover';
 import { RelationshipPopover } from './RelationshipPopover';
@@ -60,6 +67,8 @@ interface TreeCanvasProps {
   focusRequest: { contactId: string; nonce: number } | null;
   datasetNonce: number;
   totalContactCount: number;
+  isMobileLayout?: boolean;
+  onOpenSelectedInspector?: () => void;
   onSelectContact: (contactId: string) => void;
   onMoveNode: (contactId: string, position: NodePosition) => void;
   onMoveNodeEnd?: (contactId: string, position: NodePosition) => void;
@@ -79,10 +88,6 @@ const DEFAULT_VIEWPORT_HEIGHT = 560;
 const CARD_HALF_WIDTH = 92;
 const CARD_HALF_HEIGHT = 32;
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
 export function TreeCanvas({
   visibleContacts,
   allContactsById,
@@ -98,6 +103,8 @@ export function TreeCanvas({
   focusRequest,
   datasetNonce,
   totalContactCount,
+  isMobileLayout = false,
+  onOpenSelectedInspector,
   onSelectContact,
   onMoveNode,
   onMoveNodeEnd,
@@ -114,6 +121,8 @@ export function TreeCanvas({
   const canvasHeadingId = useId();
 
   const [transform, setTransform] = useState({ x: 40, y: 30, scale: 1 });
+  const transformRef = useRef(transform);
+  transformRef.current = transform;
   const [isPanning, setIsPanning] = useState(false);
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
   const [trayDropTargetId, setTrayDropTargetId] = useState<string | null>(null);
@@ -152,6 +161,8 @@ export function TreeCanvas({
     hasDragged: boolean;
   } | null>(null);
 
+  const activePointersRef = useRef<Map<number, ScreenPoint>>(new Map());
+  const pinchOriginRef = useRef<PinchOrigin | null>(null);
   const suppressNextNodeClickRef = useRef(false);
   const suppressNextPortClickRef = useRef(false);
 
@@ -221,8 +232,12 @@ export function TreeCanvas({
       const screenY = offsetY + worldPoint.y * transform.scale + transform.y;
 
       return {
-        x: Math.round(clamp(screenX - popoverWidth / 2, 12, Math.max(12, stageWidth - popoverWidth - 12))),
-        y: Math.round(clamp(screenY + 18, 12, Math.max(12, stageHeight - popoverHeight - 12))),
+        x: Math.round(
+          clampNumber(screenX - popoverWidth / 2, 12, Math.max(12, stageWidth - popoverWidth - 12)),
+        ),
+        y: Math.round(
+          clampNumber(screenY + 18, 12, Math.max(12, stageHeight - popoverHeight - 12)),
+        ),
       };
     },
     [transform.scale, transform.x, transform.y],
@@ -246,22 +261,27 @@ export function TreeCanvas({
 
     const boundsWidth = Math.max(260, maxX - minX);
     const boundsHeight = Math.max(200, maxY - minY);
-    const padding = width < 520 ? 16 : 30;
-    const fitScale = clamp(
-      Math.min((width - padding * 2) / boundsWidth, (height - padding * 2) / boundsHeight),
+    const horizontalPadding = width < 520 ? 20 : 34;
+    const topPadding = isMobileLayout ? 64 : 32;
+    const bottomPadding = isMobileLayout ? 86 : 68;
+    const availableWidth = Math.max(180, width - horizontalPadding * 2);
+    const availableHeight = Math.max(160, height - topPadding - bottomPadding);
+    const fitScale = clampNumber(
+      Math.min(availableWidth / boundsWidth, availableHeight / boundsHeight),
       width < 520 ? 0.34 : 0.45,
       1.15,
     );
 
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;
+    const targetCenterY = topPadding + availableHeight / 2;
 
     setTransform({
       x: Math.round(width / 2 - centerX * fitScale),
-      y: Math.round(height / 2 - centerY * fitScale),
+      y: Math.round(targetCenterY - centerY * fitScale),
       scale: Number(fitScale.toFixed(2)),
     });
-  }, [getViewportDimensions, positions, visibleContacts]);
+  }, [getViewportDimensions, isMobileLayout, positions, visibleContacts]);
 
   // Refit whenever the dataset or layout mode changes.
   useEffect(() => {
@@ -271,6 +291,9 @@ export function TreeCanvas({
   }, [datasetNonce, layoutMode]);
 
   // Refit cleanly when the canvas viewport resizes (e.g. mobile orientation or tray collapse).
+  const fitToScreenRef = useRef(fitToScreen);
+  fitToScreenRef.current = fitToScreen;
+
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport || typeof ResizeObserver === 'undefined') {
@@ -294,7 +317,7 @@ export function TreeCanvas({
       lastHeight = nextHeight;
       window.cancelAnimationFrame(frameId);
       frameId = window.requestAnimationFrame(() => {
-        fitToScreen();
+        fitToScreenRef.current();
       });
     });
 
@@ -303,7 +326,53 @@ export function TreeCanvas({
       window.cancelAnimationFrame(frameId);
       observer.disconnect();
     };
-  }, [fitToScreen]);
+  }, []);
+
+  // Reclaim pointers released outside the canvas viewport so ghost pointers never trigger pinch zoom or stale drags.
+  useEffect(() => {
+    function handleWindowPointerRelease(event: PointerEvent) {
+      if (activePointersRef.current.has(event.pointerId)) {
+        activePointersRef.current.delete(event.pointerId);
+        if (pinchOriginRef.current && activePointersRef.current.size < 2) {
+          pinchOriginRef.current = null;
+          setIsPanning(false);
+          panGestureRef.current = null;
+        }
+      }
+      if (panGestureRef.current && panGestureRef.current.pointerId === event.pointerId) {
+        panGestureRef.current = null;
+        setIsPanning(false);
+      }
+      if (nodeDragRef.current && nodeDragRef.current.pointerId === event.pointerId) {
+        nodeDragRef.current = null;
+        setDraggingNodeId(null);
+      }
+      if (wireGestureRef.current && wireGestureRef.current.pointerId === event.pointerId) {
+        wireGestureRef.current = null;
+        setWireDrag(null);
+      }
+    }
+
+    function handleWindowBlur() {
+      activePointersRef.current.clear();
+      pinchOriginRef.current = null;
+      panGestureRef.current = null;
+      nodeDragRef.current = null;
+      wireGestureRef.current = null;
+      setIsPanning(false);
+      setDraggingNodeId(null);
+      setWireDrag(null);
+    }
+
+    window.addEventListener('pointerup', handleWindowPointerRelease);
+    window.addEventListener('pointercancel', handleWindowPointerRelease);
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      window.removeEventListener('pointerup', handleWindowPointerRelease);
+      window.removeEventListener('pointercancel', handleWindowPointerRelease);
+      window.removeEventListener('blur', handleWindowBlur);
+    };
+  }, []);
 
   // Center the camera when the user clicks "Ver" / "+ Traer" for a contact.
   useEffect(() => {
@@ -330,7 +399,7 @@ export function TreeCanvas({
     const pivotY = focalClient && rect ? focalClient.y - rect.top : height / 2;
 
     setTransform((current) => {
-      const nextScale = Number(clamp(current.scale * factor, MIN_SCALE, MAX_SCALE).toFixed(2));
+      const nextScale = Number(clampNumber(current.scale * factor, MIN_SCALE, MAX_SCALE).toFixed(2));
       if (nextScale === current.scale) {
         return current;
       }
@@ -416,12 +485,39 @@ export function TreeCanvas({
     if (event.button !== 0) {
       return;
     }
+
     const targetElement = event.target as HTMLElement | null;
+    const isInteractiveOverlay = Boolean(
+      targetElement?.closest('.canvas-popover') ||
+        targetElement?.closest('.canvas-zoom-controls') ||
+        targetElement?.closest('.mobile-selection-pill'),
+    );
+    if (isInteractiveOverlay) {
+      return;
+    }
+
+    activePointersRef.current.set(event.pointerId, {
+      clientX: event.clientX,
+      clientY: event.clientY,
+    });
+
+    if (activePointersRef.current.size === 2) {
+      const [first, second] = Array.from(activePointersRef.current.values());
+      const rect = viewportRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
+      panGestureRef.current = null;
+      nodeDragRef.current = null;
+      wireGestureRef.current = null;
+      setIsPanning(false);
+      setDraggingNodeId(null);
+      setWireDrag(null);
+      pinchOriginRef.current = createPinchOrigin(first, second, rect, transformRef.current);
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      return;
+    }
+
     if (
       targetElement?.closest('.contact-node-shell') ||
-      targetElement?.closest('.edge-pill-btn') ||
-      targetElement?.closest('.canvas-popover') ||
-      targetElement?.closest('.canvas-zoom-controls')
+      targetElement?.closest('.edge-pill-btn')
     ) {
       return;
     }
@@ -433,13 +529,29 @@ export function TreeCanvas({
       pointerId: event.pointerId,
       startClientX: event.clientX,
       startClientY: event.clientY,
-      originX: transform.x,
-      originY: transform.y,
+      originX: transformRef.current.x,
+      originY: transformRef.current.y,
     };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   }
 
   function handleCanvasPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (activePointersRef.current.has(event.pointerId)) {
+      activePointersRef.current.set(event.pointerId, {
+        clientX: event.clientX,
+        clientY: event.clientY,
+      });
+    }
+
+    if (pinchOriginRef.current && activePointersRef.current.size >= 2) {
+      const [first, second] = Array.from(activePointersRef.current.values());
+      const rect = viewportRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
+      setTransform(
+        computePinchTransform(pinchOriginRef.current, first, second, rect, MIN_SCALE, MAX_SCALE),
+      );
+      return;
+    }
+
     if (wireGestureRef.current && wireGestureRef.current.pointerId === event.pointerId) {
       const gesture = wireGestureRef.current;
       const movedDistance = Math.hypot(
@@ -498,6 +610,26 @@ export function TreeCanvas({
 
   function handleCanvasPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
     const isCancelled = event.type === 'pointercancel';
+    activePointersRef.current.delete(event.pointerId);
+
+    if (pinchOriginRef.current && activePointersRef.current.size < 2) {
+      pinchOriginRef.current = null;
+      if (activePointersRef.current.size === 1 && !isCancelled) {
+        const [[remainingPointerId, remainingPoint]] = Array.from(activePointersRef.current.entries());
+        setIsPanning(true);
+        panGestureRef.current = {
+          pointerId: remainingPointerId,
+          startClientX: remainingPoint.clientX,
+          startClientY: remainingPoint.clientY,
+          originX: transformRef.current.x,
+          originY: transformRef.current.y,
+        };
+      } else {
+        setIsPanning(false);
+        panGestureRef.current = null;
+      }
+      return;
+    }
 
     if (wireGestureRef.current && wireGestureRef.current.pointerId === event.pointerId) {
       const gesture = wireGestureRef.current;
@@ -1094,36 +1226,16 @@ export function TreeCanvas({
         />
       ) : null}
 
-      <div className="canvas-hud">
-        <div className="legend" aria-label="Tipos de vínculo">
-          <span className="legend-item">
-            <span className="legend-dot legend-dot-partner" aria-hidden="true" />
-            Pareja
-          </span>
-          <span className="legend-item">
-            <span className="legend-dot legend-dot-family" aria-hidden="true" />
-            Familia
-          </span>
-          <span className="legend-item">
-            <span className="legend-dot legend-dot-work" aria-hidden="true" />
-            Trabajo
-          </span>
-          <span className="legend-item">
-            <span className="legend-dot legend-dot-social" aria-hidden="true" />
-            Social
-          </span>
-        </div>
-
-        <div className="canvas-hud-right">
-          <div className="canvas-summary">
-            {visibleContacts.length} en mapa · {edges.length} vínculos ·{' '}
-            {coupleRenderData.geometries.length} ramas de pareja
-          </div>
-
-          <div className="canvas-zoom-controls" role="group" aria-label="Controles de zoom">
+      {isMobileLayout ? (
+        <>
+          <div
+            className="canvas-zoom-controls canvas-zoom-mobile"
+            role="group"
+            aria-label="Controles de zoom"
+          >
             <button
               type="button"
-              className="btn btn-compact"
+              className="btn btn-compact canvas-zoom-btn"
               aria-label="Alejar mapa"
               onClick={() => zoomBy(0.84)}
             >
@@ -1134,18 +1246,106 @@ export function TreeCanvas({
             </span>
             <button
               type="button"
-              className="btn btn-compact"
+              className="btn btn-compact canvas-zoom-btn"
               aria-label="Acercar mapa"
               onClick={() => zoomBy(1.18)}
             >
               +
             </button>
-            <button type="button" className="btn btn-compact" onClick={fitToScreen}>
+            <button
+              type="button"
+              className="btn btn-compact canvas-zoom-fit"
+              onClick={fitToScreen}
+            >
               Ajustar
             </button>
           </div>
-        </div>
-      </div>
+
+          {selectedContact && visibleContacts.length > 0 && onOpenSelectedInspector ? (
+            <div className="mobile-selection-pill">
+              <button
+                type="button"
+                className="mobile-selection-main"
+                onClick={onOpenSelectedInspector}
+                aria-label={`Abrir ficha de ${getContactFullName(selectedContact)}`}
+              >
+                <ContactAvatar contact={selectedContact} size="sm" />
+                <span className="mobile-selection-text">
+                  <span className="mobile-selection-name">
+                    {getContactFullName(selectedContact)}
+                  </span>
+                  <span className="mobile-selection-sub">
+                    {selectedContact.jobTitle ||
+                      selectedContact.organizationName ||
+                      `${visibleContacts.length} en mapa · ${edges.length} vínculos`}
+                  </span>
+                </span>
+                <span className="mobile-selection-cta" aria-hidden="true">
+                  Ver ficha
+                </span>
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <div className="canvas-legend-floating">
+            <div className="legend" aria-label="Tipos de vínculo">
+              <span className="legend-item">
+                <span className="legend-dot legend-dot-partner" aria-hidden="true" />
+                Pareja
+              </span>
+              <span className="legend-item">
+                <span className="legend-dot legend-dot-family" aria-hidden="true" />
+                Familia
+              </span>
+              <span className="legend-item">
+                <span className="legend-dot legend-dot-work" aria-hidden="true" />
+                Trabajo
+              </span>
+              <span className="legend-item">
+                <span className="legend-dot legend-dot-social" aria-hidden="true" />
+                Social
+              </span>
+            </div>
+          </div>
+
+          <div className="canvas-hud">
+            <div className="canvas-hud-cluster">
+              <div className="canvas-summary">
+                {visibleContacts.length} en mapa · {edges.length} vínculos ·{' '}
+                {coupleRenderData.geometries.length} ramas de pareja
+              </div>
+            </div>
+
+            <div className="canvas-zoom-controls" role="group" aria-label="Controles de zoom">
+              <button
+                type="button"
+                className="btn btn-compact btn-quiet"
+                aria-label="Alejar mapa"
+                onClick={() => zoomBy(0.84)}
+              >
+                −
+              </button>
+              <span className="zoom-readout" aria-live="off">
+                {zoomPercent}%
+              </span>
+              <button
+                type="button"
+                className="btn btn-compact btn-quiet"
+                aria-label="Acercar mapa"
+                onClick={() => zoomBy(1.18)}
+              >
+                +
+              </button>
+              <span className="canvas-hud-sep" aria-hidden="true" />
+              <button type="button" className="btn btn-compact btn-quiet" onClick={fitToScreen}>
+                Ajustar
+              </button>
+            </div>
+          </div>
+        </>
+      )}
     </main>
   );
 }

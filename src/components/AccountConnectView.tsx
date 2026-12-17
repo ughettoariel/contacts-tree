@@ -27,12 +27,10 @@ export function AccountConnectView({
         <div className="connect-intro">
           <h2 className="connect-heading">Conectá tus cuentas</h2>
           <p className="connect-copy">
-            Iniciá sesión con Google en Firebase Spark para guardar tu grafo privado, conectá Google
-            Contacts o importá un archivo Apple vCard (<code>.vcf</code>) con tus contactos reales.
+            Conectá Google Contacts, importá un archivo Apple vCard (<code>.vcf</code>) o iniciá
+            sesión con Google en Firebase Spark para guardar tu grafo privado.
           </p>
         </div>
-
-        <CloudAccountCard cloud={cloud} />
 
         <div className="connect-grid">
           <section className="connect-card" aria-labelledby="google-connect-heading">
@@ -50,9 +48,8 @@ export function AccountConnectView({
                 Google OAuth Client ID
               </label>
               <p id={googleHintId} className="field-hint">
-                El token de acceso queda solo en memoria y nunca se guarda en{' '}
-                <code>localStorage</code>. También podés definir <code>VITE_GOOGLE_CLIENT_ID</code>{' '}
-                en tu entorno.
+                El token queda solo en memoria y nunca en <code>localStorage</code>. También podés
+                definir <code>VITE_GOOGLE_CLIENT_ID</code>.
               </p>
               <input
                 id={googleClientInputId}
@@ -63,6 +60,7 @@ export function AccountConnectView({
                 aria-describedby={googleHintId}
                 autoCorrect="off"
                 autoCapitalize="none"
+                enterKeyHint="go"
                 spellCheck={false}
                 placeholder="1234567890-xxxx.apps.googleusercontent.com"
               />
@@ -91,6 +89,8 @@ export function AccountConnectView({
             </div>
           </section>
         </div>
+
+        <CloudAccountCard cloud={cloud} />
       </div>
     </main>
   );

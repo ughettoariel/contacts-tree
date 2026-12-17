@@ -54,6 +54,7 @@ interface ContactInspectorProps {
   candidatePhotos?: readonly CandidateContactPhoto[];
   isGoogleConnected?: boolean;
   isUploadingPhoto?: boolean;
+  embeddedInSheet?: boolean;
   onSelectContact: (contactId: string) => void;
   onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
   onDeleteEdge: (edgeId: string) => void;
@@ -113,6 +114,7 @@ export function ContactInspector({
   candidatePhotos = [],
   isGoogleConnected = false,
   isUploadingPhoto = false,
+  embeddedInSheet = false,
   onSelectContact,
   onCreateEdge,
   onDeleteEdge,
@@ -366,7 +368,10 @@ export function ContactInspector({
 
   if (!selectedContact) {
     return (
-      <aside className="inspector" aria-label="Ficha del contacto">
+      <aside
+        className={`inspector ${embeddedInSheet ? 'inspector-in-sheet' : ''}`}
+        aria-label="Ficha del contacto"
+      >
         <p className="empty-state">Elegí un contacto en el mapa o en la Agenda.</p>
       </aside>
     );
@@ -376,7 +381,10 @@ export function ContactInspector({
   const fullName = getContactFullName(selectedContact);
 
   return (
-    <aside className="inspector" aria-label="Ficha del contacto">
+    <aside
+      className={`inspector ${embeddedInSheet ? 'inspector-in-sheet' : ''}`}
+      aria-label="Ficha del contacto"
+    >
       <div className="inspector-header">
         <ContactAvatar contact={selectedContact} size="lg" />
         <div className="inspector-identity">
@@ -744,6 +752,7 @@ export function ContactInspector({
               <input
                 id={`${fieldIdPrefix}-phone`}
                 type="tel"
+                inputMode="tel"
                 autoComplete="tel"
                 className="field-input"
                 value={draft.phone}
@@ -760,6 +769,7 @@ export function ContactInspector({
               <input
                 id={`${fieldIdPrefix}-email`}
                 type="email"
+                inputMode="email"
                 autoComplete="email"
                 className="field-input"
                 value={draft.email}

@@ -72,6 +72,16 @@ describe('PWA manifest, Vercel deploy config, and project docs', () => {
     );
 
     expect(indexHtml).toContain('<html lang="es">');
+    expect(indexHtml).toContain('viewport-fit=cover');
+    expect(indexHtml).toContain('<meta name="apple-mobile-web-app-capable" content="yes" />');
+    expect(indexHtml).toContain(
+      '<meta name="apple-mobile-web-app-status-bar-style" content="default" />',
+    );
+    expect(indexHtml).toContain(
+      '<meta name="apple-mobile-web-app-title" content="Contacts Tree" />',
+    );
+    expect(indexHtml).not.toContain('user-scalable=no');
+    expect(indexHtml).not.toContain('maximum-scale=1');
     expect(indexHtml).toContain('<link rel="manifest" href="/manifest.webmanifest" />');
     expect(indexHtml).toContain(`<meta name="theme-color" content="${manifest.theme_color}" />`);
     expect(indexHtml).toContain('<script type="module" src="/src/main.tsx"></script>');

@@ -17,6 +17,7 @@ interface AgendaTrayProps {
   visibleOnCanvasIds: ReadonlySet<string>;
   pendingContactIds?: ReadonlySet<string>;
   isCollapsed: boolean;
+  embeddedInSheet?: boolean;
   onToggleCollapse: () => void;
   onTrayFilterChange: (filter: TrayFilter) => void;
   onSearchQueryChange: (query: string) => void;
@@ -43,6 +44,7 @@ export function AgendaTray({
   visibleOnCanvasIds,
   pendingContactIds,
   isCollapsed,
+  embeddedInSheet = false,
   onToggleCollapse,
   onTrayFilterChange,
   onSearchQueryChange,
@@ -53,7 +55,7 @@ export function AgendaTray({
 }: AgendaTrayProps) {
   const searchInputId = useId();
 
-  if (isCollapsed) {
+  if (isCollapsed && !embeddedInSheet) {
     return (
       <aside className="tray tray-collapsed" aria-label="Bandeja de agenda">
         <button
@@ -71,22 +73,27 @@ export function AgendaTray({
   }
 
   return (
-    <aside className="tray" aria-label="Bandeja de agenda">
-      <div className="tray-header">
-        <div className="tray-title-group">
-          <h2 className="panel-heading">Agenda</h2>
-          <span className="count-badge">{contacts.length}</span>
+    <aside
+      className={`tray ${embeddedInSheet ? 'tray-in-sheet' : ''}`}
+      aria-label="Bandeja de agenda"
+    >
+      {!embeddedInSheet ? (
+        <div className="tray-header">
+          <div className="tray-title-group">
+            <h2 className="panel-heading">Agenda</h2>
+            <span className="count-badge">{contacts.length}</span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-compact btn-quiet"
+            aria-expanded="true"
+            aria-label="Ocultar bandeja Agenda"
+            onClick={onToggleCollapse}
+          >
+            Ocultar
+          </button>
         </div>
-        <button
-          type="button"
-          className="btn btn-compact"
-          aria-expanded="true"
-          aria-label="Ocultar bandeja Agenda"
-          onClick={onToggleCollapse}
-        >
-          Ocultar
-        </button>
-      </div>
+      ) : null}
 
       <div role="search" className="tray-search">
         <label htmlFor={searchInputId} className="visually-hidden">
@@ -95,6 +102,7 @@ export function AgendaTray({
         <input
           id={searchInputId}
           type="search"
+          enterKeyHint="search"
           className="field-input tray-search-input"
           value={searchQuery}
           onChange={(event) => onSearchQueryChange(event.target.value)}

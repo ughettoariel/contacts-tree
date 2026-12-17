@@ -26,9 +26,13 @@ import { hasContactPhoto } from './components/avatarUtils';
 import { ContactInspector } from './components/ContactInspector';
 import { ExtensionCapturePanel } from './components/ExtensionCapturePanel';
 import { computeInitialGraphPositions, findOpenSpotNear } from './components/layoutHelpers';
+import { MobileActionsSheetContent } from './components/MobileActionsSheetContent';
+import { MobileBottomSheet } from './components/MobileBottomSheet';
+import { MobileTabBar, type MobileSheetTab } from './components/MobileTabBar';
 import { SocialImportDialog, type SocialDialogTab } from './components/SocialImportDialog';
 import { TreeCanvas, type LayoutMode } from './components/TreeCanvas';
 import { UndoToast, type ToastNotice } from './components/UndoToast';
+import { useIsMobileViewport } from './components/useIsMobileViewport';
 import {
   computeAutoPositions,
   computePendingDiffs,
@@ -147,6 +151,8 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     Record<string, CandidateContactPhoto[]>
   >({});
   const [isExtensionModalOpen, setIsExtensionModalOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<MobileSheetTab>('map');
+  const isMobileViewport = useIsMobileViewport();
 
   const vcardInputRef = useRef<HTMLInputElement | null>(null);
   const toastCounterRef = useRef(0);
@@ -425,6 +431,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     setGoogleTokenExpired(false);
     setGoogleConflictDetected(false);
     setToast(null);
+    setMobileTab('map');
     setDatasetNonce((count) => count + 1);
     persistGraphToCloud(syncedContacts, inferredEdges, initialPositions);
   }
@@ -647,6 +654,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     setGoogleConflictDetected(false);
     cloud.clearCloudError();
     setToast(null);
+    setMobileTab('map');
     setStatusMessage('Cuenta desconectada.');
   }
 
@@ -661,6 +669,9 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
       return;
     }
     setSelectedContactId(contactId);
+    if (isMobileViewport) {
+      setMobileTab('map');
+    }
     if (layoutMode === 'tree') {
       requestFocusOnContact(contactId);
       setStatusMessage(`Mostrando árbol enfocado en ${getContactFullName(targetContact)}.`);
@@ -1589,9 +1600,23 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
           : null;
 
   const activeErrorMessage = errorMessage || cloud.cloudError;
+  const mobileActionsBadgeCount =
+    (activeSource === 'google' ? pendingDiffs.length : 0) +
+    pendingSocialSuggestions.length +
+    pendingCaptures.length;
+
+  function handleToggleCoupleBranches() {
+    const nextValue = !coupleBranchesEnabled;
+    setCoupleBranchesEnabled(nextValue);
+    setStatusMessage(
+      nextValue
+        ? 'Ramas de parejas activadas.'
+        : 'Mostrando vínculos directos entre parejas e hijos.',
+    );
+  }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${hasContacts && isMobileViewport ? 'is-mobile-workspace' : ''}`}>
       <a href="#contenido-principal" className="skip-link visually-hidden">
         Saltar al contenido principal
       </a>
@@ -1639,124 +1664,171 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         </div>
 
         {hasContacts ? (
-          <div className="topbar-controls">
-            <fieldset className="segmented" aria-label="Vista del mapa">
-              <legend className="visually-hidden">Vista del mapa</legend>
-              <label className="segmented-option">
-                <input
-                  type="radio"
-                  name="layout-mode"
-                  value="graph"
-                  checked={layoutMode === 'graph'}
-                  onChange={() => {
-                    setLayoutMode('graph');
-                    setStatusMessage('Vista cambiada a grafo completo.');
-                  }}
-                />
-                <span>Grafo</span>
-              </label>
-              <label className="segmented-option">
-                <input
-                  type="radio"
-                  name="layout-mode"
-                  value="tree"
-                  checked={layoutMode === 'tree'}
-                  onChange={() => {
-                    setLayoutMode('tree');
-                    setStatusMessage('Vista cambiada a árbol enfocado.');
-                  }}
-                />
-                <span>Árbol</span>
-              </label>
-            </fieldset>
-
-            <button
-              type="button"
-              className={`btn ${coupleBranchesEnabled ? 'btn-active' : ''}`}
-              aria-pressed={coupleBranchesEnabled}
-              onClick={() => {
-                const nextValue = !coupleBranchesEnabled;
-                setCoupleBranchesEnabled(nextValue);
-                setStatusMessage(
-                  nextValue
-                    ? 'Ramas de parejas activadas.'
-                    : 'Mostrando vínculos directos entre parejas e hijos.',
-                );
-              }}
-            >
-              {coupleBranchesEnabled ? 'Parejas: ramas' : 'Parejas: directas'}
-            </button>
-
-            {activeSource === 'google' ? (
-              <>
-                {pendingDiffs.length > 0 ? (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={isPushingGoogle || isConnectingGoogle}
-                    onClick={() => {
-                      void handlePushGoogleDiffs();
+          isMobileViewport ? (
+            <div className="topbar-mobile-controls">
+              <fieldset className="segmented segmented-compact" aria-label="Vista del mapa">
+                <legend className="visually-hidden">Vista del mapa</legend>
+                <label className="segmented-option">
+                  <input
+                    type="radio"
+                    name="layout-mode"
+                    value="graph"
+                    checked={layoutMode === 'graph'}
+                    onChange={() => {
+                      setLayoutMode('graph');
+                      setStatusMessage('Vista cambiada a grafo completo.');
                     }}
-                  >
-                    {isPushingGoogle
-                      ? 'Guardando en Google…'
-                      : `Guardar en Google (${pendingDiffs.length})`}
-                  </button>
-                ) : null}
+                  />
+                  <span>Grafo</span>
+                </label>
+                <label className="segmented-option">
+                  <input
+                    type="radio"
+                    name="layout-mode"
+                    value="tree"
+                    checked={layoutMode === 'tree'}
+                    onChange={() => {
+                      setLayoutMode('tree');
+                      setStatusMessage('Vista cambiada a árbol enfocado.');
+                    }}
+                  />
+                  <span>Árbol</span>
+                </label>
+              </fieldset>
+
+              {activeSource === 'google' && pendingDiffs.length > 0 ? (
                 <button
                   type="button"
-                  className="btn"
-                  disabled={isConnectingGoogle || isPushingGoogle}
+                  className="btn btn-primary topbar-mobile-save"
+                  disabled={isPushingGoogle || isConnectingGoogle}
                   onClick={() => {
-                    void handleConnectGoogle();
+                    void handlePushGoogleDiffs();
                   }}
                 >
-                  {isConnectingGoogle ? 'Sincronizando…' : 'Sincronizar'}
+                  {isPushingGoogle ? 'Guardando…' : `Guardar (${pendingDiffs.length})`}
                 </button>
-              </>
-            ) : null}
-
-            <button
-              type="button"
-              className={`btn ${pendingSocialSuggestions.length > 0 ? 'btn-active' : ''}`}
-              onClick={() => handleOpenSocialImporter('exports')}
-            >
-              Redes sociales
-              {pendingSocialSuggestions.length > 0 ? (
-                <span className="topbar-count-pill">{pendingSocialSuggestions.length}</span>
               ) : null}
-            </button>
+            </div>
+          ) : (
+            <div className="topbar-controls">
+              <div className="topbar-group">
+                <fieldset className="segmented" aria-label="Vista del mapa">
+                  <legend className="visually-hidden">Vista del mapa</legend>
+                  <label className="segmented-option">
+                    <input
+                      type="radio"
+                      name="layout-mode"
+                      value="graph"
+                      checked={layoutMode === 'graph'}
+                      onChange={() => {
+                        setLayoutMode('graph');
+                        setStatusMessage('Vista cambiada a grafo completo.');
+                      }}
+                    />
+                    <span>Grafo</span>
+                  </label>
+                  <label className="segmented-option">
+                    <input
+                      type="radio"
+                      name="layout-mode"
+                      value="tree"
+                      checked={layoutMode === 'tree'}
+                      onChange={() => {
+                        setLayoutMode('tree');
+                        setStatusMessage('Vista cambiada a árbol enfocado.');
+                      }}
+                    />
+                    <span>Árbol</span>
+                  </label>
+                </fieldset>
 
-            <button
-              type="button"
-              className={`btn ${pendingCaptures.length > 0 ? 'btn-active' : ''}`}
-              onClick={() => setIsExtensionModalOpen(true)}
-            >
-              {pendingCaptures.length > 0 ? `Capturas (${pendingCaptures.length})` : 'Extensión'}
-            </button>
+                <button
+                  type="button"
+                  className={`btn btn-quiet ${coupleBranchesEnabled ? 'btn-active' : ''}`}
+                  aria-pressed={coupleBranchesEnabled}
+                  onClick={handleToggleCoupleBranches}
+                >
+                  {coupleBranchesEnabled ? 'Parejas: ramas' : 'Parejas: directas'}
+                </button>
+              </div>
 
-            <button
-              type="button"
-              className="btn"
-              onClick={() => vcardInputRef.current?.click()}
-            >
-              Importar .vcf
-            </button>
+              <span className="topbar-divider" aria-hidden="true" />
 
-            <button
-              type="button"
-              className={
-                activeSource === 'google' && pendingDiffs.length > 0 ? 'btn' : 'btn btn-primary'
-              }
-              onClick={handleExportVCard}
-            >
-              Exportar .vcf
-            </button>
+              <div className="topbar-group">
+                {activeSource === 'google' ? (
+                  <>
+                    {pendingDiffs.length > 0 ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={isPushingGoogle || isConnectingGoogle}
+                        onClick={() => {
+                          void handlePushGoogleDiffs();
+                        }}
+                      >
+                        {isPushingGoogle
+                          ? 'Guardando en Google…'
+                          : `Guardar en Google (${pendingDiffs.length})`}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn btn-quiet"
+                      disabled={isConnectingGoogle || isPushingGoogle}
+                      onClick={() => {
+                        void handleConnectGoogle();
+                      }}
+                    >
+                      {isConnectingGoogle ? 'Sincronizando…' : 'Sincronizar'}
+                    </button>
+                  </>
+                ) : null}
 
-            <button type="button" className="btn" onClick={handleDisconnect}>
-              Desconectar
-            </button>
-          </div>
+                <button
+                  type="button"
+                  className={`btn btn-quiet ${pendingSocialSuggestions.length > 0 ? 'btn-active' : ''}`}
+                  onClick={() => handleOpenSocialImporter('exports')}
+                >
+                  Redes sociales
+                  {pendingSocialSuggestions.length > 0 ? (
+                    <span className="topbar-count-pill">{pendingSocialSuggestions.length}</span>
+                  ) : null}
+                </button>
+
+                <button
+                  type="button"
+                  className={`btn btn-quiet ${pendingCaptures.length > 0 ? 'btn-active' : ''}`}
+                  onClick={() => setIsExtensionModalOpen(true)}
+                >
+                  {pendingCaptures.length > 0 ? `Capturas (${pendingCaptures.length})` : 'Extensión'}
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-quiet"
+                  onClick={() => vcardInputRef.current?.click()}
+                >
+                  Importar .vcf
+                </button>
+
+                <button
+                  type="button"
+                  className={
+                    activeSource === 'google' && pendingDiffs.length > 0
+                      ? 'btn btn-quiet'
+                      : 'btn btn-primary'
+                  }
+                  onClick={handleExportVCard}
+                >
+                  Exportar .vcf
+                </button>
+
+                <button type="button" className="btn btn-quiet" onClick={handleDisconnect}>
+                  Desconectar
+                </button>
+              </div>
+            </div>
+          )
         ) : null}
       </header>
 
@@ -1833,6 +1905,169 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
           }}
           onTriggerVCardImport={() => vcardInputRef.current?.click()}
         />
+      ) : isMobileViewport ? (
+        <div className="mobile-workspace">
+          <TreeCanvas
+            visibleContacts={visibleGraph.contacts}
+            allContactsById={contactsById}
+            edges={visibleGraph.edges}
+            positions={visibleGraph.positions}
+            layoutMode={layoutMode}
+            coupleBranchesEnabled={coupleBranchesEnabled}
+            selectedContactId={selectedContact?.id ?? ''}
+            matchingIds={matchingIds}
+            pendingContactIds={pendingContactIds}
+            draggingTrayContactId={draggingTrayContactId}
+            activeEdgeEditId={activeEdgeEditId}
+            focusRequest={focusRequest}
+            datasetNonce={datasetNonce}
+            totalContactCount={contacts.length}
+            isMobileLayout
+            onOpenSelectedInspector={() => setMobileTab('inspector')}
+            onSelectContact={setSelectedContactId}
+            onMoveNode={handleMoveNode}
+            onMoveNodeEnd={handleMoveNodeEnd}
+            onCreateEdge={handleCreateEdge}
+            onUpdateEdge={handleUpdateEdge}
+            onInvertEdge={handleInvertEdge}
+            onDeleteEdge={handleDeleteEdge}
+            onDropTrayContactOnCanvas={handleDropTrayContactOnCanvas}
+            onDropTrayContactOnCard={handleDropTrayContactOnCard}
+            onRequestEdgeEdit={setActiveEdgeEditId}
+          />
+
+          <MobileBottomSheet
+            isOpen={mobileTab === 'agenda'}
+            title="Agenda"
+            subtitle={`${trayContacts.length} de ${contacts.length} contactos`}
+            onClose={() => setMobileTab('map')}
+          >
+            <AgendaTray
+              contacts={trayContacts}
+              totalCount={contacts.length}
+              unlinkedCount={unlinkedCount}
+              noPhotoCount={noPhotoCount}
+              trayFilter={trayFilter}
+              searchQuery={searchQuery}
+              selectedContactId={selectedContact?.id ?? ''}
+              visibleOnCanvasIds={visibleOnCanvasIds}
+              pendingContactIds={pendingContactIds}
+              isCollapsed={false}
+              embeddedInSheet
+              onToggleCollapse={() => setMobileTab('map')}
+              onTrayFilterChange={setTrayFilter}
+              onSearchQueryChange={setSearchQuery}
+              onSelectContact={(contactId) => {
+                setSelectedContactId(contactId);
+                setMobileTab('inspector');
+              }}
+              onBringToCanvas={handleBringToCanvas}
+              onTrayDragStart={setDraggingTrayContactId}
+              onTrayDragEnd={() => setDraggingTrayContactId(null)}
+            />
+          </MobileBottomSheet>
+
+          <MobileBottomSheet
+            isOpen={mobileTab === 'inspector'}
+            title="Ficha"
+            onClose={() => setMobileTab('map')}
+          >
+            <ContactInspector
+              selectedContact={selectedContact}
+              allContacts={contacts}
+              allContactsById={contactsById}
+              edges={edges}
+              socialLinks={selectedContactSocialLinks}
+              pendingDiff={selectedContactPendingDiff}
+              candidatePhotos={
+                selectedContact ? (candidatePhotosByContact[selectedContact.id] ?? []) : []
+              }
+              isGoogleConnected={activeSource === 'google'}
+              isUploadingPhoto={isUploadingPhoto}
+              embeddedInSheet
+              onSelectContact={setSelectedContactId}
+              onCreateEdge={handleCreateEdge}
+              onDeleteEdge={handleDeleteEdge}
+              onEditEdge={(edgeId) => {
+                setActiveEdgeEditId(edgeId);
+                setMobileTab('map');
+              }}
+              onUpdateContact={handleUpdateContact}
+              onUpdateContactPhoto={handleUpdateContactPhoto}
+              onProcessContactPhotoFile={
+                useGooglePhotoPipeline ? handleProcessContactPhotoFile : undefined
+              }
+              onRemoveContactPhoto={handleRemoveContactPhoto}
+              onApplyCandidatePhoto={handleApplyCandidatePhoto}
+              onDismissCandidatePhoto={handleDismissCandidatePhoto}
+              onOpenExtensionCapture={() => {
+                setMobileTab('map');
+                setIsExtensionModalOpen(true);
+              }}
+              onRemoveSocialLink={handleRemoveSocialLink}
+              onOpenSocialImporter={(tab) => {
+                setMobileTab('map');
+                handleOpenSocialImporter(tab);
+              }}
+              onReportError={setErrorMessage}
+            />
+          </MobileBottomSheet>
+
+          <MobileBottomSheet
+            isOpen={mobileTab === 'actions'}
+            title={activeSource === 'google' ? 'Sincronizar y acciones' : 'Acciones'}
+            subtitle={sourceLabel ?? undefined}
+            onClose={() => setMobileTab('map')}
+          >
+            <MobileActionsSheetContent
+              activeSource={activeSource}
+              coupleBranchesEnabled={coupleBranchesEnabled}
+              pendingDiffsCount={pendingDiffs.length}
+              pendingSocialSuggestionsCount={pendingSocialSuggestions.length}
+              pendingCapturesCount={pendingCaptures.length}
+              isConnectingGoogle={isConnectingGoogle}
+              isPushingGoogle={isPushingGoogle}
+              onToggleCoupleBranches={handleToggleCoupleBranches}
+              onPushGoogleDiffs={() => {
+                setMobileTab('map');
+                void handlePushGoogleDiffs();
+              }}
+              onSyncGoogle={() => {
+                setMobileTab('map');
+                void handleConnectGoogle();
+              }}
+              onOpenSocialImporter={() => {
+                setMobileTab('map');
+                handleOpenSocialImporter('exports');
+              }}
+              onOpenExtensionModal={() => {
+                setMobileTab('map');
+                setIsExtensionModalOpen(true);
+              }}
+              onImportVCard={() => {
+                setMobileTab('map');
+                vcardInputRef.current?.click();
+              }}
+              onExportVCard={() => {
+                setMobileTab('map');
+                handleExportVCard();
+              }}
+              onDisconnect={() => {
+                setMobileTab('map');
+                handleDisconnect();
+              }}
+            />
+          </MobileBottomSheet>
+
+          <MobileTabBar
+            activeTab={mobileTab}
+            agendaBadgeCount={unlinkedCount}
+            selectedContactHasPending={Boolean(selectedContactPendingDiff)}
+            actionsBadgeCount={mobileActionsBadgeCount}
+            actionsLabel={activeSource === 'google' ? 'Sincronizar' : 'Acciones'}
+            onSelectTab={setMobileTab}
+          />
+        </div>
       ) : (
         <div className={`workspace ${isTrayCollapsed ? 'is-tray-collapsed' : ''}`}>
           <AgendaTray

@@ -26,12 +26,13 @@ export function CloudAccountCard({ cloud }: CloudAccountCardProps) {
 
       {!cloud.isConfigured ? (
         <div className="config-guide">
-          <p className="config-guide-title">Configuración de Firebase pendiente</p>
-          <p className="muted-text">
-            La app funciona sin datos de prueba. Para activar el inicio de sesión con Google y la
-            sincronización gratuita en Firebase Spark ($0, sin tarjeta), copiá{' '}
-            <code>.env.example</code> a <code>.env.local</code> y completá las variables faltantes:
-          </p>
+          <div className="config-guide-header">
+            <p className="config-guide-title">Configuración de Firebase pendiente</p>
+            <p className="field-hint">
+              Copiá <code>.env.example</code> a <code>.env.local</code> y completá las variables
+              para activar Firebase Spark ($0, sin tarjeta):
+            </p>
+          </div>
           <ul className="config-keys-list" role="list">
             {cloud.missingEnvKeys.map((envKey) => (
               <li key={envKey}>
@@ -39,10 +40,6 @@ export function CloudAccountCard({ cloud }: CloudAccountCardProps) {
               </li>
             ))}
           </ul>
-          <p className="field-hint">
-            Mientras tanto, podés conectar Google Contacts o importar un archivo <code>.vcf</code>{' '}
-            de Apple directamente abajo.
-          </p>
         </div>
       ) : cloud.user ? (
         <div className="cloud-signed-in">
