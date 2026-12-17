@@ -55,15 +55,17 @@ export function SwipeActionGroup({ children, className }: SwipeActionGroupProps)
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
         setOpenState(null);
       }
     }
 
     document.addEventListener('pointerdown', handleOutsidePointerDown, true);
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown, true);
     return () => {
       document.removeEventListener('pointerdown', handleOutsidePointerDown, true);
-      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [openState]);
 

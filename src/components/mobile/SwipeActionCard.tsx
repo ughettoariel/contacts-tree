@@ -73,8 +73,11 @@ export function SwipeActionCard({
   const leadingTrayRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragTracker | null>(null);
   const suppressClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<number | null>(null);
 
-  const actionsTrayId = useId();
+  const baseTrayId = useId();
+  const trailingTrayId = `${baseTrayId}-trailing`;
+  const leadingTrayId = `${baseTrayId}-leading`;
   const trailingWidth = getTrayWidth(trailingActions.length);
   const leadingWidth = getTrayWidth(leadingActions.length);
 
@@ -84,8 +87,10 @@ export function SwipeActionCard({
       : null
     : localOpenSide;
 
-  const restingOffsetX =
-    openSide === 'trailing' ? -trailingWidth : openSide === 'leading' ? leadingWidth : 0;
+  const isTrailingOpen = openSide === 'trailing';
+  const isLeadingOpen = openSide === 'leading';
+
+  const restingOffsetX = isTrailingOpen ? -trailingWidth : isLeadingOpen ? leadingWidth : 0;
 
   const setOpenSide = useCallback(
     (nextSide: SwipeSide | null) => {
@@ -102,9 +107,9 @@ export function SwipeActionCard({
     [cardId, group],
   );
 
-  // Sync resting CSS transform whenever openSide changes outside an active drag.
+  // Sync resting CSS transform after drag ends so the CSS release transition runs cleanly.
   useEffect(() => {
-    if (dragRef.current?.lock === 'horizontal') {
+    if (isDraggingHorizontal) {
       return;
     }
     const surface = surfaceRef.current;
@@ -112,21 +117,49 @@ export function SwipeActionCard({
       surface.style.transform =
         restingOffsetX === 0 ? '' : `translate3d(${restingOffsetX}px, 0, 0)`;
     }
-  }, [restingOffsetX]);
+  }, [isDraggingHorizontal, restingOffsetX]);
 
-  // Support standalone Escape dismissal when rendered outside a SwipeActionGroup.
+  // Never leave keyboard focus trapped inside an aria-hidden tray when closed externally.
+  useEffect(() => {
+    const activeElement = document.activeElement;
+    if (!(activeElement instanceof HTMLElement)) {
+      return;
+    }
+    const trappedInTrailing = !isTrailingOpen && Boolean(trailingTrayRef.current?.contains(activeElement));
+    const trappedInLeading = !isLeadingOpen && Boolean(leadingTrayRef.current?.contains(activeElement));
+    if (trappedInTrailing || trappedInLeading) {
+      if (toggleBtnRef.current) {
+        toggleBtnRef.current.focus();
+      } else {
+        activeElement.blur();
+      }
+    }
+  }, [isLeadingOpen, isTrailingOpen]);
+
+  // Clean up any pending click-suppression timer on unmount.
+  useEffect(() => {
+    return () => {
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Support standalone Escape dismissal in capture phase so nested sheets are not closed first.
   useEffect(() => {
     if (group || !localOpenSide) {
       return;
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
         setLocalOpenSide(null);
         toggleBtnRef.current?.focus();
       }
     }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => document.removeEventListener('keydown', handleKeyDown, true);
   }, [group, localOpenSide]);
 
   function applyDirectTransform(offsetX: number) {
@@ -136,8 +169,19 @@ export function SwipeActionCard({
     }
   }
 
+  function scheduleClearSuppressClick() {
+    if (suppressClickTimerRef.current !== null) {
+      window.clearTimeout(suppressClickTimerRef.current);
+    }
+    suppressClickRef.current = true;
+    suppressClickTimerRef.current = window.setTimeout(() => {
+      suppressClickRef.current = false;
+      suppressClickTimerRef.current = null;
+    }, 80);
+  }
+
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || (trailingWidth === 0 && leadingWidth === 0)) {
+    if (event.button !== 0 || (trailingWidth === 0 && leadingWidth === 0) || dragRef.current) {
       return;
     }
     const target = event.target as HTMLElement | null;
@@ -215,13 +259,9 @@ export function SwipeActionCard({
     }
 
     setIsDraggingHorizontal(false);
-    suppressClickRef.current = true;
-    window.setTimeout(() => {
-      suppressClickRef.current = false;
-    }, 80);
+    scheduleClearSuppressClick();
 
     if (event.type === 'pointercancel') {
-      applyDirectTransform(restingOffsetX);
       return;
     }
 
@@ -232,9 +272,6 @@ export function SwipeActionCard({
       leadingWidth,
       drag.startedOpenSide,
     );
-    const targetOffset =
-      nextSide === 'trailing' ? -trailingWidth : nextSide === 'leading' ? leadingWidth : 0;
-    applyDirectTransform(targetOffset);
     setOpenSide(nextSide);
   }
 
@@ -278,14 +315,20 @@ export function SwipeActionCard({
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
+      event.nativeEvent.stopImmediatePropagation();
       setOpenSide(null);
       toggleBtnRef.current?.focus();
     }
   }
 
   const hasActions = trailingActions.length > 0 || leadingActions.length > 0;
-  const isTrailingOpen = openSide === 'trailing';
-  const isLeadingOpen = openSide === 'leading';
+  const activeControlsId = isLeadingOpen
+    ? leadingTrayId
+    : isTrailingOpen
+      ? trailingTrayId
+      : trailingActions.length > 0
+        ? trailingTrayId
+        : leadingTrayId;
 
   return (
     <div
@@ -304,7 +347,7 @@ export function SwipeActionCard({
       {leadingActions.length > 0 ? (
         <div
           ref={leadingTrayRef}
-          id={trailingActions.length === 0 ? actionsTrayId : `${actionsTrayId}-leading`}
+          id={leadingTrayId}
           className="swipe-card-tray swipe-card-tray-leading"
           style={{ width: `${leadingWidth}px` }}
           role="group"
@@ -333,7 +376,7 @@ export function SwipeActionCard({
       {trailingActions.length > 0 ? (
         <div
           ref={trailingTrayRef}
-          id={actionsTrayId}
+          id={trailingTrayId}
           className="swipe-card-tray swipe-card-tray-trailing"
           style={{ width: `${trailingWidth}px` }}
           role="group"
@@ -376,7 +419,7 @@ export function SwipeActionCard({
             className="swipe-card-actions-toggle"
             aria-label={`Acciones para ${itemLabel}`}
             aria-expanded={openSide !== null}
-            aria-controls={actionsTrayId}
+            aria-controls={activeControlsId}
             onClick={handleToggleActions}
           >
             <svg viewBox="0 0 20 20" width="18" height="18" fill="currentColor" aria-hidden="true">

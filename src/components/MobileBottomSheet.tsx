@@ -97,7 +97,7 @@ export function MobileBottomSheet({
   }
 
   function handleHandlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) {
+    if (event.button !== 0 || dragStateRef.current) {
       return;
     }
     const target = event.target as HTMLElement | null;
@@ -133,7 +133,7 @@ export function MobileBottomSheet({
   }
 
   function handleBodyPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) {
+    if (event.button !== 0 || dragStateRef.current) {
       return;
     }
     const body = bodyRef.current;
