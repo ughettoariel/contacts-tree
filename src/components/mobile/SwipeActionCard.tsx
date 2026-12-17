@@ -5,19 +5,11 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import { useSwipeActionGroup } from './swipeActionGroupContext';
-import {
-  computeSwipeVisualOffset,
-  getTrayWidth,
-  resolveSwipeAxisLock,
-  resolveSwipeSnapSide,
-  type SwipeAxisLock,
-  type SwipeSide,
-} from './swipePhysics';
+import { getTrayWidth, type SwipeSide } from './swipePhysics';
+import { useSwipeCardGesture } from './useSwipeCardGesture';
 
 export type SwipeActionTone = 'primary' | 'secondary' | 'danger' | 'success';
 
@@ -39,19 +31,6 @@ interface SwipeActionCardProps {
   children: ReactNode;
 }
 
-interface DragTracker {
-  pointerId: number;
-  startX: number;
-  startY: number;
-  baseOffsetX: number;
-  lastX: number;
-  lastTime: number;
-  velocityX: number;
-  currentOffsetX: number;
-  lock: SwipeAxisLock;
-  startedOpenSide: SwipeSide | null;
-}
-
 const EMPTY_ACTIONS: readonly SwipeActionItem[] = [];
 
 export function SwipeActionCard({
@@ -65,15 +44,11 @@ export function SwipeActionCard({
 }: SwipeActionCardProps) {
   const group = useSwipeActionGroup();
   const [localOpenSide, setLocalOpenSide] = useState<SwipeSide | null>(null);
-  const [isDraggingHorizontal, setIsDraggingHorizontal] = useState(false);
 
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const toggleBtnRef = useRef<HTMLButtonElement | null>(null);
   const trailingTrayRef = useRef<HTMLDivElement | null>(null);
   const leadingTrayRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<DragTracker | null>(null);
-  const suppressClickRef = useRef(false);
-  const suppressClickTimerRef = useRef<number | null>(null);
 
   const baseTrayId = useId();
   const trailingTrayId = `${baseTrayId}-trailing`;
@@ -89,7 +64,6 @@ export function SwipeActionCard({
 
   const isTrailingOpen = openSide === 'trailing';
   const isLeadingOpen = openSide === 'leading';
-
   const restingOffsetX = isTrailingOpen ? -trailingWidth : isLeadingOpen ? leadingWidth : 0;
 
   const setOpenSide = useCallback(
@@ -107,17 +81,16 @@ export function SwipeActionCard({
     [cardId, group],
   );
 
-  // Sync resting CSS transform after drag ends so the CSS release transition runs cleanly.
-  useEffect(() => {
-    if (isDraggingHorizontal) {
-      return;
-    }
-    const surface = surfaceRef.current;
-    if (surface) {
-      surface.style.transform =
-        restingOffsetX === 0 ? '' : `translate3d(${restingOffsetX}px, 0, 0)`;
-    }
-  }, [isDraggingHorizontal, restingOffsetX]);
+  const gesture = useSwipeCardGesture({
+    cardId,
+    surfaceRef,
+    openSide,
+    restingOffsetX,
+    trailingWidth,
+    leadingWidth,
+    onNotifySwipeStart: group?.notifySwipeStart,
+    onSetOpenSide: setOpenSide,
+  });
 
   // Never leave keyboard focus trapped inside an aria-hidden tray when closed externally.
   useEffect(() => {
@@ -125,8 +98,10 @@ export function SwipeActionCard({
     if (!(activeElement instanceof HTMLElement)) {
       return;
     }
-    const trappedInTrailing = !isTrailingOpen && Boolean(trailingTrayRef.current?.contains(activeElement));
-    const trappedInLeading = !isLeadingOpen && Boolean(leadingTrayRef.current?.contains(activeElement));
+    const trappedInTrailing =
+      !isTrailingOpen && Boolean(trailingTrayRef.current?.contains(activeElement));
+    const trappedInLeading =
+      !isLeadingOpen && Boolean(leadingTrayRef.current?.contains(activeElement));
     if (trappedInTrailing || trappedInLeading) {
       if (toggleBtnRef.current) {
         toggleBtnRef.current.focus();
@@ -135,15 +110,6 @@ export function SwipeActionCard({
       }
     }
   }, [isLeadingOpen, isTrailingOpen]);
-
-  // Clean up any pending click-suppression timer on unmount.
-  useEffect(() => {
-    return () => {
-      if (suppressClickTimerRef.current !== null) {
-        window.clearTimeout(suppressClickTimerRef.current);
-      }
-    };
-  }, []);
 
   // Support standalone Escape dismissal in capture phase so nested sheets are not closed first.
   useEffect(() => {
@@ -161,138 +127,6 @@ export function SwipeActionCard({
     document.addEventListener('keydown', handleKeyDown, true);
     return () => document.removeEventListener('keydown', handleKeyDown, true);
   }, [group, localOpenSide]);
-
-  function applyDirectTransform(offsetX: number) {
-    const surface = surfaceRef.current;
-    if (surface) {
-      surface.style.transform = offsetX === 0 ? '' : `translate3d(${offsetX}px, 0, 0)`;
-    }
-  }
-
-  function scheduleClearSuppressClick() {
-    if (suppressClickTimerRef.current !== null) {
-      window.clearTimeout(suppressClickTimerRef.current);
-    }
-    suppressClickRef.current = true;
-    suppressClickTimerRef.current = window.setTimeout(() => {
-      suppressClickRef.current = false;
-      suppressClickTimerRef.current = null;
-    }, 80);
-  }
-
-  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || (trailingWidth === 0 && leadingWidth === 0) || dragRef.current) {
-      return;
-    }
-    const target = event.target as HTMLElement | null;
-    if (target?.closest('.swipe-card-actions-toggle')) {
-      return;
-    }
-
-    dragRef.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      baseOffsetX: restingOffsetX,
-      lastX: event.clientX,
-      lastTime: performance.now(),
-      velocityX: 0,
-      currentOffsetX: restingOffsetX,
-      lock: 'pending',
-      startedOpenSide: openSide,
-    };
-  }
-
-  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) {
-      return;
-    }
-
-    const deltaX = event.clientX - drag.startX;
-    const deltaY = event.clientY - drag.startY;
-
-    if (drag.lock === 'pending') {
-      const nextLock = resolveSwipeAxisLock(deltaX, deltaY);
-      if (nextLock === 'pending') {
-        return;
-      }
-      drag.lock = nextLock;
-      if (nextLock === 'vertical') {
-        dragRef.current = null;
-        return;
-      }
-      group?.notifySwipeStart(cardId);
-      setIsDraggingHorizontal(true);
-      event.currentTarget.setPointerCapture?.(event.pointerId);
-    }
-
-    if (drag.lock !== 'horizontal') {
-      return;
-    }
-
-    const now = performance.now();
-    const dt = Math.max(1, now - drag.lastTime);
-    const instantVelocity = ((event.clientX - drag.lastX) / dt) * 1000;
-    drag.velocityX = drag.velocityX * 0.35 + instantVelocity * 0.65;
-    drag.lastX = event.clientX;
-    drag.lastTime = now;
-
-    const visualOffset = computeSwipeVisualOffset(
-      drag.baseOffsetX + deltaX,
-      trailingWidth,
-      leadingWidth,
-    );
-    drag.currentOffsetX = visualOffset;
-    applyDirectTransform(visualOffset);
-  }
-
-  function handlePointerRelease(event: ReactPointerEvent<HTMLDivElement>) {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) {
-      return;
-    }
-    dragRef.current = null;
-
-    if (drag.lock !== 'horizontal') {
-      return;
-    }
-
-    setIsDraggingHorizontal(false);
-    scheduleClearSuppressClick();
-
-    if (event.type === 'pointercancel') {
-      return;
-    }
-
-    const nextSide = resolveSwipeSnapSide(
-      drag.currentOffsetX,
-      drag.velocityX,
-      trailingWidth,
-      leadingWidth,
-      drag.startedOpenSide,
-    );
-    setOpenSide(nextSide);
-  }
-
-  function handleSurfaceClickCapture(event: ReactMouseEvent<HTMLDivElement>) {
-    const target = event.target as HTMLElement | null;
-    if (target?.closest('.swipe-card-actions-toggle')) {
-      suppressClickRef.current = false;
-      return;
-    }
-    if (suppressClickRef.current) {
-      suppressClickRef.current = false;
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-    if (openSide) {
-      event.preventDefault();
-      event.stopPropagation();
-      setOpenSide(null);
-    }
-  }
 
   function handleToggleActions() {
     if (openSide) {
@@ -334,10 +168,10 @@ export function SwipeActionCard({
     <div
       data-swipe-card-id={cardId}
       data-swipe-state={openSide ?? 'closed'}
-      data-swipe-locking={isDraggingHorizontal ? 'true' : undefined}
+      data-swipe-locking={gesture.isDraggingHorizontal ? 'true' : undefined}
       className={[
         'swipe-card',
-        isDraggingHorizontal ? 'is-dragging' : '',
+        gesture.isDraggingHorizontal ? 'is-dragging' : '',
         openSide ? `is-open-${openSide}` : '',
         className ?? '',
       ]
@@ -405,11 +239,11 @@ export function SwipeActionCard({
       <div
         ref={surfaceRef}
         className="swipe-card-surface"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerRelease}
-        onPointerCancel={handlePointerRelease}
-        onClickCapture={handleSurfaceClickCapture}
+        onPointerDown={gesture.handlePointerDown}
+        onPointerMove={gesture.handlePointerMove}
+        onPointerUp={gesture.handlePointerRelease}
+        onPointerCancel={gesture.handlePointerRelease}
+        onClickCapture={gesture.handleSurfaceClickCapture}
       >
         <div className="swipe-card-content">{children}</div>
         {showActionsTrigger && hasActions ? (
