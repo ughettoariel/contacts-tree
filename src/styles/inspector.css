@@ -1,0 +1,347 @@
+/* Contact Inspector */
+.inspector {
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-block-size: 0;
+}
+
+.inspector.inspector-in-sheet {
+  border-left: 0;
+  padding: 4px 0 0;
+  overflow-y: visible;
+}
+
+.inspector-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.inspector-identity {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.inspector-name {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.inspector-origin {
+  margin: 2px 0 0;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+/* Inspector tabs (WAI-ARIA tabs + underline border for Forced Colors compatibility) */
+.inspector-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.inspector-tab-btn {
+  position: relative;
+  flex: 1 0 auto;
+  border: 0;
+  background: transparent;
+  padding: 9px 10px 10px;
+  min-block-size: 38px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 140ms var(--ease);
+}
+
+.inspector-tab-btn[aria-selected='true'] {
+  color: var(--accent);
+}
+
+.inspector-tab-btn[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid var(--accent);
+}
+
+.inspector-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.inspector-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.inspector-divider {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.inspector-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.relations-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.relation-row {
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: var(--bg-canvas);
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.relation-item {
+  width: 100%;
+  text-align: left;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.relation-main {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.relation-inverse {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.relation-row-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* Photos tab */
+.photo-paste-zone {
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--border-control);
+  background: var(--bg-canvas);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.photo-paste-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.photo-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Social badges and platform pills */
+.social-badges-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.social-badge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.social-badge-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  text-decoration: none;
+  font-size: 0.8125rem;
+  transition: border-color 140ms var(--ease), background-color 140ms var(--ease);
+}
+
+.social-badge-platform,
+.social-platform-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.platform-instagram .social-badge-platform,
+.social-platform-pill.platform-instagram {
+  background: #fdf2f8;
+  color: #9d174d;
+}
+
+.platform-facebook .social-badge-platform,
+.social-platform-pill.platform-facebook {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.platform-linkedin .social-badge-platform,
+.social-platform-pill.platform-linkedin {
+  background: #e0f2fe;
+  color: #075985;
+}
+
+.platform-x .social-badge-platform,
+.social-platform-pill.platform-x {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.platform-github .social-badge-platform,
+.social-platform-pill.platform-github {
+  background: #f3f4f6;
+  color: #111827;
+}
+
+.platform-bluesky .social-badge-platform,
+.social-platform-pill.platform-bluesky {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.social-badge-handle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+/* Candidate photos & verified social lists */
+.candidate-photos-list,
+.verified-social-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.candidate-photo-card {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.candidate-photo-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.candidate-photo-thumb {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1px solid var(--border-strong);
+  flex-shrink: 0;
+}
+
+.candidate-photo-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.candidate-photo-title {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.candidate-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.verified-social-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.verified-social-link {
+  font-size: 0.82rem;
+  color: var(--accent);
+  text-decoration: underline;
+  min-width: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .inspector-tab-btn:hover {
+    color: var(--text-primary);
+  }
+
+  .relation-item:hover .relation-main {
+    color: var(--accent);
+  }
+
+  a.social-badge-link:hover {
+    border-color: var(--accent);
+    background: var(--accent-tint);
+  }
+}
