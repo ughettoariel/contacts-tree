@@ -76,11 +76,13 @@ describe('Social export importer, confirmation queue, GitHub/Bluesky lookup, and
       expect(screen.getByText('3 contactos')).toBeInTheDocument();
     });
 
-    // Open the Social Importer dialog
+    // Open the lazy-loaded Social Importer dialog
     fireEvent.click(screen.getByRole('button', { name: 'Redes sociales' }));
-    const dialog = document.querySelector('dialog.social-dialog') as HTMLDialogElement;
-    expect(dialog).not.toBeNull();
-    expect(dialog.hasAttribute('open')).toBe(true);
+    await waitFor(() => {
+      const dialog = document.querySelector('dialog.social-dialog') as HTMLDialogElement | null;
+      expect(dialog).not.toBeNull();
+      expect(dialog?.hasAttribute('open')).toBe(true);
+    });
 
     const instagramFile = makeTextFile(
       JSON.stringify({
@@ -207,7 +209,8 @@ describe('Social export importer, confirmation queue, GitHub/Bluesky lookup, and
     });
 
     fireEvent.click(screen.getByRole('button', { name: '+ Vincular' }));
-    fireEvent.change(screen.getByLabelText('Handle o usuario público'), {
+    const handleInput = await screen.findByLabelText('Handle o usuario público');
+    fireEvent.change(handleInput, {
       target: { value: '@mrios-dev' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Buscar perfil público' }));
@@ -336,7 +339,8 @@ describe('Social export importer, confirmation queue, GitHub/Bluesky lookup, and
     });
 
     fireEvent.click(screen.getByRole('button', { name: '+ Vincular' }));
-    fireEvent.change(screen.getByLabelText('Red pública'), { target: { value: 'bluesky' } });
+    const platformSelect = await screen.findByLabelText('Red pública');
+    fireEvent.change(platformSelect, { target: { value: 'bluesky' } });
     fireEvent.change(screen.getByLabelText('Handle o usuario público'), {
       target: { value: 'sofia' },
     });

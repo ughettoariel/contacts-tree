@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useId,
   useMemo,
@@ -26,7 +27,7 @@ import {
   formatSocialBadgeText,
   getSocialPlatformLabel,
   sanitizeHttpsProfileUrl,
-} from '../social';
+} from '../social/urlSafety';
 import { cropImageBlobToSquareJpeg, hasContactPhoto } from './avatarUtils';
 import { ContactAvatar } from './ContactAvatar';
 
@@ -104,14 +105,16 @@ function createDraftFromContact(contact: Contact | null): ContactDraft {
   };
 }
 
-export function ContactInspector({
+const EMPTY_CANDIDATE_PHOTOS: readonly CandidateContactPhoto[] = [];
+
+export const ContactInspector = memo(function ContactInspector({
   selectedContact,
   allContacts,
   allContactsById,
   edges,
   socialLinks,
   pendingDiff,
-  candidatePhotos = [],
+  candidatePhotos = EMPTY_CANDIDATE_PHOTOS,
   isGoogleConnected = false,
   isUploadingPhoto = false,
   embeddedInSheet = false,
@@ -766,17 +769,20 @@ export function ContactInspector({
               <label htmlFor={`${fieldIdPrefix}-email`} className="field-label">
                 Correo
               </label>
-              <input
-                id={`${fieldIdPrefix}-email`}
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                className="field-input"
-                value={draft.email}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, email: event.target.value }))
-                }
-              />
+                <input
+                  id={`${fieldIdPrefix}-email`}
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className="field-input"
+                  value={draft.email}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, email: event.target.value }))
+                  }
+                />
             </div>
 
             <div className="form-field">
@@ -951,6 +957,8 @@ export function ContactInspector({
                         alt={`Foto candidata de ${fullName} desde ${formatExtensionPlatformLabel(candidate.platform)}`}
                         width={52}
                         height={52}
+                        decoding="async"
+                        loading="lazy"
                         className="candidate-photo-thumb"
                       />
                       <div className="candidate-photo-copy">
@@ -998,4 +1006,4 @@ export function ContactInspector({
       </div>
     </aside>
   );
-}
+});

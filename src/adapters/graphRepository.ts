@@ -335,12 +335,22 @@ export class InMemoryGraphRepository implements GraphRepository {
   }
 }
 
-export function createFirebaseFirestoreDriver(firestore: Firestore): FirestoreDocumentDriver {
-  const sdkPromise = () => import('firebase/firestore');
+export function createFirebaseFirestoreDriver(
+  firestoreOrLoader: Firestore | (() => Promise<Firestore>),
+): FirestoreDocumentDriver {
+  let cachedSdkPromise: Promise<typeof import('firebase/firestore')> | null = null;
+  const loadSdk = () => {
+    cachedSdkPromise ??= import('firebase/firestore');
+    return cachedSdkPromise;
+  };
+  const resolveFirestore =
+    typeof firestoreOrLoader === 'function'
+      ? firestoreOrLoader
+      : () => Promise.resolve(firestoreOrLoader);
 
   return {
     async read(pathSegments) {
-      const { doc, getDoc } = await sdkPromise();
+      const [firestore, { doc, getDoc }] = await Promise.all([resolveFirestore(), loadSdk()]);
       const reference = doc(firestore, ...pathSegments);
       const snapshot = await getDoc(reference);
       if (!snapshot.exists()) {
@@ -349,12 +359,12 @@ export function createFirebaseFirestoreDriver(firestore: Firestore): FirestoreDo
       return snapshot.data() as Record<string, unknown>;
     },
     async write(pathSegments, data) {
-      const { doc, setDoc } = await sdkPromise();
+      const [firestore, { doc, setDoc }] = await Promise.all([resolveFirestore(), loadSdk()]);
       const reference = doc(firestore, ...pathSegments);
       await setDoc(reference, data);
     },
     async remove(pathSegments) {
-      const { deleteDoc, doc } = await sdkPromise();
+      const [firestore, { deleteDoc, doc }] = await Promise.all([resolveFirestore(), loadSdk()]);
       const reference = doc(firestore, ...pathSegments);
       await deleteDoc(reference);
     },
@@ -362,8 +372,8 @@ export function createFirebaseFirestoreDriver(firestore: Firestore): FirestoreDo
       let active = true;
       let unsubscribe: (() => void) | null = null;
 
-      void sdkPromise()
-        .then(({ doc, onSnapshot }) => {
+      void Promise.all([resolveFirestore(), loadSdk()])
+        .then(([firestore, { doc, onSnapshot }]) => {
           if (!active) {
             return;
           }
@@ -444,6 +454,8 @@ export class FirestoreGraphRepository implements GraphRepository {
   }
 }
 
-export function createFirestoreGraphRepository(firestore: Firestore): FirestoreGraphRepository {
-  return new FirestoreGraphRepository(createFirebaseFirestoreDriver(firestore));
+export function createFirestoreGraphRepository(
+  firestoreOrLoader: Firestore | (() => Promise<Firestore>),
+): FirestoreGraphRepository {
+  return new FirestoreGraphRepository(createFirebaseFirestoreDriver(firestoreOrLoader));
 }

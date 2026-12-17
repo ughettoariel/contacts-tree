@@ -1,5 +1,8 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -24,12 +27,11 @@ import { AccountConnectView } from './components/AccountConnectView';
 import { AgendaTray, type TrayFilter } from './components/AgendaTray';
 import { hasContactPhoto } from './components/avatarUtils';
 import { ContactInspector } from './components/ContactInspector';
-import { ExtensionCapturePanel } from './components/ExtensionCapturePanel';
 import { computeInitialGraphPositions, findOpenSpotNear } from './components/layoutHelpers';
 import { MobileActionsSheetContent } from './components/MobileActionsSheetContent';
 import { MobileBottomSheet } from './components/MobileBottomSheet';
 import { MobileTabBar, type MobileSheetTab } from './components/MobileTabBar';
-import { SocialImportDialog, type SocialDialogTab } from './components/SocialImportDialog';
+import type { SocialDialogTab } from './components/SocialImportDialog';
 import { TreeCanvas, type LayoutMode } from './components/TreeCanvas';
 import { UndoToast, type ToastNotice } from './components/UndoToast';
 import { useIsMobileViewport } from './components/useIsMobileViewport';
@@ -41,6 +43,7 @@ import {
   exportContactsToVCard,
   getContactFullName,
   inferEdgesFromRelations,
+  MAX_VCARD_FILE_BYTES,
   parseVCardText,
   syncRelationsFromEdges,
   type Contact,
@@ -68,14 +71,24 @@ import {
   type CapturedProfilePayload,
   type CroppedContactPhoto,
 } from './integrations';
-import {
-  archiveSocialAvatar,
-  buildSocialMatchSuggestions,
-  getSocialPlatformLabel,
-  sanitizeHttpsProfileUrl,
-  type ParsedSocialProfile,
-  type SocialMatchSuggestion,
-} from './social';
+import { buildSocialMatchSuggestions } from './social/matcher';
+import type { ParsedSocialProfile, SocialMatchSuggestion } from './social/types';
+import { getSocialPlatformLabel, sanitizeHttpsProfileUrl } from './social/urlSafety';
+
+const loadExtensionCapturePanel = () =>
+  import('./components/ExtensionCapturePanel').then((module) => ({
+    default: module.ExtensionCapturePanel,
+  }));
+const loadSocialImportDialog = () =>
+  import('./components/SocialImportDialog').then((module) => ({
+    default: module.SocialImportDialog,
+  }));
+
+const LazyExtensionCapturePanel = lazy(loadExtensionCapturePanel);
+const LazySocialImportDialog = lazy(loadSocialImportDialog);
+
+const MAX_PENDING_EXTENSION_CAPTURES = 20;
+const EMPTY_CANDIDATE_PHOTOS: readonly CandidateContactPhoto[] = [];
 
 type AccountSource = 'google' | 'vcard' | 'cloud' | null;
 
@@ -159,6 +172,12 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
   const focusCounterRef = useRef(0);
   const latestSocialLinksRef = useRef<VerifiedSocialLinksMap>(socialLinks);
   latestSocialLinksRef.current = socialLinks;
+  const contactsRef = useRef(contacts);
+  contactsRef.current = contacts;
+  const edgesRef = useRef(edges);
+  edgesRef.current = edges;
+  const positionsRef = useRef(positions);
+  positionsRef.current = positions;
 
   const fallbackPhotoStore = useMemo(() => new InMemoryPhotoStore(), []);
   const googleDrivePhotoStore = useMemo(
@@ -259,7 +278,8 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     return linked;
   }, [edges]);
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const normalizedQuery = deferredSearchQuery.trim().toLowerCase();
 
   const matchingIds = useMemo(() => {
     if (!normalizedQuery) {
@@ -272,6 +292,17 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     );
   }, [contacts, normalizedQuery]);
 
+  const graphContacts = useMemo(
+    () =>
+      contacts.filter(
+        (contact) => linkedContactIds.has(contact.id) || pinnedContactIds.has(contact.id),
+      ),
+    [contacts, linkedContactIds, pinnedContactIds],
+  );
+
+  // Only pass selectedContactId into the layout memo in tree mode so clicking nodes in graph mode never re-runs auto-layout.
+  const effectiveTreeRootId = layoutMode === 'tree' ? selectedContactId : '';
+
   const visibleGraph = useMemo(() => {
     if (!hasContacts) {
       return {
@@ -282,7 +313,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     }
 
     if (layoutMode === 'tree') {
-      const treePositions = computeTreeLayout(contacts, edges, selectedContactId);
+      const treePositions = computeTreeLayout(contacts, edges, effectiveTreeRootId);
       const visibleIds = new Set(Object.keys(treePositions));
       return {
         contacts: contacts.filter((contact) => visibleIds.has(contact.id)),
@@ -291,41 +322,36 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
       };
     }
 
-    const graphContacts = contacts.filter(
-      (contact) => linkedContactIds.has(contact.id) || pinnedContactIds.has(contact.id),
-    );
-    const graphPositions = computeAutoPositions(graphContacts, edges, positions);
+    const hasMissingGraphPosition = graphContacts.some((contact) => !positions[contact.id]);
+    const graphPositions = hasMissingGraphPosition
+      ? computeAutoPositions(graphContacts, edges, positions)
+      : positions;
 
     return {
       contacts: graphContacts,
       edges,
       positions: graphPositions,
     };
-  }, [
-    contacts,
-    edges,
-    hasContacts,
-    layoutMode,
-    linkedContactIds,
-    pinnedContactIds,
-    positions,
-    selectedContactId,
-  ]);
+  }, [contacts, edges, effectiveTreeRootId, graphContacts, hasContacts, layoutMode, positions]);
 
   const visibleOnCanvasIds = useMemo(
     () => new Set(visibleGraph.contacts.map((contact) => contact.id)),
     [visibleGraph.contacts],
   );
 
-  const unlinkedCount = useMemo(
-    () => contacts.filter((contact) => !linkedContactIds.has(contact.id)).length,
-    [contacts, linkedContactIds],
-  );
-
-  const noPhotoCount = useMemo(
-    () => contacts.filter((contact) => !hasContactPhoto(contact)).length,
-    [contacts],
-  );
+  const { unlinkedCount, noPhotoCount } = useMemo(() => {
+    let unlinked = 0;
+    let withoutPhoto = 0;
+    for (const contact of contacts) {
+      if (!linkedContactIds.has(contact.id)) {
+        unlinked += 1;
+      }
+      if (!hasContactPhoto(contact)) {
+        withoutPhoto += 1;
+      }
+    }
+    return { unlinkedCount: unlinked, noPhotoCount: withoutPhoto };
+  }, [contacts, linkedContactIds]);
 
   const trayContacts = useMemo(() => {
     let baseList: Contact[];
@@ -591,6 +617,11 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
       return;
     }
 
+    if (file.size > MAX_VCARD_FILE_BYTES) {
+      setErrorMessage('El archivo .vcf supera el límite máximo permitido de 25 MB.');
+      return;
+    }
+
     setErrorMessage('');
     try {
       const text = await file.text();
@@ -601,8 +632,10 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
       }
       loadContactsIntoGraph(parsedContacts, 'vcard');
       setStatusMessage(`Se importaron ${parsedContacts.length} contactos desde ${file.name}.`);
-    } catch {
-      setErrorMessage('No se pudo leer el archivo .vcf seleccionado.');
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'No se pudo leer el archivo .vcf seleccionado.',
+      );
     }
   }
 
@@ -736,21 +769,30 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     setSelectedContactId(draggedContactId);
   }
 
-  function handleMoveNode(contactId: string, position: NodePosition) {
-    setPositions((current) => ({
-      ...current,
-      [contactId]: position,
-    }));
-  }
+  const handleMoveNode = useCallback((contactId: string, position: NodePosition) => {
+    setPositions((current) => {
+      const existing = current[contactId];
+      if (existing && existing.x === position.x && existing.y === position.y) {
+        return current;
+      }
+      return {
+        ...current,
+        [contactId]: position,
+      };
+    });
+  }, []);
 
-  function handleMoveNodeEnd(contactId: string, position: NodePosition) {
-    const nextPositions = {
-      ...positions,
-      [contactId]: position,
-    };
-    setPositions(nextPositions);
-    persistGraphToCloud(contacts, edges, nextPositions);
-  }
+  const handleMoveNodeEnd = useCallback(
+    (contactId: string, position: NodePosition) => {
+      const nextPositions = {
+        ...positionsRef.current,
+        [contactId]: position,
+      };
+      setPositions(nextPositions);
+      persistGraphToCloud(contactsRef.current, edgesRef.current, nextPositions);
+    },
+    [persistGraphToCloud],
+  );
 
   function handleCreateEdge(
     fromId: string,
@@ -1054,7 +1096,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
 
   const handleReceiveCapturedProfile = useCallback((capture: CapturedProfilePayload) => {
     setErrorMessage('');
-    setPendingCaptures((current) => [capture, ...current]);
+    setPendingCaptures((current) => [capture, ...current].slice(0, MAX_PENDING_EXTENSION_CAPTURES));
     setIsExtensionModalOpen(true);
     setStatusMessage(
       `Perfil de ${capture.displayName} (${formatExtensionPlatformLabel(capture.platform)}) recibido desde la extensión.`,
@@ -1399,10 +1441,59 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     setStatusMessage('Captura de extensión descartada.');
   }, []);
 
-  function handleOpenSocialImporter(initialTab: SocialDialogTab = 'exports') {
+  const handleOpenSocialImporter = useCallback((initialTab: SocialDialogTab = 'exports') => {
     setSocialDialogInitialTab(initialTab);
     setIsSocialDialogOpen(true);
-  }
+  }, []);
+
+  const handleOpenExtensionModal = useCallback(() => {
+    setIsExtensionModalOpen(true);
+  }, []);
+
+  const handleCloseExtensionModal = useCallback(() => {
+    setIsExtensionModalOpen(false);
+  }, []);
+
+  const handleCloseSocialDialog = useCallback(() => {
+    setIsSocialDialogOpen(false);
+  }, []);
+
+  const handleToggleTrayCollapse = useCallback(() => {
+    setIsTrayCollapsed((current) => !current);
+  }, []);
+
+  const handleTrayDragEnd = useCallback(() => {
+    setDraggingTrayContactId(null);
+  }, []);
+
+  const handleOpenSelectedInspector = useCallback(() => {
+    setMobileTab('inspector');
+  }, []);
+
+  const handleCloseMobileSheet = useCallback(() => {
+    setMobileTab('map');
+  }, []);
+
+  const handleMobileSelectTrayContact = useCallback((contactId: string) => {
+    setSelectedContactId(contactId);
+    setMobileTab('inspector');
+  }, []);
+
+  const handleMobileEditEdge = useCallback((edgeId: string) => {
+    setActiveEdgeEditId(edgeId);
+    setMobileTab('map');
+  }, []);
+
+  const handleMobileOpenExtensionCapture = useCallback(() => {
+    setMobileTab('map');
+    setIsExtensionModalOpen(true);
+  }, []);
+
+  const handleMobileOpenSocialImporter = useCallback((tab: SocialDialogTab = 'exports') => {
+    setMobileTab('map');
+    setSocialDialogInitialTab(tab);
+    setIsSocialDialogOpen(true);
+  }, []);
 
   function handleAddParsedSocialProfiles(incomingProfiles: ParsedSocialProfile[]) {
     setParsedSocialProfiles((current) => {
@@ -1546,6 +1637,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     avatarUrl: string,
   ): Promise<ArchivedPhoto> {
     try {
+      const { archiveSocialAvatar } = await import('./social/publicLookup');
       const archived = await archiveSocialAvatar({
         photoStore: activePhotoStore,
         userId: activePhotoUserId,
@@ -1639,6 +1731,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
             alt=""
             width={32}
             height={32}
+            decoding="async"
             className="brand-mark"
           />
           <div>
@@ -1787,6 +1880,12 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
                 <button
                   type="button"
                   className={`btn btn-quiet ${pendingSocialSuggestions.length > 0 ? 'btn-active' : ''}`}
+                  onPointerEnter={() => {
+                    void loadSocialImportDialog();
+                  }}
+                  onFocus={() => {
+                    void loadSocialImportDialog();
+                  }}
                   onClick={() => handleOpenSocialImporter('exports')}
                 >
                   Redes sociales
@@ -1798,7 +1897,13 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
                 <button
                   type="button"
                   className={`btn btn-quiet ${pendingCaptures.length > 0 ? 'btn-active' : ''}`}
-                  onClick={() => setIsExtensionModalOpen(true)}
+                  onPointerEnter={() => {
+                    void loadExtensionCapturePanel();
+                  }}
+                  onFocus={() => {
+                    void loadExtensionCapturePanel();
+                  }}
+                  onClick={handleOpenExtensionModal}
                 >
                   {pendingCaptures.length > 0 ? `Capturas (${pendingCaptures.length})` : 'Extensión'}
                 </button>
@@ -1923,7 +2028,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
             datasetNonce={datasetNonce}
             totalContactCount={contacts.length}
             isMobileLayout
-            onOpenSelectedInspector={() => setMobileTab('inspector')}
+            onOpenSelectedInspector={handleOpenSelectedInspector}
             onSelectContact={setSelectedContactId}
             onMoveNode={handleMoveNode}
             onMoveNodeEnd={handleMoveNodeEnd}
@@ -1940,7 +2045,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
             isOpen={mobileTab === 'agenda'}
             title="Agenda"
             subtitle={`${trayContacts.length} de ${contacts.length} contactos`}
-            onClose={() => setMobileTab('map')}
+            onClose={handleCloseMobileSheet}
           >
             <AgendaTray
               contacts={trayContacts}
@@ -1954,23 +2059,20 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
               pendingContactIds={pendingContactIds}
               isCollapsed={false}
               embeddedInSheet
-              onToggleCollapse={() => setMobileTab('map')}
+              onToggleCollapse={handleCloseMobileSheet}
               onTrayFilterChange={setTrayFilter}
               onSearchQueryChange={setSearchQuery}
-              onSelectContact={(contactId) => {
-                setSelectedContactId(contactId);
-                setMobileTab('inspector');
-              }}
+              onSelectContact={handleMobileSelectTrayContact}
               onBringToCanvas={handleBringToCanvas}
               onTrayDragStart={setDraggingTrayContactId}
-              onTrayDragEnd={() => setDraggingTrayContactId(null)}
+              onTrayDragEnd={handleTrayDragEnd}
             />
           </MobileBottomSheet>
 
           <MobileBottomSheet
             isOpen={mobileTab === 'inspector'}
             title="Ficha"
-            onClose={() => setMobileTab('map')}
+            onClose={handleCloseMobileSheet}
           >
             <ContactInspector
               selectedContact={selectedContact}
@@ -1980,7 +2082,9 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
               socialLinks={selectedContactSocialLinks}
               pendingDiff={selectedContactPendingDiff}
               candidatePhotos={
-                selectedContact ? (candidatePhotosByContact[selectedContact.id] ?? []) : []
+                selectedContact
+                  ? (candidatePhotosByContact[selectedContact.id] ?? EMPTY_CANDIDATE_PHOTOS)
+                  : EMPTY_CANDIDATE_PHOTOS
               }
               isGoogleConnected={activeSource === 'google'}
               isUploadingPhoto={isUploadingPhoto}
@@ -1988,10 +2092,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
               onSelectContact={setSelectedContactId}
               onCreateEdge={handleCreateEdge}
               onDeleteEdge={handleDeleteEdge}
-              onEditEdge={(edgeId) => {
-                setActiveEdgeEditId(edgeId);
-                setMobileTab('map');
-              }}
+              onEditEdge={handleMobileEditEdge}
               onUpdateContact={handleUpdateContact}
               onUpdateContactPhoto={handleUpdateContactPhoto}
               onProcessContactPhotoFile={
@@ -2000,15 +2101,9 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
               onRemoveContactPhoto={handleRemoveContactPhoto}
               onApplyCandidatePhoto={handleApplyCandidatePhoto}
               onDismissCandidatePhoto={handleDismissCandidatePhoto}
-              onOpenExtensionCapture={() => {
-                setMobileTab('map');
-                setIsExtensionModalOpen(true);
-              }}
+              onOpenExtensionCapture={handleMobileOpenExtensionCapture}
               onRemoveSocialLink={handleRemoveSocialLink}
-              onOpenSocialImporter={(tab) => {
-                setMobileTab('map');
-                handleOpenSocialImporter(tab);
-              }}
+              onOpenSocialImporter={handleMobileOpenSocialImporter}
               onReportError={setErrorMessage}
             />
           </MobileBottomSheet>
@@ -2017,7 +2112,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
             isOpen={mobileTab === 'actions'}
             title={activeSource === 'google' ? 'Sincronizar y acciones' : 'Acciones'}
             subtitle={sourceLabel ?? undefined}
-            onClose={() => setMobileTab('map')}
+            onClose={handleCloseMobileSheet}
           >
             <MobileActionsSheetContent
               activeSource={activeSource}
@@ -2081,13 +2176,13 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
             visibleOnCanvasIds={visibleOnCanvasIds}
             pendingContactIds={pendingContactIds}
             isCollapsed={isTrayCollapsed}
-            onToggleCollapse={() => setIsTrayCollapsed((current) => !current)}
+            onToggleCollapse={handleToggleTrayCollapse}
             onTrayFilterChange={setTrayFilter}
             onSearchQueryChange={setSearchQuery}
             onSelectContact={setSelectedContactId}
             onBringToCanvas={handleBringToCanvas}
             onTrayDragStart={setDraggingTrayContactId}
-            onTrayDragEnd={() => setDraggingTrayContactId(null)}
+            onTrayDragEnd={handleTrayDragEnd}
           />
 
           <TreeCanvas
@@ -2125,14 +2220,16 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
             socialLinks={selectedContactSocialLinks}
             pendingDiff={selectedContactPendingDiff}
             candidatePhotos={
-              selectedContact ? (candidatePhotosByContact[selectedContact.id] ?? []) : []
+              selectedContact
+                ? (candidatePhotosByContact[selectedContact.id] ?? EMPTY_CANDIDATE_PHOTOS)
+                : EMPTY_CANDIDATE_PHOTOS
             }
             isGoogleConnected={activeSource === 'google'}
             isUploadingPhoto={isUploadingPhoto}
             onSelectContact={setSelectedContactId}
             onCreateEdge={handleCreateEdge}
             onDeleteEdge={handleDeleteEdge}
-            onEditEdge={(edgeId) => setActiveEdgeEditId(edgeId)}
+            onEditEdge={setActiveEdgeEditId}
             onUpdateContact={handleUpdateContact}
             onUpdateContactPhoto={handleUpdateContactPhoto}
             onProcessContactPhotoFile={
@@ -2141,7 +2238,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
             onRemoveContactPhoto={handleRemoveContactPhoto}
             onApplyCandidatePhoto={handleApplyCandidatePhoto}
             onDismissCandidatePhoto={handleDismissCandidatePhoto}
-            onOpenExtensionCapture={() => setIsExtensionModalOpen(true)}
+            onOpenExtensionCapture={handleOpenExtensionModal}
             onRemoveSocialLink={handleRemoveSocialLink}
             onOpenSocialImporter={handleOpenSocialImporter}
             onReportError={setErrorMessage}
@@ -2149,37 +2246,43 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         </div>
       )}
 
-      <ExtensionCapturePanel
-        isOpen={isExtensionModalOpen}
-        captures={pendingCaptures}
-        contacts={contacts}
-        selectedContactId={selectedContact?.id ?? ''}
-        isGoogleConnected={activeSource === 'google'}
-        isBusy={isUploadingPhoto}
-        onClose={() => setIsExtensionModalOpen(false)}
-        onReceiveManualCapture={handleReceiveCapturedProfile}
-        onSaveAsCandidate={handleSaveCapturedProfileAsCandidate}
-        onLinkAndApply={handleLinkAndApplyCapturedProfile}
-        onDismissCapture={handleDismissCapture}
-      />
+      {isExtensionModalOpen ? (
+        <Suspense fallback={null}>
+          <LazyExtensionCapturePanel
+            isOpen={isExtensionModalOpen}
+            captures={pendingCaptures}
+            contacts={contacts}
+            selectedContactId={selectedContact?.id ?? ''}
+            isGoogleConnected={activeSource === 'google'}
+            isBusy={isUploadingPhoto}
+            onClose={handleCloseExtensionModal}
+            onReceiveManualCapture={handleReceiveCapturedProfile}
+            onSaveAsCandidate={handleSaveCapturedProfileAsCandidate}
+            onLinkAndApply={handleLinkAndApplyCapturedProfile}
+            onDismissCapture={handleDismissCapture}
+          />
+        </Suspense>
+      ) : null}
 
-      {hasContacts ? (
-        <SocialImportDialog
-          isOpen={isSocialDialogOpen}
-          initialTab={socialDialogInitialTab}
-          contacts={contacts}
-          contactsById={contactsById}
-          selectedContactId={selectedContact?.id ?? ''}
-          parsedProfiles={parsedSocialProfiles}
-          suggestions={pendingSocialSuggestions}
-          onClose={() => setIsSocialDialogOpen(false)}
-          onAddParsedProfiles={handleAddParsedSocialProfiles}
-          onClearParsedProfiles={handleClearParsedSocialProfiles}
-          onConfirmSuggestion={handleConfirmSocialSuggestion}
-          onDismissSuggestion={handleDismissSocialSuggestion}
-          onConfirmManualLink={handleConfirmSocialLink}
-          onArchiveSocialAvatar={handleArchiveSocialAvatar}
-        />
+      {hasContacts && isSocialDialogOpen ? (
+        <Suspense fallback={null}>
+          <LazySocialImportDialog
+            isOpen={isSocialDialogOpen}
+            initialTab={socialDialogInitialTab}
+            contacts={contacts}
+            contactsById={contactsById}
+            selectedContactId={selectedContact?.id ?? ''}
+            parsedProfiles={parsedSocialProfiles}
+            suggestions={pendingSocialSuggestions}
+            onClose={handleCloseSocialDialog}
+            onAddParsedProfiles={handleAddParsedSocialProfiles}
+            onClearParsedProfiles={handleClearParsedSocialProfiles}
+            onConfirmSuggestion={handleConfirmSocialSuggestion}
+            onDismissSuggestion={handleDismissSocialSuggestion}
+            onConfirmManualLink={handleConfirmSocialLink}
+            onArchiveSocialAvatar={handleArchiveSocialAvatar}
+          />
+        </Suspense>
       ) : null}
 
       <UndoToast toast={toast} onDismiss={dismissToast} />
