@@ -169,6 +169,7 @@ export const ContactInspector = memo(function ContactInspector({
           allContactsById={allContactsById}
           edges={edges}
           socialLinks={socialLinks}
+          isMobileLayout={embeddedInSheet}
           onSelectContact={onSelectContact}
           onCreateEdge={onCreateEdge}
           onDeleteEdge={onDeleteEdge}

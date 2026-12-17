@@ -138,8 +138,8 @@ describe('Canvas gesture physics and native mobile bottom-sheet UX', () => {
     expect(screen.queryByRole('complementary', { name: 'Bandeja de agenda' })).not.toBeInTheDocument();
     expect(screen.queryByRole('complementary', { name: 'Ficha del contacto' })).not.toBeInTheDocument();
 
-    // Floating selected-contact pill lets the user open Ficha in one tap
-    fireEvent.click(screen.getByRole('button', { name: /Abrir ficha de Martín Ríos/i }));
+    // Floating selected-contact bar lets the user open Ficha or Conectar in one tap
+    fireEvent.click(screen.getByRole('button', { name: 'Ver ficha de Martín Ríos' }));
     const inspectorSheet = screen.getByRole('dialog', { name: 'Ficha' });
     expect(within(inspectorSheet).getByRole('heading', { level: 2, name: 'Martín Ríos' })).toBeInTheDocument();
     expect(within(inspectorSheet).getByRole('tab', { name: 'Conexiones' })).toBeInTheDocument();
@@ -148,14 +148,14 @@ describe('Canvas gesture physics and native mobile bottom-sheet UX', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Ficha' })).not.toBeInTheDocument();
 
-    // Open Agenda bottom sheet and bring an unlinked contact to the map (auto-closes back to Mapa)
+    // Open Agenda bottom sheet and tap an unlinked contact to bring it to the map (auto-closes back to Mapa)
     fireEvent.click(within(tabBar).getByRole('button', { name: /Agenda/i }));
     const agendaSheet = screen.getByRole('dialog', { name: 'Agenda' });
     expect(within(agendaSheet).getByText('Tomás Herrera')).toBeInTheDocument();
 
-    fireEvent.click(within(agendaSheet).getByRole('button', { name: 'Traer a Tomás Herrera al mapa' }));
+    fireEvent.click(within(agendaSheet).getByRole('button', { name: 'Tomás Herrera, traer al mapa' }));
     expect(screen.queryByRole('dialog', { name: 'Agenda' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Abrir ficha de Tomás Herrera' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ver ficha de Tomás Herrera' })).toBeInTheDocument();
 
     // Open Acciones sheet and toggle couple branches + close with Listo
     fireEvent.click(within(tabBar).getByRole('button', { name: 'Acciones' }));
@@ -175,7 +175,6 @@ describe('Canvas gesture physics and native mobile bottom-sheet UX', () => {
 
     const canvas = screen.getByRole('main');
     const viewport = canvas.querySelector<HTMLDivElement>('.canvas-viewport')!;
-    const zoomReadout = screen.getByText(/^\d+%$/);
 
     vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue({
       left: 0,
@@ -189,14 +188,14 @@ describe('Canvas gesture physics and native mobile bottom-sheet UX', () => {
       toJSON: () => ({}),
     });
 
-    const initialZoom = Number.parseInt(zoomReadout.textContent || '100', 10);
+    const initialZoom = Number.parseInt(viewport.dataset.zoomPercent || '100', 10);
 
     dispatchCanvasPointer(viewport, 'pointerdown', { pointerId: 11, clientX: 150, clientY: 300 });
     dispatchCanvasPointer(viewport, 'pointerdown', { pointerId: 12, clientX: 250, clientY: 300 });
     dispatchCanvasPointer(viewport, 'pointermove', { pointerId: 11, clientX: 90, clientY: 300 });
     dispatchCanvasPointer(viewport, 'pointermove', { pointerId: 12, clientX: 310, clientY: 300 });
 
-    const zoomedValue = Number.parseInt(zoomReadout.textContent || '0', 10);
+    const zoomedValue = Number.parseInt(viewport.dataset.zoomPercent || '0', 10);
     expect(zoomedValue).toBeGreaterThan(initialZoom);
 
     dispatchCanvasPointer(viewport, 'pointerup', { pointerId: 12, clientX: 310, clientY: 300 });

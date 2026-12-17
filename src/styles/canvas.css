@@ -478,31 +478,26 @@
   box-shadow: var(--shadow-md);
 }
 
-.canvas-zoom-mobile {
+.canvas-fit-pill-mobile {
   position: absolute;
   top: 10px;
-  right: max(10px, env(safe-area-inset-right, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
   z-index: 12;
-  padding: 3px;
-  gap: 2px;
-  border-radius: 14px;
+  padding: 0;
+  border-radius: 999px;
 }
 
-.canvas-zoom-btn {
+.canvas-zoom-fit-mobile {
   min-inline-size: 44px;
   min-block-size: 44px;
   border: 0;
+  border-radius: 999px;
   background: transparent;
-  font-size: 1.05rem;
+  color: var(--text-primary);
+  padding: 0 14px;
+  font-size: 0.8125rem;
   font-weight: 700;
-}
-
-.canvas-zoom-fit {
-  min-inline-size: 44px;
-  min-block-size: 44px;
-  border: 0;
-  background: transparent;
-  padding-inline: 10px;
+  gap: 6px;
 }
 
 .zoom-readout {

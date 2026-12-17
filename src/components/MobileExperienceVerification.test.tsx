@@ -99,7 +99,6 @@ describe('Zero-context verification edge cases for issue #13', () => {
 
     const main = screen.getByRole('main');
     const viewport = main.querySelector<HTMLDivElement>('.canvas-viewport')!;
-    const zoomReadout = screen.getByText(/^\d+%$/);
 
     vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue({
       left: 0,
@@ -114,7 +113,7 @@ describe('Zero-context verification edge cases for issue #13', () => {
     });
 
     fireEvent.click(screen.getByRole('radio', { name: 'Árbol' }));
-    const initialZoom = Number.parseInt(zoomReadout.textContent || '100', 10);
+    const initialZoom = Number.parseInt(viewport.dataset.zoomPercent || '100', 10);
 
     const nodeButton = main.querySelector<HTMLButtonElement>('.contact-node')!;
     dispatchPointer(nodeButton, 'pointerdown', { pointerId: 21, clientX: 120, clientY: 200 });
@@ -124,7 +123,7 @@ describe('Zero-context verification edge cases for issue #13', () => {
     dispatchPointer(viewport, 'pointermove', { pointerId: 22, clientX: 350, clientY: 200 });
     dispatchPointer(viewport, 'pointerup', { pointerId: 22, clientX: 350, clientY: 200 });
 
-    const zoomAfterSingleFingerPan = Number.parseInt(zoomReadout.textContent || '0', 10);
+    const zoomAfterSingleFingerPan = Number.parseInt(viewport.dataset.zoomPercent || '0', 10);
     expect(zoomAfterSingleFingerPan).toBe(initialZoom);
     expect(viewport).not.toHaveClass('is-panning');
   });

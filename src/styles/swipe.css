@@ -1,0 +1,463 @@
+/* Reusable iOS-style swipeable action cards and mobile quick-connect sheet */
+.swipe-action-group {
+  display: block;
+}
+
+.swipe-hint-caption {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.inspector-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.swipe-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+}
+
+.swipe-card.is-selected {
+  border-color: rgba(35, 71, 213, 0.38);
+}
+
+.swipe-card.is-pending {
+  border-color: #d97706;
+}
+
+.swipe-card-tray {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: stretch;
+  z-index: 1;
+}
+
+.swipe-card-tray[aria-hidden='true'] {
+  pointer-events: none;
+}
+
+.swipe-card-tray-trailing {
+  right: 0;
+}
+
+.swipe-card-tray-leading {
+  left: 0;
+}
+
+.swipe-action-btn {
+  flex: 1 1 0;
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  border: 0;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: #ffffff;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: filter 100ms var(--ease-press);
+}
+
+.swipe-action-btn:active {
+  filter: brightness(0.9);
+}
+
+.swipe-action-btn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: -3px;
+}
+
+.swipe-action-btn.is-primary {
+  background: var(--accent);
+}
+
+.swipe-action-btn.is-secondary {
+  background: #334155;
+}
+
+.swipe-action-btn.is-danger {
+  background: #c81e1e;
+}
+
+.swipe-action-btn.is-success {
+  background: #0f766e;
+}
+
+.swipe-card-surface {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: stretch;
+  background: var(--bg-surface);
+  touch-action: pan-y;
+  will-change: transform;
+  transition: transform 240ms var(--ease);
+}
+
+.swipe-card.is-dragging .swipe-card-surface {
+  transition: none;
+}
+
+.swipe-card.is-selected .swipe-card-surface {
+  background: var(--accent-tint);
+}
+
+.swipe-card-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.swipe-card-actions-toggle {
+  flex-shrink: 0;
+  width: 36px;
+  min-inline-size: 36px;
+  min-block-size: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.72;
+  transition:
+    color 120ms var(--ease),
+    opacity 120ms var(--ease),
+    background-color 120ms var(--ease);
+}
+
+.swipe-card-actions-toggle:active {
+  opacity: 1;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.swipe-card-actions-toggle[aria-expanded='true'] {
+  opacity: 1;
+  color: var(--accent);
+}
+
+/* Compact mobile Connections rows */
+.relations-list-mobile {
+  gap: 6px;
+}
+
+.relation-row-mobile-item {
+  list-style: none;
+}
+
+.relation-item-mobile {
+  width: 100%;
+  min-block-size: 52px;
+  padding: 7px 4px 7px 10px;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease);
+}
+
+.relation-item-mobile:active {
+  background: var(--bg-subtle);
+}
+
+.relation-item-mobile-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.relation-item-mobile-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.relation-item-mobile .relation-main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.relation-item-mobile .relation-inverse {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.relation-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.relation-pill-partner {
+  background: #fdf2f5;
+  color: #9f1239;
+}
+
+.relation-pill-family {
+  background: #f0fdfa;
+  color: #0f766e;
+}
+
+.relation-pill-work {
+  background: #eef2ff;
+  color: #1d4ed8;
+}
+
+.relation-pill-social {
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.relation-pill-custom {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+/* Compact mobile Social Links rows */
+.social-badges-list-mobile {
+  gap: 6px;
+}
+
+.social-badge-row-mobile {
+  list-style: none;
+}
+
+.social-badge-link-mobile {
+  width: 100%;
+  min-block-size: 46px;
+  padding: 8px 4px 8px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* Compact mobile Agenda rows */
+.tray-list-mobile {
+  gap: 6px;
+}
+
+.tray-item-mobile-wrap {
+  list-style: none;
+}
+
+.tray-card-mobile {
+  width: 100%;
+  min-block-size: 54px;
+  padding: 7px 4px 7px 10px;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease);
+}
+
+.tray-card-mobile:active {
+  background: var(--bg-subtle);
+}
+
+.tray-card-mobile .tray-card-body {
+  flex: 1 1 auto;
+}
+
+.tray-mobile-status {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.tray-mobile-status.is-on-canvas {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+/* Compact mobile Social Match Queue rows */
+.social-queue-list-mobile {
+  gap: 8px;
+}
+
+.social-queue-mobile-wrap {
+  list-style: none;
+}
+
+.social-queue-mobile-row {
+  width: 100%;
+  padding: 9px 4px 9px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.social-queue-mobile-row .social-queue-meta {
+  flex: 1 1 auto;
+  gap: 4px;
+}
+
+.social-queue-quick-confirm {
+  flex-shrink: 0;
+  min-block-size: 38px;
+  padding: 4px 11px;
+  border-radius: 999px;
+}
+
+/* Mobile Quick Connect sheet */
+.quick-connect-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.quick-connect-search {
+  width: 100%;
+}
+
+.quick-connect-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quick-connect-item {
+  list-style: none;
+}
+
+.quick-connect-row {
+  width: 100%;
+  min-block-size: 54px;
+  padding: 8px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease), border-color 120ms var(--ease), transform 100ms var(--ease-press);
+}
+
+.quick-connect-row:active {
+  transform: scale(0.985);
+  background: var(--bg-subtle);
+}
+
+.quick-connect-row-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.quick-connect-row-name {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-connect-row-sub {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-connect-badge {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.quick-connect-chevron {
+  flex-shrink: 0;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--text-secondary);
+}
+
+.quick-connect-step-two {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.quick-connect-pair-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(35, 71, 213, 0.25);
+  background: var(--accent-tint);
+}
+
+.quick-connect-pair-info {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.quick-connect-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.quick-connect-preset-btn {
+  min-block-size: 46px;
+  font-size: 0.84rem;
+  border-radius: 12px;
+}
+
+.quick-connect-custom-toggle {
+  color: var(--accent);
+}

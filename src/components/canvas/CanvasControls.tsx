@@ -1,5 +1,5 @@
-import { getContactFullName, type Contact } from '../../core';
-import { ContactAvatar } from '../ContactAvatar';
+import type { Contact } from '../../core';
+import { MobileSelectedContactBar } from '../mobile/MobileSelectedContactBar';
 
 interface CanvasControlsProps {
   isMobileLayout: boolean;
@@ -12,6 +12,7 @@ interface CanvasControlsProps {
   onZoomIn: () => void;
   onFitToScreen: () => void;
   onOpenSelectedInspector?: () => void;
+  onOpenQuickConnect?: () => void;
 }
 
 export function CanvasControls({
@@ -25,67 +26,43 @@ export function CanvasControls({
   onZoomIn,
   onFitToScreen,
   onOpenSelectedInspector,
+  onOpenQuickConnect,
 }: CanvasControlsProps) {
   if (isMobileLayout) {
     return (
       <>
-        <div
-          className="canvas-zoom-controls canvas-zoom-mobile"
-          role="group"
-          aria-label="Controles de zoom"
-        >
+        <div className="canvas-zoom-controls canvas-fit-pill-mobile">
           <button
             type="button"
-            className="btn btn-compact canvas-zoom-btn"
-            aria-label="Alejar mapa"
-            onClick={onZoomOut}
-          >
-            −
-          </button>
-          <span className="zoom-readout" aria-live="off">
-            {zoomPercent}%
-          </span>
-          <button
-            type="button"
-            className="btn btn-compact canvas-zoom-btn"
-            aria-label="Acercar mapa"
-            onClick={onZoomIn}
-          >
-            +
-          </button>
-          <button
-            type="button"
-            className="btn btn-compact canvas-zoom-fit"
+            className="btn btn-compact canvas-zoom-fit-mobile"
+            aria-label="Ajustar mapa a la pantalla"
             onClick={onFitToScreen}
           >
-            Ajustar
+            <svg
+              viewBox="0 0 20 20"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3.5 7.5V4.5a1 1 0 0 1 1-1h3M16.5 7.5V4.5a1 1 0 0 0-1-1h-3M3.5 12.5v3a1 1 0 0 0 1 1h3M16.5 12.5v3a1 1 0 0 1-1 1h-3" />
+            </svg>
+            <span>Ajustar</span>
           </button>
         </div>
 
         {selectedContact && visibleContactsCount > 0 && onOpenSelectedInspector ? (
-          <div className="mobile-selection-pill">
-            <button
-              type="button"
-              className="mobile-selection-main"
-              onClick={onOpenSelectedInspector}
-              aria-label={`Abrir ficha de ${getContactFullName(selectedContact)}`}
-            >
-              <ContactAvatar contact={selectedContact} size="sm" />
-              <span className="mobile-selection-text">
-                <span className="mobile-selection-name">
-                  {getContactFullName(selectedContact)}
-                </span>
-                <span className="mobile-selection-sub">
-                  {selectedContact.jobTitle ||
-                    selectedContact.organizationName ||
-                    `${visibleContactsCount} en mapa · ${edgesCount} vínculos`}
-                </span>
-              </span>
-              <span className="mobile-selection-cta" aria-hidden="true">
-                Ver ficha
-              </span>
-            </button>
-          </div>
+          <MobileSelectedContactBar
+            selectedContact={selectedContact}
+            visibleContactsCount={visibleContactsCount}
+            edgesCount={edgesCount}
+            onOpenQuickConnect={onOpenQuickConnect}
+            onOpenSelectedInspector={onOpenSelectedInspector}
+          />
         ) : null}
       </>
     );

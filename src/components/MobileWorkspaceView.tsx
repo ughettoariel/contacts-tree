@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { VerifiedSocialLink } from '../adapters';
 import type {
   Contact,
@@ -10,6 +11,7 @@ import type { AccountSource } from '../hooks/types';
 import type { CandidateContactPhoto } from '../integrations';
 import { AgendaTray, type TrayFilter } from './AgendaTray';
 import { ContactInspector } from './ContactInspector';
+import { MobileQuickConnectSheet } from './mobile/MobileQuickConnectSheet';
 import { MobileActionsSheetContent } from './MobileActionsSheetContent';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { MobileTabBar, type MobileSheetTab } from './MobileTabBar';
@@ -168,6 +170,17 @@ export function MobileWorkspaceView({
   onDisconnect,
 }: MobileWorkspaceViewProps) {
   const selectedContactId = selectedContact?.id ?? '';
+  const [isQuickConnectOpen, setIsQuickConnectOpen] = useState(false);
+
+  function handleSelectMobileTab(tab: MobileSheetTab) {
+    setIsQuickConnectOpen(false);
+    onSelectMobileTab(tab);
+  }
+
+  function handleOpenQuickConnect() {
+    onCloseMobileSheet();
+    setIsQuickConnectOpen(true);
+  }
 
   return (
     <div className="mobile-workspace">
@@ -188,6 +201,7 @@ export function MobileWorkspaceView({
         totalContactCount={contacts.length}
         isMobileLayout
         onOpenSelectedInspector={onOpenSelectedInspector}
+        onOpenQuickConnect={contacts.length > 1 ? handleOpenQuickConnect : undefined}
         onSelectContact={onSelectContact}
         onMoveNode={onMoveNode}
         onMoveNodeEnd={onMoveNodeEnd}
@@ -307,13 +321,22 @@ export function MobileWorkspaceView({
         />
       </MobileBottomSheet>
 
+      <MobileQuickConnectSheet
+        isOpen={isQuickConnectOpen}
+        sourceContact={selectedContact}
+        allContacts={contacts}
+        edges={edges}
+        onCreateEdge={onCreateEdge}
+        onClose={() => setIsQuickConnectOpen(false)}
+      />
+
       <MobileTabBar
         activeTab={mobileTab}
         agendaBadgeCount={unlinkedCount}
         selectedContactHasPending={Boolean(selectedContactPendingDiff)}
         actionsBadgeCount={mobileActionsBadgeCount}
         actionsLabel={activeSource === 'google' ? 'Sincronizar' : 'Acciones'}
-        onSelectTab={onSelectMobileTab}
+        onSelectTab={handleSelectMobileTab}
       />
     </div>
   );

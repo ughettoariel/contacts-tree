@@ -37,6 +37,7 @@ interface TreeCanvasProps {
   totalContactCount: number;
   isMobileLayout?: boolean;
   onOpenSelectedInspector?: () => void;
+  onOpenQuickConnect?: () => void;
   onSelectContact: (contactId: string) => void;
   onMoveNode: (contactId: string, position: NodePosition) => void;
   onMoveNodeEnd?: (contactId: string, position: NodePosition) => void;
@@ -71,6 +72,7 @@ export const TreeCanvas = memo(function TreeCanvas({
   totalContactCount,
   isMobileLayout = false,
   onOpenSelectedInspector,
+  onOpenQuickConnect,
   onSelectContact,
   onMoveNode,
   onMoveNodeEnd,
@@ -216,6 +218,7 @@ export const TreeCanvas = memo(function TreeCanvas({
 
       <div
         ref={viewportRef}
+        data-zoom-percent={zoomPercent}
         className={`canvas-viewport ${interaction.isPanning ? 'is-panning' : ''} ${
           interaction.isTrayOverCanvas ? 'is-tray-drop-active' : ''
         }`}
@@ -232,8 +235,9 @@ export const TreeCanvas = memo(function TreeCanvas({
           <div className="stage-empty">
             <p className="stage-empty-title">Todavía no hay contactos en el mapa</p>
             <p className="muted-text">
-              Tus {totalContactCount} contactos están listos en la Agenda. Arrastrá una tarjeta acá
-              o tocá + Traer para empezar a conectar vínculos.
+              {isMobileLayout
+                ? `Tus ${totalContactCount} contactos están listos en Agenda. Tocá Agenda abajo para traerlos al mapa.`
+                : `Tus ${totalContactCount} contactos están listos en la Agenda. Arrastrá una tarjeta acá o tocá + Traer para empezar a conectar vínculos.`}
             </p>
           </div>
         ) : (
@@ -319,6 +323,7 @@ export const TreeCanvas = memo(function TreeCanvas({
         onZoomIn={() => interaction.zoomBy(1.18)}
         onFitToScreen={interaction.fitToScreen}
         onOpenSelectedInspector={onOpenSelectedInspector}
+        onOpenQuickConnect={onOpenQuickConnect}
       />
     </main>
   );

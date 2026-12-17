@@ -1,6 +1,8 @@
 import { memo, useId } from 'react';
 import { getContactFullName, type Contact } from '../core';
 import { ContactAvatar } from './ContactAvatar';
+import { SwipeActionCard } from './mobile/SwipeActionCard';
+import { SwipeActionGroup } from './mobile/SwipeActionGroup';
 
 export type TrayFilter = 'unlinked' | 'no-photo' | 'all';
 
@@ -27,10 +29,16 @@ interface AgendaTrayProps {
   onTrayDragEnd: () => void;
 }
 
-const FILTER_DESCRIPTIONS: Record<TrayFilter, string> = {
+const DESKTOP_FILTER_DESCRIPTIONS: Record<TrayFilter, string> = {
   unlinked: 'Contactos sin vínculos todavía. Arrastrá al mapa o tocá + Traer.',
   'no-photo': 'Contactos sin foto guardada en su ficha.',
   all: 'Todos los contactos cargados desde tu cuenta.',
+};
+
+const MOBILE_FILTER_DESCRIPTIONS: Record<TrayFilter, string> = {
+  unlinked: 'Tocá un contacto para llevarlo al mapa o deslizá para ver su ficha.',
+  'no-photo': 'Contactos sin foto. Tocá para ir al mapa o deslizá para editar su ficha.',
+  all: 'Tocá un contacto para enfocarlo en el mapa o deslizá para abrir su ficha.',
 };
 
 export const AgendaTray = memo(function AgendaTray({
@@ -71,6 +79,10 @@ export const AgendaTray = memo(function AgendaTray({
       </aside>
     );
   }
+
+  const filterDescription = embeddedInSheet
+    ? MOBILE_FILTER_DESCRIPTIONS[trayFilter]
+    : DESKTOP_FILTER_DESCRIPTIONS[trayFilter];
 
   return (
     <aside
@@ -147,62 +159,136 @@ export const AgendaTray = memo(function AgendaTray({
         </label>
       </fieldset>
 
-      <p className="muted-text">{FILTER_DESCRIPTIONS[trayFilter]}</p>
+      <p className="muted-text">{filterDescription}</p>
 
       {contacts.length > 0 ? (
-        <ul className="tray-list" role="list">
-          {contacts.map((contact) => {
-            const contactName = getContactFullName(contact);
-            const isSelected = contact.id === selectedContactId;
-            const isOnCanvas = visibleOnCanvasIds.has(contact.id);
-            const hasPending = Boolean(pendingContactIds?.has(contact.id));
+        embeddedInSheet ? (
+          <SwipeActionGroup>
+            <ul className="tray-list tray-list-mobile" role="list">
+              {contacts.map((contact) => {
+                const contactName = getContactFullName(contact);
+                const isSelected = contact.id === selectedContactId;
+                const isOnCanvas = visibleOnCanvasIds.has(contact.id);
+                const hasPending = Boolean(pendingContactIds?.has(contact.id));
 
-            return (
-              <li
-                key={contact.id}
-                className={`tray-item ${isSelected ? 'is-selected' : ''} ${hasPending ? 'is-pending' : ''}`}
-                draggable
-                onDragStart={(event) => {
-                  event.dataTransfer.effectAllowed = 'copyMove';
-                  event.dataTransfer.setData(TRAY_CONTACT_DRAG_MIME, contact.id);
-                  event.dataTransfer.setData('text/plain', contact.id);
-                  onTrayDragStart(contact.id);
-                }}
-                onDragEnd={onTrayDragEnd}
-              >
-                <button
-                  type="button"
-                  className="tray-card-main"
-                  aria-pressed={isSelected}
-                  onClick={() => onSelectContact(contact.id)}
+                return (
+                  <li key={contact.id} className="tray-item-mobile-wrap">
+                    <SwipeActionCard
+                      cardId={`agenda-${contact.id}`}
+                      itemLabel={contactName}
+                      className={[
+                        isSelected ? 'is-selected' : '',
+                        hasPending ? 'is-pending' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                      trailingActions={[
+                        {
+                          id: 'bring',
+                          label: isOnCanvas ? 'Enfocar' : 'Traer',
+                          ariaLabel: isOnCanvas
+                            ? `Enfocar a ${contactName} en el mapa`
+                            : `Traer a ${contactName} al mapa`,
+                          tone: 'primary',
+                          onAction: () => onBringToCanvas(contact.id),
+                        },
+                        {
+                          id: 'inspector',
+                          label: 'Ver ficha',
+                          ariaLabel: `Ver ficha de ${contactName}`,
+                          tone: 'secondary',
+                          onAction: () => onSelectContact(contact.id),
+                        },
+                      ]}
+                    >
+                      <button
+                        type="button"
+                        className="tray-card-mobile"
+                        aria-label={
+                          isOnCanvas
+                            ? `${contactName}, ver en el mapa`
+                            : `${contactName}, traer al mapa`
+                        }
+                        onClick={() => onBringToCanvas(contact.id)}
+                      >
+                        <ContactAvatar contact={contact} size="sm" />
+                        <span className="tray-card-body">
+                          <span className="tray-card-name-row">
+                            <span className="tray-card-name">{contactName}</span>
+                            {hasPending ? <span className="pending-tag">Pendiente</span> : null}
+                          </span>
+                          <span className="tray-card-sub">
+                            {contact.organizationName || contact.jobTitle || 'Sin organización'}
+                          </span>
+                        </span>
+                        <span
+                          className={`tray-mobile-status ${isOnCanvas ? 'is-on-canvas' : ''}`}
+                          aria-hidden="true"
+                        >
+                          {isOnCanvas ? 'En mapa' : 'Traer'}
+                        </span>
+                      </button>
+                    </SwipeActionCard>
+                  </li>
+                );
+              })}
+            </ul>
+          </SwipeActionGroup>
+        ) : (
+          <ul className="tray-list" role="list">
+            {contacts.map((contact) => {
+              const contactName = getContactFullName(contact);
+              const isSelected = contact.id === selectedContactId;
+              const isOnCanvas = visibleOnCanvasIds.has(contact.id);
+              const hasPending = Boolean(pendingContactIds?.has(contact.id));
+
+              return (
+                <li
+                  key={contact.id}
+                  className={`tray-item ${isSelected ? 'is-selected' : ''} ${hasPending ? 'is-pending' : ''}`}
+                  draggable
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = 'copyMove';
+                    event.dataTransfer.setData(TRAY_CONTACT_DRAG_MIME, contact.id);
+                    event.dataTransfer.setData('text/plain', contact.id);
+                    onTrayDragStart(contact.id);
+                  }}
+                  onDragEnd={onTrayDragEnd}
                 >
-                  <ContactAvatar contact={contact} size="sm" />
-                  <span className="tray-card-body">
-                    <span className="tray-card-name-row">
-                      <span className="tray-card-name">{contactName}</span>
-                      {hasPending ? <span className="pending-tag">Pendiente</span> : null}
+                  <button
+                    type="button"
+                    className="tray-card-main"
+                    aria-pressed={isSelected}
+                    onClick={() => onSelectContact(contact.id)}
+                  >
+                    <ContactAvatar contact={contact} size="sm" />
+                    <span className="tray-card-body">
+                      <span className="tray-card-name-row">
+                        <span className="tray-card-name">{contactName}</span>
+                        {hasPending ? <span className="pending-tag">Pendiente</span> : null}
+                      </span>
+                      <span className="tray-card-sub">
+                        {contact.organizationName || contact.jobTitle || 'Sin organización'}
+                      </span>
                     </span>
-                    <span className="tray-card-sub">
-                      {contact.organizationName || contact.jobTitle || 'Sin organización'}
-                    </span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={`btn btn-compact tray-bring-btn ${isOnCanvas ? 'is-on-canvas' : ''}`}
-                  aria-label={
-                    isOnCanvas
-                      ? `Enfocar a ${contactName} en el mapa`
-                      : `Traer a ${contactName} al mapa`
-                  }
-                  onClick={() => onBringToCanvas(contact.id)}
-                >
-                  {isOnCanvas ? 'Ver' : '+ Traer'}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-compact tray-bring-btn ${isOnCanvas ? 'is-on-canvas' : ''}`}
+                    aria-label={
+                      isOnCanvas
+                        ? `Enfocar a ${contactName} en el mapa`
+                        : `Traer a ${contactName} al mapa`
+                    }
+                    onClick={() => onBringToCanvas(contact.id)}
+                  >
+                    {isOnCanvas ? 'Ver' : '+ Traer'}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )
       ) : (
         <p className="empty-state">No hay contactos en este filtro.</p>
       )}
