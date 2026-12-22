@@ -1,0 +1,29 @@
+name: Cleanup closed issue labels
+
+on:
+  issues:
+    types: [closed]
+
+permissions:
+  issues: write
+
+jobs:
+  scrub-labels:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Strip workflow state, runner, and factory labels
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prefixes = ['state:', 'runner:', 'factory:'];
+            const labels = (context.payload.issue.labels || []).map((l) => l.name);
+            for (const name of labels) {
+              if (prefixes.some((p) => name.startsWith(p))) {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: context.payload.issue.number,
+                  name,
+                }).catch(() => {});
+              }
+            }
