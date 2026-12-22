@@ -7,6 +7,8 @@ UI paths: src/, index.html, public/
 Tickets: github
 Sensitive paths: .github/workflows, firestore.rules, src/adapters/, src/auth/, extension/manifest.json, package.json, AGENTS.md, docs/agents/project.md, docs/product-decisions.md
 Run: npm run dev
+Route: remote
+Default delivery: full-stop
 Max concurrent workers: 2
 
 ## Known behaviors

@@ -257,7 +257,7 @@ describe('PWA manifest, Vercel security headers & CSP, and project docs', () => 
     expect(serviceWorkerRaw).toContain('bsky.app');
   });
 
-  it('documents the required eng-flow commands in docs/agents/project.md', () => {
+  it('documents the required agy-flow commands in docs/agents/project.md', () => {
     expect(projectDoc).toContain('Checks: npm run check');
     expect(projectDoc).toContain('Fast checks: npm run typecheck && npm run lint && npm test');
     expect(projectDoc).toContain('Worktree install: npm ci');
