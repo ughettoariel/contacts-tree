@@ -94,7 +94,7 @@ function createServiceWorkerHarness(fetchImpl: ReturnType<typeof vi.fn>) {
   const claim = vi.fn();
 
   const swSelf = {
-    location: { origin: 'https://contacts-tree.vercel.app' },
+    location: { origin: 'https://contacts-tree-ughetto.web.app' },
     addEventListener: (type: string, callback: (event: unknown) => void) => {
       listeners.set(type, callback);
     },
@@ -186,9 +186,10 @@ describe('public/sw.js runtime caching and security behavior', () => {
       'https://api.github.com/users/octocat',
       'https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=test.bsky.social',
       'https://cdn.bsky.app/img/avatar/plain/did:plc:123/cid@jpeg',
-      'https://contacts-tree.vercel.app/sw.js',
-      'https://contacts-tree.vercel.app/__/auth/handler',
-      'https://contacts-tree.vercel.app/api/private-data',
+      'https://contacts-tree-ughetto.web.app/sw.js',
+      'https://contacts-tree-ughetto.web.app/__/auth/handler',
+      'https://contacts-tree-ughetto.web.app/__/firebase/init.json',
+      'https://contacts-tree-ughetto.web.app/api/private-data',
     ];
 
     for (const url of neverCacheUrls) {
@@ -198,7 +199,7 @@ describe('public/sw.js runtime caching and security behavior', () => {
 
     // Authenticated same-origin request must never be cached
     const authResult = harness.dispatchFetch({
-      url: 'https://contacts-tree.vercel.app/assets/index-abc.js',
+      url: 'https://contacts-tree-ughetto.web.app/assets/index-abc.js',
       method: 'GET',
       destination: 'script',
       headers: { Authorization: 'Bearer secret-token' },
@@ -208,14 +209,14 @@ describe('public/sw.js runtime caching and security behavior', () => {
     // Non-GET and no-store requests must never be cached
     expect(
       harness.dispatchFetch({
-        url: 'https://contacts-tree.vercel.app/assets/index-abc.js',
+        url: 'https://contacts-tree-ughetto.web.app/assets/index-abc.js',
         method: 'POST',
         destination: 'script',
       }).intercepted,
     ).toBe(false);
     expect(
       harness.dispatchFetch({
-        url: 'https://contacts-tree.vercel.app/assets/index-abc.js',
+        url: 'https://contacts-tree-ughetto.web.app/assets/index-abc.js',
         method: 'GET',
         destination: 'script',
         cache: 'no-store',
@@ -238,7 +239,7 @@ describe('public/sw.js runtime caching and security behavior', () => {
 
     // Online navigation returns fresh HTML and updates shell cache
     const onlineNav = harness.dispatchFetch({
-      url: 'https://contacts-tree.vercel.app/',
+      url: 'https://contacts-tree-ughetto.web.app/',
       mode: 'navigate',
       destination: 'document',
     });
@@ -254,7 +255,7 @@ describe('public/sw.js runtime caching and security behavior', () => {
 
     // Offline navigation serves the latest cached HTML
     const offlineNav = harness.dispatchFetch({
-      url: 'https://contacts-tree.vercel.app/any-route',
+      url: 'https://contacts-tree-ughetto.web.app/any-route',
       mode: 'navigate',
       destination: 'document',
     });
@@ -280,7 +281,7 @@ describe('public/sw.js runtime caching and security behavior', () => {
     const harness = createServiceWorkerHarness(fetchMock);
 
     const first = harness.dispatchFetch({
-      url: 'https://contacts-tree.vercel.app/assets/index-123.js',
+      url: 'https://contacts-tree-ughetto.web.app/assets/index-123.js',
       destination: 'script',
     });
     expect(((await first.responsePromise) as MockResponse).body).toBe('console.log("ok")');
@@ -288,7 +289,7 @@ describe('public/sw.js runtime caching and security behavior', () => {
 
     // Second fetch hits Cache-First without network round-trip
     const second = harness.dispatchFetch({
-      url: 'https://contacts-tree.vercel.app/assets/index-123.js',
+      url: 'https://contacts-tree-ughetto.web.app/assets/index-123.js',
       destination: 'script',
     });
     expect(((await second.responsePromise) as MockResponse).body).toBe('console.log("ok")');
@@ -296,25 +297,25 @@ describe('public/sw.js runtime caching and security behavior', () => {
 
     // Opaque and Cache-Control: private responses must never be stored in cache
     const opaqueFetch = harness.dispatchFetch({
-      url: 'https://contacts-tree.vercel.app/assets/opaque.js',
+      url: 'https://contacts-tree-ughetto.web.app/assets/opaque.js',
       destination: 'script',
     });
     await opaqueFetch.responsePromise;
     expect(
       harness.cacheStores
         .get('contacts-tree-assets-v2')
-        ?.entries.has('https://contacts-tree.vercel.app/assets/opaque.js'),
+        ?.entries.has('https://contacts-tree-ughetto.web.app/assets/opaque.js'),
     ).toBe(false);
 
     const privateFetch = harness.dispatchFetch({
-      url: 'https://contacts-tree.vercel.app/assets/private.js',
+      url: 'https://contacts-tree-ughetto.web.app/assets/private.js',
       destination: 'script',
     });
     await privateFetch.responsePromise;
     expect(
       harness.cacheStores
         .get('contacts-tree-assets-v2')
-        ?.entries.has('https://contacts-tree.vercel.app/assets/private.js'),
+        ?.entries.has('https://contacts-tree-ughetto.web.app/assets/private.js'),
     ).toBe(false);
   });
 
@@ -330,21 +331,21 @@ describe('public/sw.js runtime caching and security behavior', () => {
 
     const harness = createServiceWorkerHarness(fetchMock);
 
-    // Missing hashed asset rewritten to /index.html by Vercel SPA fallback must not poison /assets/ cache.
+    // Missing hashed asset rewritten to /index.html by Firebase Hosting SPA fallback must not poison /assets/ cache.
     const rewrittenAsset = harness.dispatchFetch({
-      url: 'https://contacts-tree.vercel.app/assets/stale-chunk-999.js',
+      url: 'https://contacts-tree-ughetto.web.app/assets/stale-chunk-999.js',
       destination: 'script',
     });
     await rewrittenAsset.responsePromise;
     expect(
       harness.cacheStores
         .get('contacts-tree-assets-v2')
-        ?.entries.has('https://contacts-tree.vercel.app/assets/stale-chunk-999.js'),
+        ?.entries.has('https://contacts-tree-ughetto.web.app/assets/stale-chunk-999.js'),
     ).toBe(false);
 
     // Uncached static asset failing offline must either reject or resolve to a valid Response, never undefined.
     const uncachedOfflineIcon = harness.dispatchFetch({
-      url: 'https://contacts-tree.vercel.app/icons/icon-maskable-512.png',
+      url: 'https://contacts-tree-ughetto.web.app/icons/icon-maskable-512.png',
       destination: 'image',
     });
     expect(uncachedOfflineIcon.intercepted).toBe(true);
