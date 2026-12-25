@@ -1,9 +1,11 @@
 import { useId, type FormEvent } from 'react';
 import { CloudAccountCard, type CloudGraphController } from '../auth';
+import { readConfiguredGoogleClientId } from '../hooks/useGoogleContactsSync';
 
 interface AccountConnectViewProps {
   cloud: CloudGraphController;
   googleClientId: string;
+  isGoogleClientIdConfigured?: boolean;
   isConnectingGoogle: boolean;
   onGoogleClientIdChange: (value: string) => void;
   onConnectGoogle: (event: FormEvent<HTMLFormElement>) => void;
@@ -13,6 +15,7 @@ interface AccountConnectViewProps {
 export function AccountConnectView({
   cloud,
   googleClientId,
+  isGoogleClientIdConfigured = readConfiguredGoogleClientId().length > 0,
   isConnectingGoogle,
   onGoogleClientIdChange,
   onConnectGoogle,
@@ -43,27 +46,36 @@ export function AccountConnectView({
               propia cuenta.
             </p>
 
-            <form className="connect-form" onSubmit={onConnectGoogle}>
-              <label htmlFor={googleClientInputId} className="field-label">
-                Google OAuth Client ID
-              </label>
-              <p id={googleHintId} className="field-hint">
-                El token queda solo en memoria y nunca en <code>localStorage</code>. También podés
-                definir <code>VITE_GOOGLE_CLIENT_ID</code>.
-              </p>
-              <input
-                id={googleClientInputId}
-                type="text"
-                className="field-input"
-                value={googleClientId}
-                onChange={(event) => onGoogleClientIdChange(event.target.value)}
-                aria-describedby={googleHintId}
-                autoCorrect="off"
-                autoCapitalize="none"
-                enterKeyHint="go"
-                spellCheck={false}
-                placeholder="1234567890-xxxx.apps.googleusercontent.com"
-              />
+            <form
+              className={
+                isGoogleClientIdConfigured ? 'connect-form connect-form-compact' : 'connect-form'
+              }
+              onSubmit={onConnectGoogle}
+            >
+              {!isGoogleClientIdConfigured ? (
+                <>
+                  <label htmlFor={googleClientInputId} className="field-label">
+                    Google OAuth Client ID
+                  </label>
+                  <p id={googleHintId} className="field-hint">
+                    El token queda solo en memoria y nunca en <code>localStorage</code>. También
+                    podés definir <code>VITE_GOOGLE_CLIENT_ID</code>.
+                  </p>
+                  <input
+                    id={googleClientInputId}
+                    type="text"
+                    className="field-input"
+                    value={googleClientId}
+                    onChange={(event) => onGoogleClientIdChange(event.target.value)}
+                    aria-describedby={googleHintId}
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    enterKeyHint="go"
+                    spellCheck={false}
+                    placeholder="1234567890-xxxx.apps.googleusercontent.com"
+                  />
+                </>
+              ) : null}
               <button
                 type="submit"
                 className="btn btn-primary btn-full"

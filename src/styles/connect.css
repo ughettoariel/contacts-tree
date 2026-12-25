@@ -76,6 +76,11 @@
   margin-top: 2px;
 }
 
+.connect-form-compact {
+  margin-top: auto;
+  padding-top: 8px;
+}
+
 .connect-card-actions {
   margin-top: auto;
   padding-top: 8px;
