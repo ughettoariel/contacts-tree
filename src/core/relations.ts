@@ -32,24 +32,24 @@ export const GOOGLE_RELATION_TYPE_MAP: Readonly<Record<string, string>> = {
   inLaw: 'Cuñado/a',
 };
 
-const LOWERCASE_GOOGLE_TO_INTERNAL_RELATION: Readonly<Record<string, string>> = {
-  'hermano/a': 'sibling',
-  sibling: 'sibling',
-  cuñado: 'brotherInLaw',
-  cunado: 'brotherInLaw',
-  brotherinlaw: 'brotherInLaw',
-  'brother-in-law': 'brotherInLaw',
-  cuñada: 'sisterInLaw',
-  cunada: 'sisterInLaw',
-  sisterinlaw: 'sisterInLaw',
-  'sister-in-law': 'sisterInLaw',
-  'cuñado/a': 'inLaw',
-  'cunado/a': 'inLaw',
-  inlaw: 'inLaw',
-  'in-law': 'inLaw',
-};
+const LOWERCASE_GOOGLE_TO_INTERNAL_RELATION = new Map<string, string>([
+  ['hermano/a', 'sibling'],
+  ['sibling', 'sibling'],
+  ['cuñado', 'brotherInLaw'],
+  ['cunado', 'brotherInLaw'],
+  ['brotherinlaw', 'brotherInLaw'],
+  ['brother-in-law', 'brotherInLaw'],
+  ['cuñada', 'sisterInLaw'],
+  ['cunada', 'sisterInLaw'],
+  ['sisterinlaw', 'sisterInLaw'],
+  ['sister-in-law', 'sisterInLaw'],
+  ['cuñado/a', 'inLaw'],
+  ['cunado/a', 'inLaw'],
+  ['inlaw', 'inLaw'],
+  ['in-law', 'inLaw'],
+]);
 
-const LOWERCASE_GOOGLE_EXPORT_RELATION: Readonly<Record<string, string>> = Object.fromEntries(
+const LOWERCASE_GOOGLE_EXPORT_RELATION = new Map<string, string>(
   Object.entries(GOOGLE_RELATION_TYPE_MAP).map(([key, googleType]) => [
     key.toLowerCase(),
     googleType,
@@ -61,7 +61,7 @@ export function toGoogleRelationType(label: string | null | undefined): string {
   if (!trimmed) {
     return 'friend';
   }
-  return LOWERCASE_GOOGLE_EXPORT_RELATION[trimmed.toLowerCase()] ?? trimmed;
+  return LOWERCASE_GOOGLE_EXPORT_RELATION.get(trimmed.toLowerCase()) ?? trimmed;
 }
 
 export function fromGoogleRelationType(type: string | null | undefined): string {
@@ -69,7 +69,7 @@ export function fromGoogleRelationType(type: string | null | undefined): string 
   if (!trimmed) {
     return 'Relación';
   }
-  return LOWERCASE_GOOGLE_TO_INTERNAL_RELATION[trimmed.toLowerCase()] ?? trimmed;
+  return LOWERCASE_GOOGLE_TO_INTERNAL_RELATION.get(trimmed.toLowerCase()) ?? trimmed;
 }
 
 export function getRelationInfo(key: string | null | undefined): RelationCatalogEntry {

@@ -60,8 +60,11 @@ export function GenderPromptDialog({ prompt, onApply, onDismiss }: GenderPromptD
     }
 
     const handleNativeClose = () => {
+      const wasApplied = dialog.returnValue === 'apply';
       dialog.returnValue = '';
-      onDismiss();
+      if (!wasApplied) {
+        onDismiss();
+      }
     };
     dialog.addEventListener('close', handleNativeClose);
 

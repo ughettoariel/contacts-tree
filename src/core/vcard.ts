@@ -24,12 +24,18 @@ export const APPLE_RELATION_LABELS: Readonly<Record<string, string>> = {
   assistant: '_$!<Assistant>!$_',
 };
 
-const LOWERCASE_APPLE_RELATION_LABELS: Record<string, string> = Object.fromEntries(
-  Object.entries(APPLE_RELATION_LABELS).map(([key, appleLabel]) => [key.toLowerCase(), appleLabel]),
+const LOWERCASE_APPLE_RELATION_LABELS = new Map<string, string>(
+  Object.entries(APPLE_RELATION_LABELS).map(([key, appleLabel]) => [
+    key.toLowerCase(),
+    appleLabel,
+  ]),
 );
 
-const REVERSE_APPLE_RELATION_LABELS: Record<string, string> = Object.fromEntries(
-  Object.entries(APPLE_RELATION_LABELS).map(([key, appleLabel]) => [appleLabel.toLowerCase(), key]),
+const REVERSE_APPLE_RELATION_LABELS = new Map<string, string>(
+  Object.entries(APPLE_RELATION_LABELS).map(([key, appleLabel]) => [
+    appleLabel.toLowerCase(),
+    key,
+  ]),
 );
 
 function escapeVCardValue(value: string | null | undefined): string {
@@ -122,7 +128,7 @@ export function exportContactsToVCard(contacts: readonly Contact[]): string {
       }
       const normalizedLabel = String(relation.label ?? '').toLowerCase();
       const appleLabel =
-        LOWERCASE_APPLE_RELATION_LABELS[normalizedLabel] ?? (relation.label || 'Relación');
+        LOWERCASE_APPLE_RELATION_LABELS.get(normalizedLabel) ?? (relation.label || 'Relación');
       lines.push(`item${itemIndex}.X-ABRELATEDNAMES:${escapeVCardValue(relation.value)}`);
       lines.push(`item${itemIndex}.X-ABLabel:${appleLabel}`);
       itemIndex += 1;
@@ -243,7 +249,7 @@ export function parseVCardText(text: string): Contact[] {
         const itemPrefix = upperKey.split('.')[0];
         const strippedLabel = rawValue.replace(/^_\$!<|>!\$_$/g, '');
         const mappedLabel =
-          REVERSE_APPLE_RELATION_LABELS[rawValue.toLowerCase()] ??
+          REVERSE_APPLE_RELATION_LABELS.get(rawValue.toLowerCase()) ??
           fromGoogleRelationType(strippedLabel);
         relatedLabels.set(itemPrefix, mappedLabel);
       }

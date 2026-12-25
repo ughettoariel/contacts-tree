@@ -29,10 +29,14 @@ export function hydrateGraphDataset(
   storedGenders?: Readonly<Record<string, ContactGender>>,
 ): HydratedGraphDataset {
   const sanitizedRawContacts = rawContacts.map((contact) => {
+    const storedGender =
+      storedGenders && Object.prototype.hasOwnProperty.call(storedGenders, contact.id)
+        ? storedGenders[contact.id]
+        : undefined;
     const resolvedGender = isValidContactGender(contact.gender)
       ? contact.gender
-      : storedGenders && isValidContactGender(storedGenders[contact.id])
-        ? storedGenders[contact.id]
+      : isValidContactGender(storedGender)
+        ? storedGender
         : undefined;
     const sanitized: Contact = {
       ...contact,
