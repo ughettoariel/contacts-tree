@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   createBidirectionalEdge,
+  fromGoogleRelationType,
   getInverseRelationKey,
   getRelationInfo,
   isChildFromParentLabel,
+  isInLawLabel,
   isParentFromChildLabel,
   isPartnerLabel,
+  isSiblingLabel,
   RELATION_CATALOG,
+  resolveGenderedEdgeLabels,
+  resolveGenderedFamilyLabel,
+  toGoogleRelationType,
 } from './relations';
 
 describe('relations catalog and symmetry', () => {
@@ -97,5 +103,71 @@ describe('relations catalog and symmetry', () => {
       fromLabel: 'Relación',
       toLabel: 'Relación',
     });
+  });
+
+  it('includes sibling and in-law entries, resolves gendered family labels, and maps Google relation types', () => {
+    expect(getRelationInfo('sibling')).toMatchObject({
+      key: 'sibling',
+      label: 'Hermano/a',
+      defaultInverse: 'sibling',
+      category: 'family',
+    });
+    expect(getRelationInfo('brotherInLaw')).toMatchObject({
+      key: 'brotherInLaw',
+      label: 'Cuñado',
+      defaultInverse: 'inLaw',
+      category: 'family',
+    });
+    expect(getRelationInfo('sisterInLaw')).toMatchObject({
+      key: 'sisterInLaw',
+      label: 'Cuñada',
+      defaultInverse: 'inLaw',
+      category: 'family',
+    });
+    expect(getRelationInfo('inLaw')).toMatchObject({
+      key: 'inLaw',
+      label: 'Cuñado/a',
+      defaultInverse: 'inLaw',
+      category: 'family',
+    });
+
+    expect(isSiblingLabel('sibling')).toBe(true);
+    expect(isSiblingLabel('Hermana')).toBe(true);
+    expect(isInLawLabel('brotherInLaw')).toBe(true);
+    expect(isInLawLabel('Cuñada')).toBe(true);
+
+    expect(resolveGenderedFamilyLabel('parent', 'male')).toBe('father');
+    expect(resolveGenderedFamilyLabel('parent', 'female')).toBe('mother');
+    expect(resolveGenderedFamilyLabel('parent', 'neutral')).toBe('parent');
+    expect(resolveGenderedFamilyLabel('child', 'male')).toBe('Hijo');
+    expect(resolveGenderedFamilyLabel('child', 'female')).toBe('Hija');
+    expect(resolveGenderedFamilyLabel('child', undefined)).toBe('child');
+    expect(resolveGenderedFamilyLabel('sibling', 'male')).toBe('brother');
+    expect(resolveGenderedFamilyLabel('sibling', 'female')).toBe('sister');
+    expect(resolveGenderedFamilyLabel('sibling', 'neutral')).toBe('sibling');
+    expect(resolveGenderedFamilyLabel('inLaw', 'male')).toBe('brotherInLaw');
+    expect(resolveGenderedFamilyLabel('inLaw', 'female')).toBe('sisterInLaw');
+    expect(resolveGenderedFamilyLabel('inLaw', 'neutral')).toBe('inLaw');
+
+    expect(resolveGenderedEdgeLabels('child', 'parent', 'female', 'male')).toEqual({
+      fromLabel: 'Hijo',
+      toLabel: 'mother',
+    });
+    expect(resolveGenderedEdgeLabels('mother', 'child', undefined, undefined)).toEqual({
+      fromLabel: 'mother',
+      toLabel: 'child',
+    });
+
+    expect(toGoogleRelationType('sibling')).toBe('Hermano/a');
+    expect(toGoogleRelationType('brotherInLaw')).toBe('Cuñado');
+    expect(toGoogleRelationType('sisterInLaw')).toBe('Cuñada');
+    expect(toGoogleRelationType('inLaw')).toBe('Cuñado/a');
+    expect(toGoogleRelationType('spouse')).toBe('spouse');
+
+    expect(fromGoogleRelationType('Hermano/a')).toBe('sibling');
+    expect(fromGoogleRelationType('Cuñado')).toBe('brotherInLaw');
+    expect(fromGoogleRelationType('Cuñada')).toBe('sisterInLaw');
+    expect(fromGoogleRelationType('Cuñado/a')).toBe('inLaw');
+    expect(fromGoogleRelationType('spouse')).toBe('spouse');
   });
 });

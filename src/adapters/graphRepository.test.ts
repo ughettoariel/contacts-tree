@@ -224,4 +224,74 @@ describe('FirestoreGraphRepository', () => {
     await repository.clear('uid-sub');
     expect(await repository.load('uid-sub')).toBeNull();
   });
+
+  it('persists optional contact gender and edge origin while keeping backward compatibility and stripping invalid values', async () => {
+    const { driver, storage } = createFakeFirestoreDriver();
+    const repository = new FirestoreGraphRepository(driver);
+    const fixture = createSampleGraphFixture();
+
+    await repository.save('uid-gender', {
+      ...createEmptyStoredGraph('2026-12-25T15:00:00.000Z'),
+      contacts: [
+        { ...fixture.contacts[0], gender: 'male' },
+        { ...fixture.contacts[1], gender: 'female' },
+        { ...fixture.contacts[2], gender: 'neutral' },
+        fixture.contacts[3],
+      ],
+      edges: [
+        { ...fixture.edges[0], origin: 'manual' },
+        {
+          id: 'edge-inferred-1',
+          fromId: 'contact-2',
+          toId: 'contact-4',
+          fromLabel: 'inLaw',
+          toLabel: 'sisterInLaw',
+          origin: 'inferred',
+        },
+        {
+          id: 'edge-legacy',
+          fromId: 'contact-1',
+          toId: 'contact-3',
+          fromLabel: 'Hijo',
+          toLabel: 'father',
+        },
+      ],
+      positions: {},
+      socialLinks: {},
+    });
+
+    const rawDoc = storage.get('users/uid-gender/graph/main');
+    expect(Object.keys(rawDoc ?? {}).sort()).toEqual([
+      'contacts',
+      'edges',
+      'positions',
+      'schemaVersion',
+      'socialLinks',
+      'updatedAt',
+    ]);
+
+    const loaded = await repository.load('uid-gender');
+    expect(loaded?.contacts.map((contact) => contact.gender)).toEqual([
+      'male',
+      'female',
+      'neutral',
+      undefined,
+    ]);
+    expect(loaded?.edges.map((edge) => edge.origin)).toEqual(['manual', 'inferred', undefined]);
+
+    // Malformed gender/origin values from remote storage are stripped safely.
+    storage.set('users/uid-bad-meta/graph/main', {
+      schemaVersion: 1,
+      contacts: [{ id: 'c1', givenName: 'Ana', gender: 'invalid-value' }],
+      edges: [
+        { id: 'e1', fromId: 'c1', toId: 'c2', fromLabel: 'friend', toLabel: 'friend', origin: 'bogus' },
+      ],
+      positions: {},
+      socialLinks: {},
+      updatedAt: '2026-12-25T15:05:00.000Z',
+    });
+    const cleaned = await repository.load('uid-bad-meta');
+    expect('gender' in (cleaned?.contacts[0] ?? {})).toBe(false);
+    expect('origin' in (cleaned?.edges[0] ?? {})).toBe(false);
+  });
 });

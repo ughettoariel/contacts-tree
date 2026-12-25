@@ -9,7 +9,9 @@ import {
 import { ContactAvatar } from '../ContactAvatar';
 import { MobileBottomSheet } from '../MobileBottomSheet';
 
-const QUICK_CONNECT_PRESETS = RELATION_CATALOG.slice(0, 14);
+const QUICK_CONNECT_PRESETS = RELATION_CATALOG.filter(
+  (entry) => entry.key !== 'referredBy' && entry.key !== 'Presentó a',
+);
 
 interface MobileQuickConnectSheetProps {
   isOpen: boolean;

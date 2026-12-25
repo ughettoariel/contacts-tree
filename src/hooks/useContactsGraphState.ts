@@ -1,5 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import type { StoredContactGraph, VerifiedSocialLinksMap } from '../adapters';
+import {
+  loadLocalContactGenders,
+  type StoredContactGraph,
+  type VerifiedSocialLinksMap,
+} from '../adapters';
 import { useCloudGraph, type UseCloudGraphOptions } from '../auth';
 import type { TrayFilter } from '../components/AgendaTray';
 import type { MobileSheetTab } from '../components/MobileTabBar';
@@ -84,7 +88,13 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
       existingEdges?: RelationshipEdge[],
       existingPositions?: NodePositionMap,
     ) => {
-      const hydrated = hydrateGraphDataset(rawContacts, existingEdges, existingPositions);
+      const storedGenders = loadLocalContactGenders();
+      const hydrated = hydrateGraphDataset(
+        rawContacts,
+        existingEdges,
+        existingPositions,
+        storedGenders,
+      );
       setContacts(hydrated.contacts);
       setBaselineContacts(source === 'google' ? hydrated.sanitizedRawContacts : hydrated.contacts);
       setEdges(hydrated.edges);

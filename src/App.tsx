@@ -95,6 +95,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     resetSyncAndToast: () => {
       googleSync.resetGoogleSyncFlags();
       graphHistory.dismissToast();
+      graphHistory.dismissGenderPrompt();
     },
   };
 
@@ -179,6 +180,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     workspace.setSearchQuery('');
     graph.cloud.clearCloudError();
     graphHistory.dismissToast();
+    graphHistory.dismissGenderPrompt();
     workspace.setMobileTab('map');
     graph.setStatusMessage('Cuenta desconectada.');
   }
@@ -364,8 +366,11 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         socialDialogInitialTab={socialAndExtension.socialDialogInitialTab}
         parsedSocialProfiles={socialAndExtension.parsedSocialProfiles}
         pendingSocialSuggestions={socialAndExtension.pendingSocialSuggestions}
+        pendingGenderPrompt={graphHistory.pendingGenderPrompt}
         toast={graphHistory.toast}
         statusMessage={graph.statusMessage}
+        onApplyGenderSelections={graphHistory.handleApplyGenderSelections}
+        onDismissGenderPrompt={graphHistory.dismissGenderPrompt}
         onCloseExtensionModal={socialAndExtension.handleCloseExtensionModal}
         onReceiveManualCapture={socialAndExtension.handleReceiveCapturedProfile}
         onSaveAsCandidate={socialAndExtension.handleSaveCapturedProfileAsCandidate}

@@ -1,9 +1,15 @@
-import { sanitizeContactPhotoBase64, sanitizeContactPhotoUrl } from '../adapters';
+import {
+  isValidContactGender,
+  sanitizeContactPhotoBase64,
+  sanitizeContactPhotoUrl,
+} from '../adapters';
 import { computeInitialGraphPositions } from '../components/layoutHelpers';
 import {
   inferEdgesFromRelations,
+  reconcileInferredFamilyEdges,
   syncRelationsFromEdges,
   type Contact,
+  type ContactGender,
   type NodePositionMap,
   type RelationshipEdge,
 } from '../core';
@@ -20,16 +26,32 @@ export function hydrateGraphDataset(
   rawContacts: Contact[],
   existingEdges?: RelationshipEdge[],
   existingPositions?: NodePositionMap,
+  storedGenders?: Readonly<Record<string, ContactGender>>,
 ): HydratedGraphDataset {
-  const sanitizedRawContacts = rawContacts.map((contact) => ({
-    ...contact,
-    photoUrl: sanitizeContactPhotoUrl(contact.photoUrl),
-    photoBase64: sanitizeContactPhotoBase64(contact.photoBase64),
-  }));
-  const edges =
+  const sanitizedRawContacts = rawContacts.map((contact) => {
+    const resolvedGender = isValidContactGender(contact.gender)
+      ? contact.gender
+      : storedGenders && isValidContactGender(storedGenders[contact.id])
+        ? storedGenders[contact.id]
+        : undefined;
+    const sanitized: Contact = {
+      ...contact,
+      photoUrl: sanitizeContactPhotoUrl(contact.photoUrl),
+      photoBase64: sanitizeContactPhotoBase64(contact.photoBase64),
+    };
+    if (resolvedGender) {
+      sanitized.gender = resolvedGender;
+    } else {
+      delete sanitized.gender;
+    }
+    return sanitized;
+  });
+
+  const baseEdges =
     existingEdges && existingEdges.length > 0
       ? existingEdges
       : inferEdgesFromRelations(sanitizedRawContacts);
+  const edges = reconcileInferredFamilyEdges(sanitizedRawContacts, baseEdges);
   const contacts = syncRelationsFromEdges(sanitizedRawContacts, edges);
 
   const linkedIds = new Set<string>();

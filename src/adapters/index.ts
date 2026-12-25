@@ -1,4 +1,11 @@
 export {
+  CONTACT_GENDERS_STORAGE_KEY,
+  isValidContactGender,
+  loadLocalContactGenders,
+  saveLocalContactGender,
+  saveLocalContactGenders,
+} from './contactGenderStorage';
+export {
   buildUserGraphPath,
   createEmptyStoredGraph,
   createFirebaseFirestoreDriver,

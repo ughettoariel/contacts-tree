@@ -64,7 +64,9 @@ describe('useGraphUndoHistory', () => {
       hook.result.current.history.handleCreateEdge('contact-1', 'contact-13', 'friend', 'friend');
     });
 
-    expect(hook.result.current.state.edges).toHaveLength(initialEdgeCount + 1);
+    // Fixture starts with 14 manual edges; reconciliation adds 2 inferred family edges (Mateo<->Camila, Clara<->Sofía) plus the new friend edge.
+    expect(hook.result.current.state.edges).toHaveLength(initialEdgeCount + 3);
+    expect(hook.result.current.state.edges.filter((edge) => edge.origin === 'inferred')).toHaveLength(2);
     expect(hook.result.current.history.toast?.undoLabel).toBe('Deshacer');
     expect(persistGraphToCloud).toHaveBeenCalledTimes(1);
 

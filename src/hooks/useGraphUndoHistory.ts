@@ -1,18 +1,28 @@
 import { useCallback, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { saveLocalContactGender, saveLocalContactGenders } from '../adapters';
 import { findOpenSpotNear } from '../components/layoutHelpers';
 import type { MobileSheetTab } from '../components/MobileTabBar';
 import type { LayoutMode } from '../components/TreeCanvas';
 import type { ToastNotice } from '../components/UndoToast';
 import {
   createBidirectionalEdge,
+  findContactsNeedingGenderPrompt,
   getContactFullName,
+  reconcileInferredFamilyEdges,
+  resolveGenderedEdgeLabels,
   syncRelationsFromEdges,
   type Contact,
+  type ContactGender,
   type NodePosition,
   type NodePositionMap,
   type RelationshipEdge,
 } from '../core';
 import type { GraphStateRefs, PersistGraphToCloudFn } from './types';
+
+export interface PendingGenderPrompt {
+  edgeId: string;
+  contacts: Contact[];
+}
 
 interface UseGraphUndoHistoryOptions {
   refs: GraphStateRefs;
@@ -50,6 +60,7 @@ export function useGraphUndoHistory({
   persistGraphToCloud,
 }: UseGraphUndoHistoryOptions) {
   const [toast, setToast] = useState<ToastNotice | null>(null);
+  const [pendingGenderPrompt, setPendingGenderPrompt] = useState<PendingGenderPrompt | null>(null);
   const toastCounterRef = useRef(0);
 
   const {
@@ -79,6 +90,10 @@ export function useGraphUndoHistory({
 
   const dismissToast = useCallback(() => {
     setToast(null);
+  }, []);
+
+  const dismissGenderPrompt = useCallback(() => {
+    setPendingGenderPrompt(null);
   }, []);
 
   const handleBringToCanvas = useCallback(
@@ -248,27 +263,50 @@ export function useGraphUndoHistory({
 
       const currentContacts = contactsRef.current;
       const previousEdges = edgesRef.current;
+      const resolvedLabels = resolveGenderedEdgeLabels(
+        fromLabel,
+        toLabel,
+        fromContact.gender,
+        toContact.gender,
+      );
       const existingIndex = previousEdges.findIndex(
         (edge) =>
           (edge.fromId === fromId && edge.toId === toId) ||
           (edge.fromId === toId && edge.toId === fromId),
       );
 
-      let nextEdges: RelationshipEdge[];
+      let savedEdge: RelationshipEdge;
+      let updatedEdges: RelationshipEdge[];
       if (existingIndex >= 0) {
         const existing = previousEdges[existingIndex];
-        const updatedEdge: RelationshipEdge =
+        savedEdge =
           existing.fromId === fromId
-            ? { ...existing, fromLabel, toLabel }
-            : { ...existing, fromLabel: toLabel, toLabel: fromLabel };
-        nextEdges = previousEdges.map((edge, index) =>
-          index === existingIndex ? updatedEdge : edge,
+            ? {
+                ...existing,
+                fromLabel: resolvedLabels.fromLabel,
+                toLabel: resolvedLabels.toLabel,
+                ...(existing.origin === 'inferred' ? { origin: 'manual' as const } : {}),
+              }
+            : {
+                ...existing,
+                fromLabel: resolvedLabels.toLabel,
+                toLabel: resolvedLabels.fromLabel,
+                ...(existing.origin === 'inferred' ? { origin: 'manual' as const } : {}),
+              };
+        updatedEdges = previousEdges.map((edge, index) =>
+          index === existingIndex ? savedEdge : edge,
         );
       } else {
-        const created = createBidirectionalEdge(fromId, toId, fromLabel, toLabel);
-        nextEdges = [...previousEdges, created];
+        savedEdge = createBidirectionalEdge(
+          fromId,
+          toId,
+          resolvedLabels.fromLabel,
+          resolvedLabels.toLabel,
+        );
+        updatedEdges = [...previousEdges, savedEdge];
       }
 
+      const nextEdges = reconcileInferredFamilyEdges(currentContacts, updatedEdges);
       const nextContacts = syncRelationsFromEdges(currentContacts, nextEdges);
       const nextPositions = { ...positionsRef.current };
       if (!nextPositions[fromId]) {
@@ -283,12 +321,23 @@ export function useGraphUndoHistory({
       setPositions(nextPositions);
       persistGraphToCloud(nextContacts, nextEdges, nextPositions);
 
+      const promptContacts = findContactsNeedingGenderPrompt(
+        nextContacts,
+        previousEdges,
+        nextEdges,
+        savedEdge,
+      );
+      if (promptContacts.length > 0) {
+        setPendingGenderPrompt({ edgeId: savedEdge.id, contacts: promptContacts });
+      }
+
       showToast(
         `Vínculo creado entre ${getContactFullName(fromContact)} y ${getContactFullName(toContact)}.`,
         () => {
-          const restoredContacts = syncRelationsFromEdges(currentContacts, previousEdges);
+          const restoredContacts = syncRelationsFromEdges(contactsRef.current, previousEdges);
           setEdges(previousEdges);
           setContacts(restoredContacts);
+          setPendingGenderPrompt(null);
           persistGraphToCloud(restoredContacts, previousEdges, nextPositions);
           setStatusMessage('Se deshizo el último vínculo.');
         },
@@ -309,7 +358,12 @@ export function useGraphUndoHistory({
   );
 
   const handleUpdateEdge = useCallback(
-    (edgeId: string, fromLabel: string, toLabel: string) => {
+    (
+      edgeId: string,
+      fromLabel: string,
+      toLabel: string,
+      options?: { resolveGender?: boolean },
+    ) => {
       const currentContacts = contactsRef.current;
       const previousEdges = edgesRef.current;
       const currentPositions = positionsRef.current;
@@ -318,23 +372,55 @@ export function useGraphUndoHistory({
         return;
       }
 
-      const nextEdges = previousEdges.map((edge) =>
-        edge.id === edgeId ? { ...edge, fromLabel, toLabel } : edge,
-      );
+      const fromContact = contactsByIdRef.current.get(targetEdge.fromId);
+      const toContact = contactsByIdRef.current.get(targetEdge.toId);
+      const nextLabels = options?.resolveGender
+        ? resolveGenderedEdgeLabels(fromLabel, toLabel, fromContact?.gender, toContact?.gender)
+        : { fromLabel, toLabel };
+
+      const savedEdge: RelationshipEdge = {
+        ...targetEdge,
+        fromLabel: nextLabels.fromLabel,
+        toLabel: nextLabels.toLabel,
+        ...(targetEdge.origin === 'inferred' ? { origin: 'manual' as const } : {}),
+      };
+      const updatedEdges = previousEdges.map((edge) => (edge.id === edgeId ? savedEdge : edge));
+      const nextEdges = reconcileInferredFamilyEdges(currentContacts, updatedEdges);
       const nextContacts = syncRelationsFromEdges(currentContacts, nextEdges);
       setEdges(nextEdges);
       setContacts(nextContacts);
       persistGraphToCloud(nextContacts, nextEdges, currentPositions);
 
+      const promptContacts = findContactsNeedingGenderPrompt(
+        nextContacts,
+        previousEdges,
+        nextEdges,
+        savedEdge,
+      );
+      if (promptContacts.length > 0) {
+        setPendingGenderPrompt({ edgeId: savedEdge.id, contacts: promptContacts });
+      }
+
       showToast('Vínculo actualizado.', () => {
-        const restoredContacts = syncRelationsFromEdges(currentContacts, previousEdges);
+        const restoredContacts = syncRelationsFromEdges(contactsRef.current, previousEdges);
         setEdges(previousEdges);
         setContacts(restoredContacts);
+        setPendingGenderPrompt(null);
         persistGraphToCloud(restoredContacts, previousEdges, positionsRef.current);
         setStatusMessage('Se restauró el vínculo anterior.');
       });
     },
-    [contactsRef, edgesRef, persistGraphToCloud, positionsRef, setContacts, setEdges, setStatusMessage, showToast],
+    [
+      contactsByIdRef,
+      contactsRef,
+      edgesRef,
+      persistGraphToCloud,
+      positionsRef,
+      setContacts,
+      setEdges,
+      setStatusMessage,
+      showToast,
+    ],
   );
 
   const handleInvertEdge = useCallback(
@@ -347,18 +433,23 @@ export function useGraphUndoHistory({
         return;
       }
 
-      const nextEdges = previousEdges.map((edge) =>
-        edge.id === edgeId
-          ? { ...edge, fromLabel: edge.toLabel, toLabel: edge.fromLabel }
-          : edge,
+      const invertedEdge: RelationshipEdge = {
+        ...targetEdge,
+        fromLabel: targetEdge.toLabel,
+        toLabel: targetEdge.fromLabel,
+        ...(targetEdge.origin === 'inferred' ? { origin: 'manual' as const } : {}),
+      };
+      const updatedEdges = previousEdges.map((edge) =>
+        edge.id === edgeId ? invertedEdge : edge,
       );
+      const nextEdges = reconcileInferredFamilyEdges(currentContacts, updatedEdges);
       const nextContacts = syncRelationsFromEdges(currentContacts, nextEdges);
       setEdges(nextEdges);
       setContacts(nextContacts);
       persistGraphToCloud(nextContacts, nextEdges, currentPositions);
 
       showToast('Se invirtió la dirección del vínculo.', () => {
-        const restoredContacts = syncRelationsFromEdges(currentContacts, previousEdges);
+        const restoredContacts = syncRelationsFromEdges(contactsRef.current, previousEdges);
         setEdges(previousEdges);
         setContacts(restoredContacts);
         persistGraphToCloud(restoredContacts, previousEdges, positionsRef.current);
@@ -377,7 +468,11 @@ export function useGraphUndoHistory({
       if (!removedEdge) {
         return;
       }
-      const nextEdges = previousEdges.filter((edge) => edge.id !== edgeId);
+      const remainingEdges = previousEdges.filter((edge) => edge.id !== edgeId);
+      const nextEdges =
+        removedEdge.origin === 'inferred'
+          ? remainingEdges
+          : reconcileInferredFamilyEdges(currentContacts, remainingEdges);
       const nextContacts = syncRelationsFromEdges(currentContacts, nextEdges);
       const fromName = getContactFullName(contactsByIdRef.current.get(removedEdge.fromId));
       const toName = getContactFullName(contactsByIdRef.current.get(removedEdge.toId));
@@ -390,7 +485,7 @@ export function useGraphUndoHistory({
       persistGraphToCloud(nextContacts, nextEdges, currentPositions);
 
       showToast(`Se eliminó el vínculo entre ${fromName} y ${toName}.`, () => {
-        const restoredContacts = syncRelationsFromEdges(currentContacts, previousEdges);
+        const restoredContacts = syncRelationsFromEdges(contactsRef.current, previousEdges);
         setEdges(previousEdges);
         setContacts(restoredContacts);
         persistGraphToCloud(restoredContacts, previousEdges, positionsRef.current);
@@ -415,21 +510,74 @@ export function useGraphUndoHistory({
   const handleUpdateContact = useCallback(
     (contactId: string, updatedContact: Contact) => {
       const currentEdges = edgesRef.current;
+      saveLocalContactGender(contactId, updatedContact.gender);
       const replaced = contactsRef.current.map((contact) =>
         contact.id === contactId ? updatedContact : contact,
       );
-      const nextContacts = syncRelationsFromEdges(replaced, currentEdges);
+      const nextEdges = reconcileInferredFamilyEdges(replaced, currentEdges);
+      const nextContacts = syncRelationsFromEdges(replaced, nextEdges);
+      setEdges(nextEdges);
       setContacts(nextContacts);
-      persistGraphToCloud(nextContacts, currentEdges, positionsRef.current);
+      persistGraphToCloud(nextContacts, nextEdges, positionsRef.current);
       setStatusMessage(`Se guardaron los cambios de ${getContactFullName(updatedContact)}.`);
     },
-    [contactsRef, edgesRef, persistGraphToCloud, positionsRef, setContacts, setStatusMessage],
+    [contactsRef, edgesRef, persistGraphToCloud, positionsRef, setContacts, setEdges, setStatusMessage],
+  );
+
+  const handleApplyGenderSelections = useCallback(
+    (selections: Readonly<Record<string, ContactGender>>, targetEdgeId?: string | null) => {
+      const entries = Object.entries(selections);
+      setPendingGenderPrompt(null);
+      if (entries.length === 0) {
+        return;
+      }
+
+      saveLocalContactGenders(selections);
+      const updatedContacts = contactsRef.current.map((contact) => {
+        const chosenGender = selections[contact.id];
+        return chosenGender ? { ...contact, gender: chosenGender } : contact;
+      });
+      const updatedContactsById = new Map(updatedContacts.map((contact) => [contact.id, contact]));
+
+      let nextEdges = edgesRef.current;
+      if (targetEdgeId) {
+        nextEdges = nextEdges.map((edge) => {
+          if (edge.id !== targetEdgeId) {
+            return edge;
+          }
+          const fromContact = updatedContactsById.get(edge.fromId);
+          const toContact = updatedContactsById.get(edge.toId);
+          const resolved = resolveGenderedEdgeLabels(
+            edge.fromLabel,
+            edge.toLabel,
+            fromContact?.gender,
+            toContact?.gender,
+          );
+          return {
+            ...edge,
+            fromLabel: resolved.fromLabel,
+            toLabel: resolved.toLabel,
+          };
+        });
+      }
+
+      const reconciledEdges = reconcileInferredFamilyEdges(updatedContacts, nextEdges);
+      const syncedContacts = syncRelationsFromEdges(updatedContacts, reconciledEdges);
+
+      setEdges(reconciledEdges);
+      setContacts(syncedContacts);
+      persistGraphToCloud(syncedContacts, reconciledEdges, positionsRef.current);
+      setStatusMessage('Se guardó el género y se actualizaron los vínculos familiares.');
+    },
+    [contactsRef, edgesRef, persistGraphToCloud, positionsRef, setContacts, setEdges, setStatusMessage],
   );
 
   return {
     toast,
+    pendingGenderPrompt,
     showToast,
     dismissToast,
+    dismissGenderPrompt,
     handleBringToCanvas,
     handleDropTrayContactOnCanvas,
     handleDropTrayContactOnCard,
@@ -440,5 +588,6 @@ export function useGraphUndoHistory({
     handleInvertEdge,
     handleDeleteEdge,
     handleUpdateContact,
+    handleApplyGenderSelections,
   };
 }

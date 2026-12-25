@@ -151,7 +151,7 @@ describe('Interactive contact tree canvas, tray, couple branches, and inspector'
     fireEvent.change(within(popover).getByLabelText(/En Martín/i), { target: { value: 'Paciente' } });
     fireEvent.click(within(popover).getByRole('button', { name: 'Crear vínculo' }));
 
-    expect(screen.getByText(/15 vínculos/)).toBeInTheDocument();
+    expect(screen.getByText(/17 vínculos/)).toBeInTheDocument();
     const notifications = screen.getByRole('region', { name: 'Notificaciones' });
     expect(
       within(notifications).getByText(/Vínculo creado entre Paula Gómez y Martín Ríos/i),
@@ -179,14 +179,14 @@ describe('Interactive contact tree canvas, tray, couple branches, and inspector'
     ).toBeInTheDocument();
 
     fireEvent.click(within(editDialog).getByRole('button', { name: 'Eliminar' }));
-    expect(screen.getByText(/13 vínculos/)).toBeInTheDocument();
+    expect(screen.getByText(/15 vínculos/)).toBeInTheDocument();
     expect(
       within(notifications).getByText(/Se eliminó el vínculo entre Martín Ríos y Julián Paz/i),
     ).toBeInTheDocument();
 
     // Click Deshacer in Undo toast
     fireEvent.click(within(notifications).getByRole('button', { name: 'Deshacer' }));
-    expect(screen.getByText(/14 vínculos/)).toBeInTheDocument();
+    expect(screen.getByText(/16 vínculos/)).toBeInTheDocument();
   });
 
   it('switches inspector tabs with keyboard arrows, edits contact fields, and uploads/removes local photos', async () => {

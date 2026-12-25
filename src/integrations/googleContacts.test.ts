@@ -615,4 +615,93 @@ describe('Google Contacts People API integration', () => {
     await expect(pendingBeforeSignOut).rejects.toThrow(/cerró la sesión/i);
     expect(hasActiveGoogleToken()).toBe(false);
   });
+
+  it('maps inferred sibling and in-law relations into Google pending diffs and People API payloads', async () => {
+    setupGoogleTokenMock((config) => () => {
+      config.callback({ access_token: 'inlaw-sync-token', expires_in: 3600 });
+    });
+    await requestGoogleAccessToken('client.apps.googleusercontent.com');
+
+    const baseline: Contact[] = [
+      makeGoogleContact({
+        id: 'people/parent',
+        etag: 'etag-p1',
+        givenName: 'Carlos',
+        familyName: 'Ríos',
+        gender: 'male',
+      }),
+      makeGoogleContact({
+        id: 'people/martin',
+        etag: 'etag-m1',
+        givenName: 'Martín',
+        familyName: 'Ríos',
+        gender: 'male',
+      }),
+      makeGoogleContact({
+        id: 'people/clara',
+        etag: 'etag-c1',
+        givenName: 'Clara',
+        familyName: 'Ríos',
+        gender: 'female',
+      }),
+      makeGoogleContact({
+        id: 'people/sofia',
+        etag: 'etag-s1',
+        givenName: 'Sofía',
+        familyName: 'Méndez',
+        gender: 'female',
+      }),
+    ];
+
+    const step1 = upsertBidirectionalEdge(baseline, [], {
+      fromId: 'people/parent',
+      toId: 'people/martin',
+      fromLabel: 'child',
+      toLabel: 'parent',
+    });
+    const step2 = upsertBidirectionalEdge(step1.contacts, step1.edges, {
+      fromId: 'people/martin',
+      toId: 'people/sofia',
+      fromLabel: 'spouse',
+      toLabel: 'spouse',
+    });
+    const step3 = upsertBidirectionalEdge(step2.contacts, step2.edges, {
+      fromId: 'people/parent',
+      toId: 'people/clara',
+      fromLabel: 'child',
+      toLabel: 'parent',
+    });
+
+    const diffs = computePendingDiffs(step3.contacts, baseline);
+    expect(diffs.map((diff) => diff.id).sort()).toEqual([
+      'people/clara',
+      'people/martin',
+      'people/parent',
+      'people/sofia',
+    ]);
+
+    const sofiaPatch = buildGooglePatchBody(
+      step3.contacts.find((contact) => contact.id === 'people/sofia')!,
+    );
+    expect(sofiaPatch.relations).toEqual(
+      expect.arrayContaining([
+        { person: 'Martín Ríos', type: 'spouse' },
+        { person: 'Clara Ríos', type: 'Cuñada' },
+      ]),
+    );
+
+    const parsedBack = mapGooglePersonToContact({
+      resourceName: 'people/sofia',
+      etag: 'etag-s2',
+      names: [{ givenName: 'Sofía', familyName: 'Méndez' }],
+      relations: [
+        { type: 'Cuñada', person: 'Clara Ríos' },
+        { type: 'Hermano/a', person: 'Alex Méndez' },
+      ],
+    });
+    expect(parsedBack.relations).toEqual([
+      { label: 'sisterInLaw', value: 'Clara Ríos' },
+      { label: 'sibling', value: 'Alex Méndez' },
+    ]);
+  });
 });

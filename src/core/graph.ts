@@ -1,4 +1,10 @@
-import { createBidirectionalEdge, createRandomId, getRelationInfo } from './relations';
+import { reconcileInferredFamilyEdges } from './familyInference';
+import {
+  createBidirectionalEdge,
+  createRandomId,
+  getRelationInfo,
+  resolveGenderedEdgeLabels,
+} from './relations';
 import type { Contact, ContactRelation, PendingContactDiff, RelationshipEdge } from './types';
 
 type ContactNameFields = Pick<
@@ -164,8 +170,10 @@ export function upsertBidirectionalEdge(
     };
   }
 
-  const contactIds = new Set(contacts.map((contact) => contact.id));
-  if (!contactIds.has(input.fromId) || !contactIds.has(input.toId)) {
+  const contactsById = new Map(contacts.map((contact) => [contact.id, contact]));
+  const fromContact = contactsById.get(input.fromId);
+  const toContact = contactsById.get(input.toId);
+  if (!fromContact || !toContact) {
     return {
       contacts: [...contacts],
       edges: [...edges],
@@ -181,26 +189,50 @@ export function upsertBidirectionalEdge(
       (edge.fromId === input.toId && edge.toId === input.fromId),
   );
 
-  const resolvedEdgeId =
-    existingIndex >= 0 ? edges[existingIndex].id : input.edgeId;
-  const savedEdge = createBidirectionalEdge(
+  const existingEdge = existingIndex >= 0 ? edges[existingIndex] : null;
+  const resolvedEdgeId = existingEdge ? existingEdge.id : input.edgeId;
+  const baseEdge = createBidirectionalEdge(
     input.fromId,
     input.toId,
     input.fromLabel,
     input.toLabel,
     resolvedEdgeId,
+    existingEdge?.origin === 'inferred' ? 'manual' : existingEdge?.origin,
   );
+  const genderedLabels = resolveGenderedEdgeLabels(
+    baseEdge.fromLabel,
+    baseEdge.toLabel,
+    fromContact.gender,
+    toContact.gender,
+  );
+  const savedEdge: RelationshipEdge = {
+    ...baseEdge,
+    fromLabel: genderedLabels.fromLabel,
+    toLabel: genderedLabels.toLabel,
+  };
 
-  const nextEdges =
+  const updatedEdges =
     existingIndex >= 0
       ? edges.map((edge, index) => (index === existingIndex ? savedEdge : edge))
       : [...edges, savedEdge];
+  const nextEdges = reconcileInferredFamilyEdges(contacts, updatedEdges);
+  const nextContacts = syncRelationsFromEdges(contacts, nextEdges);
+
+  const affectedIds = new Set<string>([input.fromId, input.toId]);
+  const previousRelationsById = new Map(
+    contacts.map((contact) => [contact.id, normalizeRelationsSignature(contact.relations)]),
+  );
+  for (const contact of nextContacts) {
+    if (previousRelationsById.get(contact.id) !== normalizeRelationsSignature(contact.relations)) {
+      affectedIds.add(contact.id);
+    }
+  }
 
   return {
-    contacts: syncRelationsFromEdges(contacts, nextEdges),
+    contacts: nextContacts,
     edges: nextEdges,
     edge: savedEdge,
-    affectedContactIds: [input.fromId, input.toId],
+    affectedContactIds: Array.from(affectedIds),
   };
 }
 
@@ -219,12 +251,28 @@ export function removeBidirectionalEdge(
     };
   }
 
-  const nextEdges = edges.filter((edge) => edge.id !== edgeId);
+  const remainingEdges = edges.filter((edge) => edge.id !== edgeId);
+  const nextEdges =
+    removedEdge.origin === 'inferred'
+      ? remainingEdges
+      : reconcileInferredFamilyEdges(contacts, remainingEdges);
+  const nextContacts = syncRelationsFromEdges(contacts, nextEdges);
+
+  const affectedIds = new Set<string>([removedEdge.fromId, removedEdge.toId]);
+  const previousRelationsById = new Map(
+    contacts.map((contact) => [contact.id, normalizeRelationsSignature(contact.relations)]),
+  );
+  for (const contact of nextContacts) {
+    if (previousRelationsById.get(contact.id) !== normalizeRelationsSignature(contact.relations)) {
+      affectedIds.add(contact.id);
+    }
+  }
+
   return {
-    contacts: syncRelationsFromEdges(contacts, nextEdges),
+    contacts: nextContacts,
     edges: nextEdges,
     edge: removedEdge,
-    affectedContactIds: [removedEdge.fromId, removedEdge.toId],
+    affectedContactIds: Array.from(affectedIds),
   };
 }
 

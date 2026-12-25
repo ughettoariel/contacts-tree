@@ -1,8 +1,10 @@
 import { Suspense } from 'react';
 import type { ArchivedPhoto, VerifiedSocialLink } from '../adapters';
-import type { Contact } from '../core';
+import type { Contact, ContactGender } from '../core';
+import type { PendingGenderPrompt } from '../hooks/useGraphUndoHistory';
 import type { CapturedProfilePayload } from '../integrations';
 import type { ParsedSocialProfile, SocialMatchSuggestion } from '../social/types';
+import { GenderPromptDialog } from './GenderPromptDialog';
 import { LazyExtensionCapturePanel, LazySocialImportDialog } from './modalLoaders';
 import type { SocialDialogTab } from './SocialImportDialog';
 import { UndoToast, type ToastNotice } from './UndoToast';
@@ -20,8 +22,14 @@ interface WorkspaceModalsProps {
   socialDialogInitialTab: SocialDialogTab;
   parsedSocialProfiles: readonly ParsedSocialProfile[];
   pendingSocialSuggestions: readonly SocialMatchSuggestion[];
+  pendingGenderPrompt: PendingGenderPrompt | null;
   toast: ToastNotice | null;
   statusMessage: string;
+  onApplyGenderSelections: (
+    selections: Readonly<Record<string, ContactGender>>,
+    edgeId: string,
+  ) => void;
+  onDismissGenderPrompt: () => void;
   onCloseExtensionModal: () => void;
   onReceiveManualCapture: (capture: CapturedProfilePayload) => void;
   onSaveAsCandidate: (capture: CapturedProfilePayload, contactId: string) => Promise<void>;
@@ -50,8 +58,11 @@ export function WorkspaceModals({
   socialDialogInitialTab,
   parsedSocialProfiles,
   pendingSocialSuggestions,
+  pendingGenderPrompt,
   toast,
   statusMessage,
+  onApplyGenderSelections,
+  onDismissGenderPrompt,
   onCloseExtensionModal,
   onReceiveManualCapture,
   onSaveAsCandidate,
@@ -106,6 +117,12 @@ export function WorkspaceModals({
           />
         </Suspense>
       ) : null}
+
+      <GenderPromptDialog
+        prompt={pendingGenderPrompt}
+        onApply={onApplyGenderSelections}
+        onDismiss={onDismissGenderPrompt}
+      />
 
       <UndoToast toast={toast} onDismiss={onDismissToast} />
 

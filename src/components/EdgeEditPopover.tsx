@@ -14,7 +14,12 @@ interface EdgeEditPopoverProps {
   toContact: Contact;
   anchorX: number;
   anchorY: number;
-  onUpdateEdge: (edgeId: string, fromLabel: string, toLabel: string) => void;
+  onUpdateEdge: (
+    edgeId: string,
+    fromLabel: string,
+    toLabel: string,
+    options?: { resolveGender?: boolean },
+  ) => void;
   onInvertEdge: (edgeId: string) => void;
   onDeleteEdge: (edgeId: string) => void;
   onClose: () => void;
@@ -77,7 +82,7 @@ export function EdgeEditPopover({
     const nextInverse = getInverseRelationKey(selectedKey);
     setFromLabel(selectedKey);
     setToLabel(nextInverse);
-    onUpdateEdge(edge.id, selectedKey, nextInverse);
+    onUpdateEdge(edge.id, selectedKey, nextInverse, { resolveGender: true });
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -117,6 +122,12 @@ export function EdgeEditPopover({
           ×
         </button>
       </div>
+
+      {edge.origin === 'inferred' ? (
+        <p className="popover-inferred-note">
+          Vínculo inferido automáticamente. Si lo editás, pasa a ser manual.
+        </p>
+      ) : null}
 
       <form className="popover-custom-form" onSubmit={handleSubmit}>
         <div className="form-field">

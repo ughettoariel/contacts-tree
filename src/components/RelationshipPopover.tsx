@@ -15,7 +15,9 @@ interface RelationshipPopoverProps {
   onClose: () => void;
 }
 
-const QUICK_PRESETS = RELATION_CATALOG.slice(0, 14);
+const QUICK_PRESETS = RELATION_CATALOG.filter(
+  (entry) => entry.key !== 'referredBy' && entry.key !== 'Presentó a',
+);
 
 export function RelationshipPopover({
   fromContact,
