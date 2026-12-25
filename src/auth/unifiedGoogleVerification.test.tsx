@@ -289,4 +289,111 @@ describe('Unified Google Sign-In verification edge cases', () => {
     const bobDoc = await repository.load('uid-bob');
     expect(bobDoc?.contacts ?? []).toEqual([]);
   });
+
+  it('does not leak the previous account socialLinks or positions into the new account when switching accounts during Sincronizar', async () => {
+    const repository = new InMemoryGraphRepository();
+    const aliceSocialLinks = {
+      'people/a1': [
+        {
+          platform: 'github' as const,
+          handle: 'alicesecret',
+          url: 'https://github.com/alicesecret',
+          verifiedAt: '2026-12-20T10:00:00.000Z',
+        },
+      ],
+    };
+
+    await repository.save('uid-alice', {
+      ...createEmptyStoredGraph('2026-12-20T10:00:00.000Z'),
+      contacts: [
+        {
+          id: 'people/a1',
+          resourceName: 'people/a1',
+          etag: 'etag-a1',
+          containerName: 'Google Contacts',
+          givenName: 'Ana',
+          familyName: 'Secreta',
+          nickname: '',
+          organizationName: '',
+          jobTitle: '',
+          birthday: '',
+          phones: [],
+          emails: [],
+          relations: [],
+          photoUrl: null,
+          photoBase64: null,
+          photoRemoved: false,
+          notes: '',
+        },
+      ],
+      positions: { 'people/a1': { x: 111, y: 222 } },
+      socialLinks: aliceSocialLinks,
+    });
+
+    const alice: AuthUser = {
+      uid: 'uid-alice',
+      displayName: 'Alice',
+      email: 'alice@example.com',
+      photoURL: null,
+    };
+    const bob: AuthUser = {
+      uid: 'uid-bob',
+      displayName: 'Bob',
+      email: 'bob@example.com',
+      photoURL: null,
+    };
+
+    const { authService } = createSwitchableAuthService(alice, bob);
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            connections: [
+              {
+                resourceName: 'people/a1',
+                etag: 'etag-a1',
+                names: [{ givenName: 'Ana', familyName: 'Secreta' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            connections: [
+              {
+                resourceName: 'people/b1',
+                etag: 'etag-b1',
+                names: [{ givenName: 'Beto', familyName: 'Nuevo' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    render(<App cloudOptions={{ authService, graphRepository: repository }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Ana Secreta' })).toBeInTheDocument();
+    });
+
+    // Simulate the 1-hour OAuth access token expiring while Firebase Auth remains signed in as Alice.
+    resetGoogleSessionForTests();
+
+    // User clicks "Sincronizar" and selects Bob in the Google consent popup.
+    fireEvent.click(screen.getByRole('button', { name: 'Sincronizar' }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Beto Nuevo' })).toBeInTheDocument();
+    });
+
+    const bobDoc = await repository.load('uid-bob');
+    expect(bobDoc?.contacts.map((contact) => contact.id)).toEqual(['people/b1']);
+    expect(bobDoc?.socialLinks).toEqual({});
+    expect(bobDoc?.positions).not.toHaveProperty('people/a1');
+  });
 });

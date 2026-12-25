@@ -98,6 +98,9 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
         existingPositions,
         storedGenders,
       );
+      contactsRef.current = hydrated.contacts;
+      edgesRef.current = hydrated.edges;
+      positionsRef.current = hydrated.positions;
       setContacts(hydrated.contacts);
       setBaselineContacts(source === 'google' ? hydrated.sanitizedRawContacts : hydrated.contacts);
       setEdges(hydrated.edges);

@@ -183,13 +183,9 @@ export function useGoogleContactsSync({
       cloud.clearCloudError();
       setIsConnectingGoogle(true);
       try {
-        let existingPositions: NodePositionMap | undefined =
-          Object.keys(refs.positionsRef.current).length > 0 ? refs.positionsRef.current : undefined;
-        let existingSocialLinks: VerifiedSocialLinksMap | undefined =
-          Object.keys(refs.socialLinksRef.current).length > 0
-            ? refs.socialLinksRef.current
-            : undefined;
-        let hasExistingCloudContacts = refs.contactsRef.current.length > 0;
+        let existingPositions: NodePositionMap | undefined;
+        let existingSocialLinks: VerifiedSocialLinksMap | undefined;
+        let hasExistingCloudContacts = false;
 
         if (!cloud.user) {
           const outcome = await cloud.signInWithGoogle();
@@ -208,8 +204,17 @@ export function useGoogleContactsSync({
           if (!outcome.hasGoogleAccessToken) {
             return;
           }
-        } else if (!hasActiveGoogleToken() || googleTokenExpired) {
-          await cloud.refreshGoogleAccessToken();
+        } else {
+          if (!hasActiveGoogleToken() || googleTokenExpired) {
+            await cloud.refreshGoogleAccessToken();
+          }
+          hasExistingCloudContacts = refs.contactsRef.current.length > 0;
+          if (Object.keys(refs.positionsRef.current).length > 0) {
+            existingPositions = refs.positionsRef.current;
+          }
+          if (Object.keys(refs.socialLinksRef.current).length > 0) {
+            existingSocialLinks = refs.socialLinksRef.current;
+          }
         }
 
         const pulledContacts = await pullGoogleContacts();
