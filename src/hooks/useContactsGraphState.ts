@@ -207,6 +207,7 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
     activeEdgeEditId,
     setActiveEdgeEditId,
     datasetNonce,
+    setDatasetNonce,
     errorMessage,
     setErrorMessage,
     statusMessage,

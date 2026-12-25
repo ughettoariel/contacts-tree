@@ -66,6 +66,7 @@ interface MobileWorkspaceViewProps {
   onTrayDragEnd: () => void;
   onMoveNode: (contactId: string, position: NodePosition) => void;
   onMoveNodeEnd: (contactId: string, position: NodePosition) => void;
+  onAutoArrange: () => void;
   onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
   onUpdateEdge: (
     edgeId: string,
@@ -147,6 +148,7 @@ export function MobileWorkspaceView({
   onTrayDragEnd,
   onMoveNode,
   onMoveNodeEnd,
+  onAutoArrange,
   onCreateEdge,
   onUpdateEdge,
   onInvertEdge,
@@ -289,6 +291,10 @@ export function MobileWorkspaceView({
         <MobileActionsSheetContent
           activeSource={activeSource}
           coupleBranchesEnabled={coupleBranchesEnabled}
+          onAutoArrange={() => {
+            onSelectMobileTab('map');
+            onAutoArrange();
+          }}
           pendingDiffsCount={pendingDiffsCount}
           pendingSocialSuggestionsCount={pendingSocialSuggestionsCount}
           pendingCapturesCount={pendingCapturesCount}

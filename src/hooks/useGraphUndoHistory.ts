@@ -5,6 +5,7 @@ import type { MobileSheetTab } from '../components/MobileTabBar';
 import type { LayoutMode } from '../components/TreeCanvas';
 import type { ToastNotice } from '../components/UndoToast';
 import {
+  computeAutoPositions,
   createBidirectionalEdge,
   findContactsNeedingGenderPrompt,
   getContactFullName,
@@ -36,6 +37,7 @@ interface UseGraphUndoHistoryOptions {
   setSelectedContactId: Dispatch<SetStateAction<string>>;
   setLayoutMode: Dispatch<SetStateAction<LayoutMode>>;
   setActiveEdgeEditId: Dispatch<SetStateAction<string | null>>;
+  setDatasetNonce?: Dispatch<SetStateAction<number>>;
   setMobileTab: Dispatch<SetStateAction<MobileSheetTab>>;
   setStatusMessage: Dispatch<SetStateAction<string>>;
   requestFocusOnContact: (contactId: string) => void;
@@ -54,6 +56,7 @@ export function useGraphUndoHistory({
   setSelectedContactId,
   setLayoutMode,
   setActiveEdgeEditId,
+  setDatasetNonce,
   setMobileTab,
   setStatusMessage,
   requestFocusOnContact,
@@ -572,6 +575,52 @@ export function useGraphUndoHistory({
     [contactsRef, edgesRef, persistGraphToCloud, positionsRef, setContacts, setEdges, setStatusMessage],
   );
 
+  const handleAutoArrange = useCallback(() => {
+    const currentContacts = contactsRef.current;
+    const currentEdges = edgesRef.current;
+    const previousPositions = positionsRef.current;
+    const graphContacts = currentContacts.filter(
+      (contact) =>
+        linkedContactIdsRef.current.has(contact.id) || pinnedContactIdsRef.current.has(contact.id),
+    );
+    if (graphContacts.length === 0) {
+      return;
+    }
+
+    const arrangedGraphPositions = computeAutoPositions(graphContacts, currentEdges, {});
+    const nextPositions: NodePositionMap = {
+      ...previousPositions,
+      ...arrangedGraphPositions,
+    };
+
+    if (layoutModeRef.current === 'tree') {
+      setLayoutMode('graph');
+    }
+    setPositions(nextPositions);
+    setDatasetNonce?.((count) => count + 1);
+    persistGraphToCloud(currentContacts, currentEdges, nextPositions);
+
+    showToast('Se organizó el mapa por generaciones.', () => {
+      setPositions(previousPositions);
+      setDatasetNonce?.((count) => count + 1);
+      persistGraphToCloud(contactsRef.current, edgesRef.current, previousPositions);
+      setStatusMessage('Se restauraron las posiciones anteriores.');
+    });
+  }, [
+    contactsRef,
+    edgesRef,
+    layoutModeRef,
+    linkedContactIdsRef,
+    persistGraphToCloud,
+    pinnedContactIdsRef,
+    positionsRef,
+    setDatasetNonce,
+    setLayoutMode,
+    setPositions,
+    setStatusMessage,
+    showToast,
+  ]);
+
   return {
     toast,
     pendingGenderPrompt,
@@ -583,6 +632,7 @@ export function useGraphUndoHistory({
     handleDropTrayContactOnCard,
     handleMoveNode,
     handleMoveNodeEnd,
+    handleAutoArrange,
     handleCreateEdge,
     handleUpdateEdge,
     handleInvertEdge,

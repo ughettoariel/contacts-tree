@@ -17,7 +17,12 @@ export {
   computeAutoPositions,
   computeCoupleBranchGeometry,
   computeTreeLayout,
+  filterVisibleCanvasEdges,
   findCoupleBranches,
+  GENERATION_ROW_GAP,
+  getHiddenRedundantInferredEdgeIds,
+  PARTNER_HORIZONTAL_GAP,
+  SIBLING_HORIZONTAL_GAP,
 } from './layout';
 export {
   createBidirectionalEdge,

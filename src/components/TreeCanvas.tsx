@@ -3,6 +3,7 @@ import {
   computeCoupleBranchGeometry,
   findCoupleBranches,
   getContactFullName,
+  getHiddenRedundantInferredEdgeIds,
   getRelationInfo,
   type Contact,
   type NodePosition,
@@ -38,6 +39,7 @@ interface TreeCanvasProps {
   isMobileLayout?: boolean;
   onOpenSelectedInspector?: () => void;
   onOpenQuickConnect?: () => void;
+  onAutoArrange?: () => void;
   onSelectContact: (contactId: string) => void;
   onMoveNode: (contactId: string, position: NodePosition) => void;
   onMoveNodeEnd?: (contactId: string, position: NodePosition) => void;
@@ -78,6 +80,7 @@ export const TreeCanvas = memo(function TreeCanvas({
   isMobileLayout = false,
   onOpenSelectedInspector,
   onOpenQuickConnect,
+  onAutoArrange,
   onSelectContact,
   onMoveNode,
   onMoveNodeEnd,
@@ -130,9 +133,18 @@ export const TreeCanvas = memo(function TreeCanvas({
     [coupleTopology.branches, positions, selectedContactId],
   );
 
+  const hiddenInferredEdgeIds = useMemo(
+    () => getHiddenRedundantInferredEdgeIds(visibleContacts, edges),
+    [edges, visibleContacts],
+  );
+
   const directEdges = useMemo(
-    () => edges.filter((edge) => !coupleTopology.consumedEdgeIds.has(edge.id)),
-    [coupleTopology.consumedEdgeIds, edges],
+    () =>
+      edges.filter(
+        (edge) =>
+          !coupleTopology.consumedEdgeIds.has(edge.id) && !hiddenInferredEdgeIds.has(edge.id),
+      ),
+    [coupleTopology.consumedEdgeIds, edges, hiddenInferredEdgeIds],
   );
 
   const directEdgeGeometries = useMemo<DirectEdgeGeometry[]>(() => {
@@ -327,6 +339,7 @@ export const TreeCanvas = memo(function TreeCanvas({
         onZoomOut={() => interaction.zoomBy(0.84)}
         onZoomIn={() => interaction.zoomBy(1.18)}
         onFitToScreen={interaction.fitToScreen}
+        onAutoArrange={onAutoArrange}
         onOpenSelectedInspector={onOpenSelectedInspector}
         onOpenQuickConnect={onOpenQuickConnect}
       />
