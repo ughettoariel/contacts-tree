@@ -135,6 +135,8 @@ describe('PWA manifest, Firebase Hosting security headers & CSP, and project doc
   });
 
   it('configures Firebase Hosting static Vite deploy with SPA rewrite, cache policies, Firestore rules, and hardened HTTP security headers', () => {
+    expect(Object.keys(import.meta.glob('../../vercel.json'))).toEqual([]);
+
     const firebaseRc = JSON.parse(firebasercRaw) as FirebaseRcConfig;
     expect(firebaseRc.projects.default).toBe('contacts-tree-ughetto');
 

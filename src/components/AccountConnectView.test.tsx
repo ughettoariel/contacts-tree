@@ -134,4 +134,91 @@ describe('AccountConnectView Google OAuth Client ID visibility', () => {
     );
     expect(window.localStorage.getItem('contacts-tree:google-client-id')).toBeNull();
   });
+
+  it('shows the manual input in App when VITE_GOOGLE_CLIENT_ID is whitespace-only', () => {
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', '   ');
+
+    render(<App />);
+
+    expect(screen.getByLabelText('Google OAuth Client ID')).toBeInTheDocument();
+    expect(screen.getByText(/VITE_GOOGLE_CLIENT_ID/)).toBeInTheDocument();
+  });
+
+  it('prefers build-time VITE_GOOGLE_CLIENT_ID over a stale localStorage value without overwriting it', async () => {
+    const staleStoredId = 'stale-local.apps.googleusercontent.com';
+    const buildTimeClientId = 'fresh-buildtime.apps.googleusercontent.com';
+    window.localStorage.setItem('contacts-tree:google-client-id', staleStoredId);
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', `  ${buildTimeClientId}  `);
+
+    const initTokenClient = vi.fn(
+      (config: {
+        client_id: string;
+        callback: (res: { access_token: string; expires_in: number }) => void;
+      }) => ({
+        requestAccessToken: () => {
+          config.callback({ access_token: 'google-buildtime-token', expires_in: 3600 });
+        },
+      }),
+    );
+
+    window.google = {
+      accounts: {
+        oauth2: {
+          initTokenClient,
+          revoke: vi.fn((_token, done) => done()),
+        },
+      },
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          connections: [
+            {
+              resourceName: 'people/c2',
+              names: [{ givenName: 'Mateo', familyName: 'Paz' }],
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    render(<App />);
+
+    expect(screen.queryByLabelText('Google OAuth Client ID')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Mateo Paz' })).toBeInTheDocument();
+    });
+
+    expect(initTokenClient).toHaveBeenCalledWith(
+      expect.objectContaining({ client_id: buildTimeClientId }),
+    );
+    expect(window.localStorage.getItem('contacts-tree:google-client-id')).toBe(staleStoredId);
+  });
+
+  it('shows the Spanish loading message in CloudAccountCard while Firebase Hosting config is resolving', () => {
+    render(
+      <AccountConnectView
+        cloud={{
+          ...createMockCloudController(),
+          isConfigured: false,
+          isResolvingConfig: true,
+          syncState: 'unconfigured',
+        }}
+        googleClientId=""
+        isGoogleClientIdConfigured={true}
+        isConnectingGoogle={false}
+        onGoogleClientIdChange={vi.fn()}
+        onConnectGoogle={vi.fn()}
+        onTriggerVCardImport={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Cargando configuración de Firebase…')).toBeInTheDocument();
+    expect(screen.queryByText('Configuración de Firebase pendiente')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Iniciar sesión con Google' })).not.toBeInTheDocument();
+  });
 });

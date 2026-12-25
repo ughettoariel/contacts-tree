@@ -201,6 +201,30 @@ describe('resolveFirebaseConfig and /__/firebase/init.json fallback', () => {
     expect(
       parseFirebaseHostingInitConfig({
         ...VALID_HOSTING_INIT_PAYLOAD,
+        authDomain: 'evil.com@contacts-tree.firebaseapp.com',
+      }),
+    ).toBeNull();
+    expect(
+      parseFirebaseHostingInitConfig({
+        ...VALID_HOSTING_INIT_PAYLOAD,
+        authDomain: 'contacts..firebaseapp.com',
+      }),
+    ).toBeNull();
+    expect(
+      parseFirebaseHostingInitConfig({
+        ...VALID_HOSTING_INIT_PAYLOAD,
+        storageBucket: '   ',
+      }),
+    ).toEqual({
+      apiKey: 'hosting-api-key',
+      authDomain: 'contacts-tree-ughetto.firebaseapp.com',
+      projectId: 'contacts-tree-ughetto',
+      messagingSenderId: '1122334455',
+      appId: '1:1122334455:web:def456',
+    });
+    expect(
+      parseFirebaseHostingInitConfig({
+        ...VALID_HOSTING_INIT_PAYLOAD,
         projectId: 'bad\nproject',
       }),
     ).toBeNull();
@@ -222,6 +246,94 @@ describe('resolveFirebaseConfig and /__/firebase/init.json fallback', () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(result.configured).toBe(false);
+  });
+
+  it('rejects oversized, empty, overlong-field, and prototype-polluting /__/firebase/init.json payloads', async () => {
+    const oversizedBody = JSON.stringify({
+      ...VALID_HOSTING_INIT_PAYLOAD,
+      padding: 'x'.repeat(20_000),
+    });
+    const oversizedFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(oversizedBody, {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    const oversizedResult = await resolveFirebaseConfig({ env: {}, fetchImpl: oversizedFetch });
+    expect(oversizedResult.configured).toBe(false);
+    expect(oversizedResult.source).toBe('none');
+
+    const emptyFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response('', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    const emptyResult = await resolveFirebaseConfig({ env: {}, fetchImpl: emptyFetch });
+    expect(emptyResult.configured).toBe(false);
+    expect(emptyResult.source).toBe('none');
+
+    const protoPayload = JSON.stringify({
+      ...VALID_HOSTING_INIT_PAYLOAD,
+      __proto__: { polluted: true },
+      constructor: 'ignored',
+      databaseURL: 'https://ignored.firebaseio.com',
+    });
+    const protoFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(protoPayload, {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    const protoResult = await resolveFirebaseConfig({ env: {}, fetchImpl: protoFetch });
+    expect(protoResult.configured).toBe(true);
+    expect(protoResult.source).toBe('hosting-init');
+    expect(Object.keys(protoResult.config ?? {}).sort()).toEqual([
+      'apiKey',
+      'appId',
+      'authDomain',
+      'messagingSenderId',
+      'projectId',
+      'storageBucket',
+    ]);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+
+    expect(
+      parseFirebaseHostingInitConfig({
+        ...VALID_HOSTING_INIT_PAYLOAD,
+        apiKey: 'a'.repeat(300),
+      }),
+    ).toBeNull();
+    expect(
+      parseFirebaseHostingInitConfig({
+        ...VALID_HOSTING_INIT_PAYLOAD,
+        authDomain: '.leading-dot.firebaseapp.com',
+      }),
+    ).toBeNull();
+  });
+
+  it('preserves partial missingKeys from build env when /__/firebase/init.json fallback fails', async () => {
+    const partialEnv = {
+      VITE_FIREBASE_API_KEY: 'partial-key',
+      VITE_FIREBASE_PROJECT_ID: 'partial-project',
+    };
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('Not found', { status: 404 }));
+
+    const result = await resolveFirebaseConfig({
+      env: partialEnv,
+      fetchImpl: fetchMock,
+    });
+
+    expect(result.configured).toBe(false);
+    expect(result.source).toBe('none');
+    expect(result.missingKeys).toEqual([
+      'VITE_FIREBASE_AUTH_DOMAIN',
+      'VITE_FIREBASE_STORAGE_BUCKET',
+      'VITE_FIREBASE_MESSAGING_SENDER_ID',
+      'VITE_FIREBASE_APP_ID',
+    ]);
   });
 });
 

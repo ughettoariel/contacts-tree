@@ -73,7 +73,51 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
     allowHostingInitFallback,
   } = options;
 
-  const envConfigResult = useMemo(() => readFirebaseConfig(env), [env]);
+  const envSource = env ?? (import.meta.env as unknown as Record<string, unknown>);
+  const firebaseApiKey =
+    typeof envSource.VITE_FIREBASE_API_KEY === 'string' ? envSource.VITE_FIREBASE_API_KEY : '';
+  const firebaseAuthDomain =
+    typeof envSource.VITE_FIREBASE_AUTH_DOMAIN === 'string'
+      ? envSource.VITE_FIREBASE_AUTH_DOMAIN
+      : '';
+  const firebaseProjectId =
+    typeof envSource.VITE_FIREBASE_PROJECT_ID === 'string'
+      ? envSource.VITE_FIREBASE_PROJECT_ID
+      : '';
+  const firebaseStorageBucket =
+    typeof envSource.VITE_FIREBASE_STORAGE_BUCKET === 'string'
+      ? envSource.VITE_FIREBASE_STORAGE_BUCKET
+      : '';
+  const firebaseMessagingSenderId =
+    typeof envSource.VITE_FIREBASE_MESSAGING_SENDER_ID === 'string'
+      ? envSource.VITE_FIREBASE_MESSAGING_SENDER_ID
+      : '';
+  const firebaseAppId =
+    typeof envSource.VITE_FIREBASE_APP_ID === 'string' ? envSource.VITE_FIREBASE_APP_ID : '';
+
+  const stableEnv = useMemo(
+    () => ({
+      VITE_FIREBASE_API_KEY: firebaseApiKey,
+      VITE_FIREBASE_AUTH_DOMAIN: firebaseAuthDomain,
+      VITE_FIREBASE_PROJECT_ID: firebaseProjectId,
+      VITE_FIREBASE_STORAGE_BUCKET: firebaseStorageBucket,
+      VITE_FIREBASE_MESSAGING_SENDER_ID: firebaseMessagingSenderId,
+      VITE_FIREBASE_APP_ID: firebaseAppId,
+    }),
+    [
+      firebaseApiKey,
+      firebaseAuthDomain,
+      firebaseProjectId,
+      firebaseStorageBucket,
+      firebaseMessagingSenderId,
+      firebaseAppId,
+    ],
+  );
+
+  const envRef = useRef(env);
+  envRef.current = env;
+
+  const envConfigResult = useMemo(() => readFirebaseConfig(stableEnv), [stableEnv]);
   const isTestRuntime = import.meta.env.MODE === 'test';
   const shouldLoadHostingInit =
     injectedAuthService === undefined &&
@@ -102,7 +146,7 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
       setIsResolvingConfig(false);
 
       let active = true;
-      void getFirebaseRuntimeServices(env, {
+      void getFirebaseRuntimeServices(envRef.current, {
         config: envConfigResult.config,
         allowHostingInitFallback: false,
       })
@@ -134,7 +178,7 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
     let active = true;
     setIsResolvingConfig(true);
     void resolveFirebaseConfig({
-      env,
+      env: envRef.current,
       fetchImpl: fetchFirebaseInit,
       allowHostingInitFallback: true,
     })
@@ -150,7 +194,7 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
           return;
         }
 
-        const services = await getFirebaseRuntimeServices(env, {
+        const services = await getFirebaseRuntimeServices(envRef.current, {
           config: resolved.config,
           allowHostingInitFallback: false,
         });
@@ -171,12 +215,12 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
       active = false;
     };
   }, [
-    env,
     envConfigResult.config,
     envConfigResult.configured,
     fetchFirebaseInit,
     injectedAuthService,
     shouldLoadHostingInit,
+    stableEnv,
   ]);
 
   const activeAuthService: AuthService | null =
@@ -365,7 +409,7 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
     try {
       const resolvedServices =
         activeAuthService === null
-          ? await getFirebaseRuntimeServices(env, {
+          ? await getFirebaseRuntimeServices(envRef.current, {
               config: configResult.config,
               fetchImpl: fetchFirebaseInit,
               allowHostingInitFallback: shouldLoadHostingInit,
@@ -399,12 +443,12 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
     activeAuthService,
     cloudRepository,
     configResult.config,
-    env,
     fetchFirebaseInit,
     injectedRepository,
     isConfigured,
     loadUserGraph,
     shouldLoadHostingInit,
+    stableEnv,
   ]);
 
   const signOutUser = useCallback(async () => {

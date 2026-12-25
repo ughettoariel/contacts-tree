@@ -52,6 +52,7 @@ function hasControlChars(value: string): boolean {
 function readSafeConfigField(
   record: Record<string, unknown>,
   key: string,
+  options: { allowEmpty?: boolean } = {},
 ): string | null | typeof INVALID_FIELD {
   const rawValue = record[key];
   if (rawValue === undefined || rawValue === null) {
@@ -61,23 +62,20 @@ function readSafeConfigField(
     return INVALID_FIELD;
   }
   const trimmed = rawValue.trim();
-  if (
-    trimmed.length === 0 ||
-    trimmed.length > MAX_CONFIG_FIELD_LENGTH ||
-    hasControlChars(trimmed)
-  ) {
+  if (trimmed.length === 0) {
+    return options.allowEmpty ? null : INVALID_FIELD;
+  }
+  if (trimmed.length > MAX_CONFIG_FIELD_LENGTH || hasControlChars(trimmed)) {
     return INVALID_FIELD;
   }
   return trimmed;
 }
 
+const SAFE_HOSTNAME_PATTERN =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+
 function isSafeAuthDomain(authDomain: string): boolean {
-  return (
-    authDomain.includes('.') &&
-    !/[\s/:?#\\]/.test(authDomain) &&
-    !authDomain.startsWith('.') &&
-    !authDomain.endsWith('.')
-  );
+  return authDomain.length <= 253 && SAFE_HOSTNAME_PATTERN.test(authDomain);
 }
 
 export function parseFirebaseHostingInitConfig(payload: unknown): FirebaseOptions | null {
@@ -91,7 +89,7 @@ export function parseFirebaseHostingInitConfig(payload: unknown): FirebaseOption
   const projectId = readSafeConfigField(record, 'projectId');
   const messagingSenderId = readSafeConfigField(record, 'messagingSenderId');
   const appId = readSafeConfigField(record, 'appId');
-  const storageBucket = readSafeConfigField(record, 'storageBucket');
+  const storageBucket = readSafeConfigField(record, 'storageBucket', { allowEmpty: true });
 
   if (
     typeof apiKey !== 'string' ||
