@@ -747,8 +747,9 @@ describe('Google Contacts People API integration', () => {
     const pulled = await pullGoogleContacts();
     expect(pulled).toHaveLength(1);
     expect(pulled[0]?.givenName).toBe('Lucía');
-    expect(fetchSpy.mock.calls[0]?.[1]?.headers).toBeInstanceOf(Headers);
-    expect((fetchSpy.mock.calls[0]?.[1]?.headers as Headers).get('Authorization')).toBe(
+    const requestHeaders = fetchSpy.mock.calls[0]?.[1]?.headers;
+    expect(requestHeaders).toBeInstanceOf(Headers);
+    expect((requestHeaders as Headers).get('Authorization')).toBe(
       'Bearer firebase-unified-token',
     );
 

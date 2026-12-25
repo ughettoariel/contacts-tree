@@ -13,7 +13,7 @@ Max concurrent workers: 2
 
 ## Known behaviors
 
-- `npm run check` runs TypeScript typechecking (`tsc`), ESLint, Vitest unit tests, and `vite build`.
+- `npm run check` runs TypeScript typechecking (`tsc`), `oxlint`, `verify:extension`, Vitest unit tests, and `vite build`.
 - User-facing UI text is written in Spanish; code, tests, docs, commits, and GitHub issues are written in English.
 - Contact sync uses Google People API (`https://www.googleapis.com/auth/contacts`, Sensitive scope, no CASA audit) and archives profile photos via `PhotoStore` (defaulting to Google Drive `drive.file`) so external social CDN URLs are never hotlinked.
 
