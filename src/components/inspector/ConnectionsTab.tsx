@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import type { VerifiedSocialLink } from '../../adapters';
 import {
   getContactFullName,
@@ -50,16 +50,18 @@ export function ConnectionsTab({
   const isMobileViewport = useIsMobileViewport();
   const useMobileCards = isMobileLayout ?? isMobileViewport;
 
+  const [trackedContactId, setTrackedContactId] = useState(selectedContact.id);
   const [isAddLinkOpen, setIsAddLinkOpen] = useState(false);
   const [newTargetId, setNewTargetId] = useState('');
   const [newRelationKey, setNewRelationKey] = useState('friend');
   const [customFromLabel, setCustomFromLabel] = useState('');
   const [customToLabel, setCustomToLabel] = useState('');
 
-  useEffect(() => {
+  if (trackedContactId !== selectedContact.id) {
+    setTrackedContactId(selectedContact.id);
     setNewTargetId('');
     setIsAddLinkOpen(false);
-  }, [selectedContact.id]);
+  }
 
   const selectedBidirectionalLinks = useMemo(() => {
     return edges
