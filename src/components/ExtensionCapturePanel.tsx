@@ -298,8 +298,8 @@ export function ExtensionCapturePanel({
                         {isBusy
                           ? 'Aplicando lote…'
                           : selectedPhotosCount > 0
-                            ? `Aplicar ${selectedBulkMatches.length} coincidencias (${selectedPhotosCount} fotos)`
-                            : `Aplicar ${selectedBulkMatches.length} coincidencias`}
+                            ? `Aplicar ${selectedBulkMatches.length} ${selectedBulkMatches.length === 1 ? 'coincidencia' : 'coincidencias'} (${selectedPhotosCount} ${selectedPhotosCount === 1 ? 'foto' : 'fotos'})`
+                            : `Aplicar ${selectedBulkMatches.length} ${selectedBulkMatches.length === 1 ? 'coincidencia' : 'coincidencias'}`}
                       </button>
                       <button
                         type="button"

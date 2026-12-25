@@ -672,6 +672,15 @@
       if (!message || message.type !== 'CONTACTS_TREE_BULK_PROGRESS') {
         return false;
       }
+      if (
+        sender.tab &&
+        typeof sender.tab.id === 'number' &&
+        activeTab &&
+        typeof activeTab.id === 'number' &&
+        sender.tab.id !== activeTab.id
+      ) {
+        return false;
+      }
       if (message.state) {
         renderBulkState(message.state);
         if (message.state.status === 'completed') {

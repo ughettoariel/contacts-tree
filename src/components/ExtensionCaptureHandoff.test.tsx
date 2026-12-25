@@ -428,7 +428,7 @@ describe('Web app browser extension capture handoff flow', () => {
     fireEvent.click(secondCheckbox);
 
     fireEvent.click(
-      within(dialog).getByRole('button', { name: /Aplicar 1 coincidencias \(1 fotos\)/i }),
+      within(dialog).getByRole('button', { name: /Aplicar 1 coincidencia \(1 foto\)/i }),
     );
 
     await waitFor(() => {

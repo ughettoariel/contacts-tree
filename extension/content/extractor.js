@@ -162,13 +162,17 @@
     return nextTop > previousTop;
   }
 
-  async function harvestVisibleListItems(session, extractors, imageCrop) {
+  async function harvestVisibleListItems(session, generation, extractors, imageCrop) {
     const visibleItems = extractors.extractListItemsFromDocument(document, window.location.href);
     let newlyAdded = 0;
     const maxItems = imageCrop.MAX_BULK_CAPTURE_ITEMS || 200;
 
     for (const item of visibleItems) {
-      if (session.status !== 'running' || session !== bulkSession) {
+      if (
+        session.status !== 'running' ||
+        session !== bulkSession ||
+        session.loopGeneration !== generation
+      ) {
         break;
       }
       if (session.itemsByKey.size >= maxItems) {
@@ -182,7 +186,11 @@
       }
 
       const croppedPhoto = await extractAvatarBytes(item, imageCrop);
-      if (session !== bulkSession) {
+      if (
+        session !== bulkSession ||
+        session.status !== 'running' ||
+        session.loopGeneration !== generation
+      ) {
         break;
       }
 
@@ -215,7 +223,7 @@
     return newlyAdded;
   }
 
-  async function runBulkCaptureLoop(session) {
+  async function runBulkCaptureLoop(session, generation) {
     const extractors = globalThis.ContactsTreeExtractors;
     const imageCrop = globalThis.ContactsTreeImageCrop;
     if (!extractors || !imageCrop) {
@@ -224,9 +232,17 @@
 
     const maxItems = imageCrop.MAX_BULK_CAPTURE_ITEMS || 200;
 
-    while (session === bulkSession && session.status === 'running') {
-      const addedCount = await harvestVisibleListItems(session, extractors, imageCrop);
-      if (session !== bulkSession || session.status !== 'running') {
+    while (
+      session === bulkSession &&
+      session.status === 'running' &&
+      session.loopGeneration === generation
+    ) {
+      const addedCount = await harvestVisibleListItems(session, generation, extractors, imageCrop);
+      if (
+        session !== bulkSession ||
+        session.status !== 'running' ||
+        session.loopGeneration !== generation
+      ) {
         break;
       }
 
@@ -285,6 +301,7 @@
     bulkSessionCounter += 1;
     bulkSession = {
       id: bulkSessionCounter,
+      loopGeneration: 1,
       listRoute,
       status: 'running',
       itemsByKey: new Map(),
@@ -293,7 +310,7 @@
     };
 
     emitBulkProgress();
-    void runBulkCaptureLoop(bulkSession);
+    void runBulkCaptureLoop(bulkSession, bulkSession.loopGeneration);
 
     return {
       ok: true,
@@ -306,6 +323,7 @@
       return { ok: true, state: buildBulkStateSnapshot() };
     }
     if (bulkSession.status === 'running') {
+      bulkSession.loopGeneration += 1;
       bulkSession.status = 'paused';
       emitBulkProgress();
     }
@@ -317,10 +335,11 @@
       return { ok: false, error: 'No hay una captura masiva en pausa para reanudar.' };
     }
     if (bulkSession.status === 'paused') {
+      bulkSession.loopGeneration += 1;
       bulkSession.status = 'running';
       bulkSession.staleRounds = 0;
       emitBulkProgress();
-      void runBulkCaptureLoop(bulkSession);
+      void runBulkCaptureLoop(bulkSession, bulkSession.loopGeneration);
     }
     return { ok: true, state: buildBulkStateSnapshot() };
   }
@@ -329,6 +348,7 @@
     if (!bulkSession) {
       return { ok: true, state: buildBulkStateSnapshot() };
     }
+    bulkSession.loopGeneration += 1;
     bulkSession.status = 'stopped';
     emitBulkProgress();
     return { ok: true, state: buildBulkStateSnapshot() };
