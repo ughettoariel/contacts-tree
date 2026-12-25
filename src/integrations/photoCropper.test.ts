@@ -1,10 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PHOTO_MAX_BYTES, PHOTO_MAX_DIMENSION } from '../adapters/photoStore';
 import {
   computeCenterSquareCrop,
   cropImageToSquareJpeg,
   detectRasterImageMimeType,
   extractImageFileFromClipboard,
+  fetchAndCropRemotePhoto,
+  fetchRemotePhotoBlob,
   JPEG_QUALITY_STEPS,
   MAX_RAW_IMAGE_BYTES,
   validateInputImageBlob,
@@ -176,5 +178,86 @@ describe('client-side 512x512 JPEG photo cropper and validation', () => {
       files: [],
     } as unknown as DataTransfer;
     expect(extractImageFileFromClipboard(textOnlyClipboard)).toBeNull();
+  });
+});
+
+describe('remote photo fetching and cropping security and error handling', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('rejects blocked social CDN URLs and non-HTTPS URLs before making any network request', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const customFetchImage = vi.fn();
+
+    const blockedUrls = [
+      'https://media.licdn.com/dms/image/v2/avatar.jpg',
+      'https://scontent.cdninstagram.com/v/t51/avatar.jpg',
+      'https://pbs.twimg.com/profile_images/123/avatar.jpg',
+      'http://lh3.googleusercontent.com/insecure.jpg',
+      '//lh3.googleusercontent.com/protocol-relative.jpg',
+      'javascript:alert(1)',
+    ];
+
+    for (const blockedUrl of blockedUrls) {
+      await expect(fetchRemotePhotoBlob(blockedUrl)).rejects.toThrow(/dominio bloqueado|no es válida/i);
+      await expect(
+        fetchAndCropRemotePhoto(blockedUrl, { fetchImage: customFetchImage }),
+      ).rejects.toThrow(/dominio bloqueado|no es válida/i);
+    }
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(customFetchImage).not.toHaveBeenCalled();
+  });
+
+  it('handles CORS/network failures, HTTP error responses, and empty blobs cleanly in Spanish', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(new Response('', { status: 403 }))
+      .mockResolvedValueOnce(new Response(new Uint8Array(), { status: 200 }));
+
+    await expect(
+      fetchRemotePhotoBlob('https://lh3.googleusercontent.com/cors-blocked.jpg'),
+    ).rejects.toThrow(/CORS|error de red/i);
+
+    await expect(
+      fetchRemotePhotoBlob('https://lh3.googleusercontent.com/forbidden.jpg'),
+    ).rejects.toThrow(/HTTP 403/);
+
+    await expect(
+      fetchRemotePhotoBlob('https://lh3.googleusercontent.com/empty.jpg'),
+    ).rejects.toThrow(/vacía/);
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://lh3.googleusercontent.com/cors-blocked.jpg',
+      expect.objectContaining({ mode: 'cors', credentials: 'omit' }),
+    );
+  });
+
+  it('fetches allowed HTTPS remote photo with credentials omitted and crops to 512x512 JPEG', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JPEG_BYTES, {
+        status: 200,
+        headers: { 'Content-Type': 'image/jpeg' },
+      }),
+    );
+
+    const cropped = await fetchAndCropRemotePhoto('https://lh3.googleusercontent.com/avatar.jpg', {
+      decodeImage: async () => ({
+        width: 800,
+        height: 800,
+        drawSource: {} as CanvasImageSource,
+      }),
+      encodeSquareJpeg: async () => JPEG_BYTES,
+    });
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://lh3.googleusercontent.com/avatar.jpg',
+      expect.objectContaining({ mode: 'cors', credentials: 'omit' }),
+    );
+    expect(cropped.width).toBe(PHOTO_MAX_DIMENSION);
+    expect(cropped.height).toBe(PHOTO_MAX_DIMENSION);
+    expect(cropped.mimeType).toBe('image/jpeg');
   });
 });

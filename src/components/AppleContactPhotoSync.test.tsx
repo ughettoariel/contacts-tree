@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InMemoryPhotoStore } from '../adapters';
 import { App } from '../App';
 import { resetGoogleSessionForTests, type CroppedContactPhoto } from '../integrations';
+import { MobileActionsSheetContent } from './MobileActionsSheetContent';
 
 const VALID_JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
 const TEST_CROPPED_PHOTO: CroppedContactPhoto = {
@@ -340,5 +341,122 @@ describe('Apple Contacts photo sync UI flows', () => {
       URL.revokeObjectURL = originalRevokeObjectURL;
       clickSpy.mockRestore();
     }
+  });
+
+  it('flags expired Google session and shows reconnect action when single PROFILE photo promotion returns 401', async () => {
+    let oauthCallCount = 0;
+    window.google = {
+      accounts: {
+        oauth2: {
+          initTokenClient: vi.fn((config) => ({
+            requestAccessToken: () => {
+              oauthCallCount += 1;
+              if (oauthCallCount === 1) {
+                config.callback({ access_token: 'expiring-token', expires_in: 3600 });
+              } else {
+                config.callback({ error: 'interaction_required' });
+              }
+            },
+          })),
+          revoke: vi.fn((_token, done) => done()),
+        },
+      },
+    };
+
+    const photoStore = new InMemoryPhotoStore();
+    const cropPhoto = vi.fn(async () => TEST_CROPPED_PHOTO);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('people/me/connections')) {
+        return new Response(
+          JSON.stringify({
+            connections: [
+              {
+                resourceName: 'people/c-expired',
+                etag: 'etag-1',
+                names: [{ givenName: 'Sofía', familyName: 'Méndez' }],
+                photos: [
+                  {
+                    url: 'https://lh3.googleusercontent.com/sofia-profile.jpg',
+                    default: false,
+                    metadata: { primary: true, source: { type: 'PROFILE' } },
+                  },
+                ],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === 'https://lh3.googleusercontent.com/sofia-profile.jpg') {
+        return new Response(VALID_JPEG_BYTES, {
+          status: 200,
+          headers: { 'Content-Type': 'image/jpeg' },
+        });
+      }
+      if (url.includes('people/c-expired:updateContactPhoto')) {
+        return new Response(
+          JSON.stringify({ error: { code: 401, message: 'Invalid Credentials' } }),
+          { status: 401 },
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    render(<App photoStore={photoStore} cropPhoto={cropPhoto} />);
+
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
+      target: { value: 'test-client.apps.googleusercontent.com' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('1 contactos')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Fotos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar foto para Apple Contacts' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/sesión de Google venció/i);
+    });
+    expect(screen.getByRole('button', { name: 'Reconectar con Google' })).toBeInTheDocument();
+    expect(screen.getByText('Foto solo de perfil de Google')).toBeInTheDocument();
+  });
+
+  it('triggers bulk Apple Contacts promotion from MobileActionsSheetContent when PROFILE-only photos exist', () => {
+    const onPromoteAllProfilePhotos = vi.fn();
+
+    render(
+      <MobileActionsSheetContent
+        activeSource="google"
+        coupleBranchesEnabled={false}
+        pendingDiffsCount={0}
+        pendingSocialSuggestionsCount={0}
+        pendingCapturesCount={0}
+        profileOnlyPhotosCount={3}
+        isConnectingGoogle={false}
+        isPushingGoogle={false}
+        isPromotingPhotos={false}
+        isExportingVCard={false}
+        onToggleCoupleBranches={vi.fn()}
+        onAutoArrange={vi.fn()}
+        onPushGoogleDiffs={vi.fn()}
+        onSyncGoogle={vi.fn()}
+        onPromoteAllProfilePhotos={onPromoteAllProfilePhotos}
+        onOpenSocialImporter={vi.fn()}
+        onOpenExtensionModal={vi.fn()}
+        onImportVCard={vi.fn()}
+        onExportVCard={vi.fn()}
+        onDisconnect={vi.fn()}
+      />,
+    );
+
+    const bulkMobileButton = screen.getByRole('button', {
+      name: /Guardar fotos para Apple \(3\)/i,
+    });
+    fireEvent.click(bulkMobileButton);
+    expect(onPromoteAllProfilePhotos).toHaveBeenCalledTimes(1);
   });
 });

@@ -377,4 +377,37 @@ describe('Apple vCard (.vcf) import and export round-trip', () => {
     expect(parsed[2]?.photoBase64).toBe(`data:image/jpeg;base64,${localPhotoBase64}`);
     expect(parsed[3]?.photoBase64).toBeNull();
   });
+
+  it('skips contacts with photoRemoved=true in exportContactsToVCardWithPhotos even when photoUrl is set', async () => {
+    const resolvePhotoUrlToBase64 = vi.fn(
+      async () => `data:image/jpeg;base64,/9j/${'F'.repeat(60)}`,
+    );
+    const contactWithRemovedPhoto: Contact = {
+      id: 'c-removed-remote',
+      containerName: 'Google Contacts',
+      givenName: 'Lucía',
+      familyName: 'Castro',
+      nickname: '',
+      organizationName: '',
+      jobTitle: '',
+      birthday: '',
+      phones: [],
+      emails: [],
+      relations: [],
+      photoUrl: 'https://lh3.googleusercontent.com/should-not-fetch.jpg',
+      photoBase64: null,
+      photoRemoved: true,
+      notes: '',
+    };
+
+    const result = await exportContactsToVCardWithPhotos([contactWithRemovedPhoto], {
+      resolvePhotoUrlToBase64,
+    });
+
+    expect(resolvePhotoUrlToBase64).not.toHaveBeenCalled();
+    expect(result.embeddedRemotePhotos).toBe(0);
+    expect(result.failedRemotePhotos).toBe(0);
+    expect(result.vcardText).toContain('FN:Lucía Castro');
+    expect(result.vcardText).not.toContain('PHOTO;ENCODING=b;TYPE=JPEG:');
+  });
 });

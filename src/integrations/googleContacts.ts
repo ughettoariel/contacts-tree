@@ -862,10 +862,10 @@ export async function uploadGoogleContactPhoto(
     );
   }
 
-  const primaryPhoto = (payload.person?.photos ?? []).find((photo) => !photo.default) ?? null;
+  const resolvedPhoto = resolveGooglePersonPhoto(payload.person?.photos);
   return {
     etag: payload.person?.etag,
-    photoUrl: sanitizeContactPhotoUrl(primaryPhoto?.url),
+    photoUrl: resolvedPhoto.photoUrl,
   };
 }
 
