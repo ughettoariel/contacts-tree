@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { createSampleGraphFixture } from '../test/fixtures';
 import { ConnectionsTab } from './inspector/ConnectionsTab';
@@ -143,7 +143,9 @@ describe('UndoToast rendering and actions', () => {
     );
 
     const closeButton = screen.getByRole('button', { name: 'Cerrar notificación' });
-    closeButton.focus();
+    act(() => {
+      closeButton.focus();
+    });
     fireEvent.click(closeButton);
 
     expect(onDismiss).toHaveBeenCalledTimes(1);
