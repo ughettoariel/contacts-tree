@@ -942,19 +942,28 @@
     }
 
     const headingElements = dialog.querySelectorAll('h1, h2, h3, [role="heading"]');
+    let hasExplicitHeading = false;
     for (const element of headingElements) {
-      if (element.closest && element.closest('button, a')) {
+      if (element.closest && element.closest('button, [role="button"], a')) {
         continue;
       }
-      const kind = matchInstagramListHeadingKind(element.textContent || '');
+      const text = stripControlCharacters(element.textContent || '');
+      if (!text) {
+        continue;
+      }
+      hasExplicitHeading = true;
+      const kind = matchInstagramListHeadingKind(text);
       if (kind) {
         return kind;
       }
     }
+    if (hasExplicitHeading) {
+      return null;
+    }
 
     const headerCandidates = dialog.querySelectorAll('div, span');
     for (const element of headerCandidates) {
-      if (element.closest && element.closest('button, a, li, [role="listitem"]')) {
+      if (element.closest && element.closest('button, [role="button"], a, li, [role="listitem"]')) {
         continue;
       }
       const kind = matchInstagramListHeadingKind(element.textContent || '');

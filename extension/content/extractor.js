@@ -93,6 +93,17 @@
     };
   }
 
+  function isSameListRoute(routeA, routeB) {
+    if (!routeA || !routeB) {
+      return false;
+    }
+    return (
+      routeA.platform === routeB.platform &&
+      routeA.listKind === routeB.listKind &&
+      routeA.sourceUrl === routeB.sourceUrl
+    );
+  }
+
   function buildBulkStateSnapshot() {
     if (!bulkSession) {
       return {
@@ -237,6 +248,14 @@
       session.status === 'running' &&
       session.loopGeneration === generation
     ) {
+      const liveListRoute = extractors.detectListRouteFromDocument(document, window.location.href);
+      if (!isSameListRoute(session.listRoute, liveListRoute)) {
+        session.loopGeneration += 1;
+        session.status = 'stopped';
+        emitBulkProgress();
+        break;
+      }
+
       const addedCount = await harvestVisibleListItems(session, generation, extractors, imageCrop);
       if (
         session !== bulkSession ||
@@ -437,10 +456,14 @@
         const detectedListRoute = extractors
           ? extractors.detectListRouteFromDocument(document, window.location.href)
           : null;
+        if (bulkSession && !isSameListRoute(bulkSession.listRoute, detectedListRoute)) {
+          bulkSession.loopGeneration += 1;
+          bulkSession = null;
+        }
         sendResponse({
           ok: true,
           state: buildBulkStateSnapshot(),
-          listRoute: detectedListRoute || (bulkSession ? bulkSession.listRoute : null),
+          listRoute: detectedListRoute,
         });
         return false;
       }
