@@ -22,11 +22,45 @@
           <span id="platform-badge" class="badge badge-muted">Sin detectar</span>
         </div>
         <p id="tab-hint" class="muted-copy">
-          Abrí un perfil de Instagram, LinkedIn, X o Facebook para capturarlo en un clic.
+          Abrí un perfil o una lista de seguidos, seguidores, contactos o amigos en Instagram,
+          LinkedIn, X o Facebook.
         </p>
         <button id="capture-button" type="button" class="btn btn-primary btn-full" disabled>
           Capturar perfil
         </button>
+      </section>
+
+      <section id="bulk-card" class="popup-card" hidden aria-labelledby="bulk-heading">
+        <div class="status-row">
+          <h2 id="bulk-heading" class="section-heading">Captura masiva de lista</h2>
+          <span id="bulk-status-badge" class="badge badge-muted">Listo</span>
+        </div>
+
+        <div class="bulk-counter-box">
+          <p id="bulk-count" class="bulk-count-value">0 perfiles capturados</p>
+          <p id="bulk-photo-count" class="muted-copy">0 con foto 512×512 JPEG</p>
+        </div>
+
+        <div class="bulk-controls-row">
+          <button id="bulk-start-button" type="button" class="btn btn-primary btn-full">
+            Iniciar captura masiva
+          </button>
+          <button id="bulk-pause-button" type="button" class="btn btn-full" hidden>
+            Pausar
+          </button>
+          <button id="bulk-stop-button" type="button" class="btn btn-danger btn-full" hidden>
+            Detener
+          </button>
+        </div>
+
+        <div id="bulk-send-actions" class="action-stack" hidden>
+          <button id="bulk-send-button" type="button" class="btn btn-primary btn-full">
+            Enviar lote a Contacts Tree
+          </button>
+          <button id="bulk-copy-button" type="button" class="btn btn-full">
+            Copiar lote (JSON)
+          </button>
+        </div>
       </section>
 
       <section id="result-card" class="popup-card" hidden aria-labelledby="result-heading">
@@ -60,15 +94,6 @@
           />
         </div>
 
-        <div class="field-group">
-          <label for="app-origin-select" class="field-label">Destino de Contacts Tree</label>
-          <select id="app-origin-select" class="field-select">
-            <option value="https://contacts-tree.vercel.app">Producción (contacts-tree.vercel.app)</option>
-            <option value="http://localhost:5173">Desarrollo local (localhost:5173)</option>
-            <option value="http://127.0.0.1:5173">Desarrollo local (127.0.0.1:5173)</option>
-          </select>
-        </div>
-
         <div class="action-stack">
           <button id="send-button" type="button" class="btn btn-primary btn-full">
             Enviar a Contacts Tree
@@ -76,6 +101,21 @@
           <button id="copy-button" type="button" class="btn btn-full">
             Copiar captura (JSON)
           </button>
+        </div>
+      </section>
+
+      <section id="destination-card" class="popup-card" hidden aria-labelledby="destination-heading">
+        <div class="field-group">
+          <label id="destination-heading" for="app-origin-select" class="field-label">
+            Destino de Contacts Tree
+          </label>
+          <select id="app-origin-select" class="field-select">
+            <option value="https://contacts-tree-ughetto.web.app">
+              Producción (contacts-tree-ughetto.web.app)
+            </option>
+            <option value="http://localhost:5173">Desarrollo local (localhost:5173)</option>
+            <option value="http://127.0.0.1:5173">Desarrollo local (127.0.0.1:5173)</option>
+          </select>
         </div>
       </section>
 

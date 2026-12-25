@@ -3,10 +3,14 @@
 
   const DELIVER_MESSAGE_TYPE = 'CONTACTS_TREE_DELIVER_CAPTURE';
   const CAPTURE_MESSAGE_SOURCE = 'contacts-tree-extension';
-  const CAPTURE_MESSAGE_TYPE = 'CONTACTS_TREE_PROFILE_CAPTURE';
+  const SINGLE_CAPTURE_MESSAGE_TYPE = 'CONTACTS_TREE_PROFILE_CAPTURE';
+  const BULK_CAPTURE_MESSAGE_TYPE = 'CONTACTS_TREE_BULK_PROFILE_CAPTURE';
+  const MAX_BULK_ITEMS = 200;
+  const VALID_LIST_KINDS = new Set(['following', 'followers', 'connections', 'friends']);
   const BLOCKED_SOCIAL_CDN_HOSTS = ['licdn.com', 'cdninstagram.com', 'twimg.com', 'fbcdn.net'];
+  const FORBIDDEN_PHOTO_URL_FIELDS = ['photoUrl', 'avatarUrl', 'imageUrl', 'cdnUrl'];
   const ALLOWED_APP_ORIGINS = new Set([
-    'https://contacts-tree.vercel.app',
+    'https://contacts-tree-ughetto.web.app',
     'http://localhost:5173',
     'http://127.0.0.1:5173',
   ]);
@@ -27,56 +31,102 @@
     );
   }
 
-  function isValidDeliverablePayload(payload) {
-    if (!payload || typeof payload !== 'object') {
+  function hasForbiddenPhotoField(record) {
+    if (!record || typeof record !== 'object') {
       return false;
     }
-    if (payload.type !== CAPTURE_MESSAGE_TYPE || payload.version !== 1) {
+    return FORBIDDEN_PHOTO_URL_FIELDS.some((field) => field in record);
+  }
+
+  function isSupportedPlatform(platform) {
+    return (
+      platform === 'instagram' ||
+      platform === 'linkedin' ||
+      platform === 'x' ||
+      platform === 'facebook'
+    );
+  }
+
+  function isValidPhoto(photo) {
+    if (photo === null || photo === undefined) {
+      return true;
+    }
+    if (typeof photo !== 'object' || Array.isArray(photo) || hasForbiddenPhotoField(photo)) {
       return false;
     }
-    if (
-      payload.platform !== 'instagram' &&
-      payload.platform !== 'linkedin' &&
-      payload.platform !== 'x' &&
-      payload.platform !== 'facebook'
-    ) {
+    return (
+      photo.mimeType === 'image/jpeg' &&
+      Number.isInteger(photo.width) &&
+      Number.isInteger(photo.height) &&
+      photo.width > 0 &&
+      photo.width <= 512 &&
+      photo.height > 0 &&
+      photo.height <= 512 &&
+      typeof photo.byteLength === 'number' &&
+      photo.byteLength > 0 &&
+      photo.byteLength <= 512 * 1024 &&
+      typeof photo.dataUrl === 'string' &&
+      photo.dataUrl.startsWith('data:image/jpeg;base64,')
+    );
+  }
+
+  function isValidProfileRecord(profile, requireTypeAndVersion) {
+    if (!profile || typeof profile !== 'object' || Array.isArray(profile)) {
       return false;
     }
-    if (typeof payload.profileUrl !== 'string' || containsBlockedCdnUrl(payload.profileUrl)) {
-      return false;
-    }
-    if (
-      'photoUrl' in payload ||
-      'avatarUrl' in payload ||
-      'imageUrl' in payload ||
-      'cdnUrl' in payload
-    ) {
-      return false;
-    }
-    if (payload.photo !== null && payload.photo !== undefined) {
-      if (
-        typeof payload.photo !== 'object' ||
-        'photoUrl' in payload.photo ||
-        'avatarUrl' in payload.photo ||
-        'imageUrl' in payload.photo ||
-        'cdnUrl' in payload.photo ||
-        payload.photo.mimeType !== 'image/jpeg' ||
-        !Number.isInteger(payload.photo.width) ||
-        !Number.isInteger(payload.photo.height) ||
-        payload.photo.width <= 0 ||
-        payload.photo.width > 512 ||
-        payload.photo.height <= 0 ||
-        payload.photo.height > 512 ||
-        typeof payload.photo.byteLength !== 'number' ||
-        payload.photo.byteLength <= 0 ||
-        payload.photo.byteLength > 512 * 1024 ||
-        typeof payload.photo.dataUrl !== 'string' ||
-        !payload.photo.dataUrl.startsWith('data:image/jpeg;base64,')
-      ) {
+    if (requireTypeAndVersion) {
+      if (profile.type !== SINGLE_CAPTURE_MESSAGE_TYPE || profile.version !== 1) {
         return false;
       }
     }
-    return true;
+    if (!isSupportedPlatform(profile.platform)) {
+      return false;
+    }
+    if (typeof profile.profileUrl !== 'string' || containsBlockedCdnUrl(profile.profileUrl)) {
+      return false;
+    }
+    if (hasForbiddenPhotoField(profile)) {
+      return false;
+    }
+    return isValidPhoto(profile.photo);
+  }
+
+  function isValidDeliverablePayload(payload) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return false;
+    }
+    if (payload.type === SINGLE_CAPTURE_MESSAGE_TYPE) {
+      return isValidProfileRecord(payload, true);
+    }
+    if (payload.type === BULK_CAPTURE_MESSAGE_TYPE) {
+      if (payload.version !== 1) {
+        return false;
+      }
+      if (!isSupportedPlatform(payload.platform)) {
+        return false;
+      }
+      if (!VALID_LIST_KINDS.has(payload.listKind)) {
+        return false;
+      }
+      if (typeof payload.sourceUrl !== 'string' || containsBlockedCdnUrl(payload.sourceUrl)) {
+        return false;
+      }
+      if (hasForbiddenPhotoField(payload)) {
+        return false;
+      }
+      if (
+        !Array.isArray(payload.profiles) ||
+        payload.profiles.length === 0 ||
+        payload.profiles.length > MAX_BULK_ITEMS
+      ) {
+        return false;
+      }
+      return payload.profiles.every(
+        (profile) =>
+          isValidProfileRecord(profile, false) && profile.platform === payload.platform,
+      );
+    }
+    return false;
   }
 
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
@@ -99,7 +149,7 @@
       window.postMessage(
         {
           source: CAPTURE_MESSAGE_SOURCE,
-          type: CAPTURE_MESSAGE_TYPE,
+          type: message.payload.type,
           version: 1,
           payload: message.payload,
         },

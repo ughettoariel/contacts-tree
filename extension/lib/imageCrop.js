@@ -4,6 +4,8 @@
   const PHOTO_MAX_DIMENSION = 512;
   const PHOTO_MAX_BYTES = 512 * 1024;
   const PHOTO_MIME_TYPE = 'image/jpeg';
+  const MAX_BULK_CAPTURE_ITEMS = 200;
+  const VALID_LIST_KINDS = new Set(['following', 'followers', 'connections', 'friends']);
   const JPEG_QUALITY_STEPS = Object.freeze([0.86, 0.75, 0.62, 0.5]);
   const SAFE_JPEG_DATA_URL_PATTERN = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
 
@@ -300,10 +302,73 @@
     };
   }
 
+  function buildSanitizedBulkCapturePayload(input) {
+    const extractors = root.ContactsTreeExtractors;
+    if (!extractors) {
+      throw new Error('Falta cargar el módulo de extractores.');
+    }
+    const listRoute = extractors.parseListRoute(input?.sourceUrl);
+    if (!listRoute || listRoute.platform !== input?.platform) {
+      throw new Error('La URL de la lista no pertenece a una plataforma compatible.');
+    }
+    const listKind = VALID_LIST_KINDS.has(input?.listKind) ? input.listKind : listRoute.listKind;
+    if (extractors.isBlockedSocialCdnUrl(listRoute.sourceUrl)) {
+      throw new Error('No se permiten URLs de CDN externas.');
+    }
+
+    const rawProfiles = Array.isArray(input?.profiles) ? input.profiles : [];
+    const capturedAt =
+      typeof input?.capturedAt === 'string' && input.capturedAt
+        ? input.capturedAt
+        : new Date().toISOString();
+
+    const deduplicated = new Map();
+    for (const rawItem of rawProfiles) {
+      if (deduplicated.size >= MAX_BULK_CAPTURE_ITEMS) {
+        break;
+      }
+      const sanitizedItem = buildSanitizedCapturePayload({
+        platform: listRoute.platform,
+        displayName: rawItem?.displayName,
+        handle: rawItem?.handle,
+        profileUrl: rawItem?.profileUrl,
+        capturedAt: rawItem?.capturedAt || capturedAt,
+        photo: rawItem?.photo ?? null,
+      });
+      const key = `${sanitizedItem.platform}:${sanitizedItem.handle.toLowerCase()}`;
+      const existing = deduplicated.get(key);
+      if (!existing || (!existing.photo && sanitizedItem.photo)) {
+        deduplicated.set(key, {
+          platform: sanitizedItem.platform,
+          displayName: sanitizedItem.displayName,
+          handle: sanitizedItem.handle,
+          profileUrl: sanitizedItem.profileUrl,
+          capturedAt: sanitizedItem.capturedAt,
+          photo: sanitizedItem.photo,
+        });
+      }
+    }
+
+    if (deduplicated.size === 0) {
+      throw new Error('No se capturaron perfiles válidos en la lista.');
+    }
+
+    return {
+      type: 'CONTACTS_TREE_BULK_PROFILE_CAPTURE',
+      version: 1,
+      platform: listRoute.platform,
+      listKind,
+      sourceUrl: listRoute.sourceUrl,
+      capturedAt,
+      profiles: Array.from(deduplicated.values()),
+    };
+  }
+
   root.ContactsTreeImageCrop = Object.freeze({
     PHOTO_MAX_DIMENSION,
     PHOTO_MAX_BYTES,
     PHOTO_MIME_TYPE,
+    MAX_BULK_CAPTURE_ITEMS,
     JPEG_QUALITY_STEPS,
     hasJpegMagicBytes,
     encodeBytesToBase64,
@@ -314,5 +379,6 @@
     cropViewportScreenshotTo512Jpeg,
     validateCroppedPhotoObject,
     buildSanitizedCapturePayload,
+    buildSanitizedBulkCapturePayload,
   });
 })(globalThis);

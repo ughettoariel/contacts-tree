@@ -9,6 +9,7 @@ import { App } from '../App';
 import type { AuthService, AuthUser } from '../auth';
 import { exportContactsToVCard } from '../core';
 import {
+  EXTENSION_BULK_CAPTURE_MESSAGE_TYPE,
   EXTENSION_CAPTURE_MESSAGE_SOURCE,
   EXTENSION_CAPTURE_MESSAGE_TYPE,
   EXTENSION_CAPTURE_VERSION,
@@ -331,5 +332,118 @@ describe('Web app browser extension capture handoff flow', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Extensión del navegador' })).not.toBeInTheDocument();
     });
+  });
+
+  it('opens bulk match review for CONTACTS_TREE_BULK_PROFILE_CAPTURE, lets the user skip an item, and applies matched links and photos in bulk via PhotoStore', async () => {
+    const fixture = createSampleGraphFixture();
+    const contactsSubset = fixture.contacts.slice(0, 3);
+    const vcfText = exportContactsToVCard(contactsSubset);
+    const vcfFile = new File([vcfText], 'apple.vcf', { type: 'text/vcard' });
+    Object.defineProperty(vcfFile, 'text', { value: () => Promise.resolve(vcfText) });
+
+    const photoStore = new InMemoryPhotoStore();
+    const archiveSpy = vi.spyOn(photoStore, 'archive');
+    const graphRepository = new InMemoryGraphRepository();
+    const authService = createFakeAuthService(
+      {
+        uid: 'uid-bulk-user',
+        displayName: 'Ariel',
+        email: 'ariel@example.com',
+        photoURL: null,
+      },
+      null,
+    );
+
+    render(<App photoStore={photoStore} cloudOptions={{ authService, graphRepository }} />);
+
+    fireEvent.change(screen.getByLabelText('Seleccionar archivo Apple vCard'), {
+      target: { files: [vcfFile] },
+    });
+    await waitFor(() => {
+      expect(screen.getByText('3 contactos')).toBeInTheDocument();
+    });
+
+    const firstContact = contactsSubset[0]!;
+    const secondContact = contactsSubset[1]!;
+
+    const bulkEvent = new MessageEvent('message', {
+      origin: window.location.origin,
+      source: window,
+      data: {
+        source: EXTENSION_CAPTURE_MESSAGE_SOURCE,
+        type: EXTENSION_BULK_CAPTURE_MESSAGE_TYPE,
+        version: EXTENSION_CAPTURE_VERSION,
+        payload: {
+          type: EXTENSION_BULK_CAPTURE_MESSAGE_TYPE,
+          version: EXTENSION_CAPTURE_VERSION,
+          platform: 'instagram',
+          listKind: 'following',
+          sourceUrl: 'https://www.instagram.com/ariel/following/',
+          capturedAt: '2026-12-25T18:10:00.000Z',
+          profiles: [
+            {
+              platform: 'instagram',
+              displayName: `${firstContact.givenName} ${firstContact.familyName}`.trim(),
+              handle: 'first_contact_ig',
+              profileUrl: 'https://www.instagram.com/first_contact_ig/',
+              photo: {
+                dataUrl: TEST_JPEG_DATA_URL,
+                mimeType: 'image/jpeg',
+                width: 512,
+                height: 512,
+                byteLength: TEST_JPEG_BYTES.byteLength,
+              },
+            },
+            {
+              platform: 'instagram',
+              displayName: `${secondContact.givenName} ${secondContact.familyName}`.trim(),
+              handle: 'second_contact_ig',
+              profileUrl: 'https://www.instagram.com/second_contact_ig/',
+              photo: null,
+            },
+            {
+              platform: 'instagram',
+              displayName: 'Sin Coincidencia Real',
+              handle: 'unmatched_user_99',
+              profileUrl: 'https://www.instagram.com/unmatched_user_99/',
+              photo: null,
+            },
+          ],
+        },
+      },
+    });
+    act(() => {
+      window.dispatchEvent(bulkEvent);
+    });
+
+    const dialog = await screen.findByRole('dialog', { name: 'Extensión del navegador' });
+    expect(within(dialog).getByText('Seguidos')).toBeInTheDocument();
+    expect(within(dialog).getByText(/2 coincidencias encontradas/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Perfiles sin coincidencia \(1\)/i)).toBeInTheDocument();
+
+    // Skip the second matched profile individually.
+    const secondCheckbox = within(dialog).getByRole('checkbox', {
+      name: new RegExp(`Incluir a ${secondContact.givenName}`, 'i'),
+    });
+    fireEvent.click(secondCheckbox);
+
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: /Aplicar 1 coincidencia \(1 foto\)/i }),
+    );
+
+    await waitFor(() => {
+      expect(archiveSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(archiveSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mimeType: 'image/jpeg',
+        width: 512,
+        height: 512,
+      }),
+    );
+    expect(
+      screen.getAllByText(/1 perfil vinculado y 1 foto 512×512 aplicada/i).length,
+    ).toBeGreaterThan(0);
+    expect(document.querySelector('img[src*="cdninstagram.com"]')).toBeNull();
   });
 });

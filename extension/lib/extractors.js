@@ -17,6 +17,44 @@
     facebook: 'Facebook',
   });
 
+  const LIST_KIND_LABELS = Object.freeze({
+    following: 'Seguidos',
+    followers: 'Seguidores',
+    connections: 'Contactos',
+    friends: 'Amigos',
+  });
+
+  const LIST_ACTION_WORDS = new Set([
+    'follow',
+    'following',
+    'follows you',
+    'follow back',
+    'seguir',
+    'siguiendo',
+    'te sigue',
+    'seguir también',
+    'requested',
+    'solicitado',
+    'remove',
+    'eliminar',
+    'message',
+    'mensaje',
+    'enviar mensaje',
+    'connect',
+    'conectar',
+    'pending',
+    'pendiente',
+    'add friend',
+    'agregar a amigos',
+    'friends',
+    'amigos',
+    'unfriend',
+    'cancel',
+    'cancelar',
+    'more',
+    'más',
+  ]);
+
   const INSTAGRAM_RESERVED_SEGMENTS = new Set([
     'p',
     'reel',
@@ -584,6 +622,425 @@
     };
   }
 
+  function parseListRoute(rawUrl) {
+    if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+      return null;
+    }
+    let parsed;
+    try {
+      parsed = new URL(rawUrl.trim());
+    } catch {
+      return null;
+    }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      return null;
+    }
+
+    const hostname = normalizeHostname(parsed.hostname);
+    const segments = parsed.pathname
+      .split('/')
+      .map((segment) => segment.trim())
+      .filter(Boolean);
+
+    if (hostname === 'instagram.com' || hostname === 'www.instagram.com') {
+      if (segments.length >= 2) {
+        const ownerHandle = segments[0];
+        const listSegment = segments[1].toLowerCase();
+        if (
+          !INSTAGRAM_RESERVED_SEGMENTS.has(ownerHandle.toLowerCase()) &&
+          /^[A-Za-z0-9._]{1,30}$/.test(ownerHandle) &&
+          (listSegment === 'following' || listSegment === 'followers')
+        ) {
+          const normalizedOwner = ownerHandle.toLowerCase();
+          return {
+            platform: 'instagram',
+            listKind: listSegment,
+            listLabel: LIST_KIND_LABELS[listSegment],
+            ownerHandle: normalizedOwner,
+            sourceUrl: `https://www.instagram.com/${normalizedOwner}/${listSegment}/`,
+          };
+        }
+      }
+      return null;
+    }
+
+    if (hostname === 'linkedin.com' || hostname === 'www.linkedin.com') {
+      const lowerPath = `/${segments.map((segment) => segment.toLowerCase()).join('/')}`;
+      if (lowerPath === '/mynetwork/invite-connect/connections') {
+        return {
+          platform: 'linkedin',
+          listKind: 'connections',
+          listLabel: LIST_KIND_LABELS.connections,
+          ownerHandle: null,
+          sourceUrl: 'https://www.linkedin.com/mynetwork/invite-connect/connections/',
+        };
+      }
+      if (
+        lowerPath === '/mynetwork/network-manager/people-follow/following' ||
+        lowerPath === '/feed/following'
+      ) {
+        return {
+          platform: 'linkedin',
+          listKind: 'following',
+          listLabel: LIST_KIND_LABELS.following,
+          ownerHandle: null,
+          sourceUrl: `https://www.linkedin.com${lowerPath}/`,
+        };
+      }
+      if (lowerPath === '/mynetwork/network-manager/people-follow/followers') {
+        return {
+          platform: 'linkedin',
+          listKind: 'followers',
+          listLabel: LIST_KIND_LABELS.followers,
+          ownerHandle: null,
+          sourceUrl: 'https://www.linkedin.com/mynetwork/network-manager/people-follow/followers/',
+        };
+      }
+      return null;
+    }
+
+    if (
+      hostname === 'x.com' ||
+      hostname === 'www.x.com' ||
+      hostname === 'twitter.com' ||
+      hostname === 'www.twitter.com'
+    ) {
+      if (segments.length >= 2) {
+        const ownerHandle = segments[0].replace(/^@/, '');
+        const listSegment = segments[1].toLowerCase();
+        if (
+          !X_RESERVED_SEGMENTS.has(ownerHandle.toLowerCase()) &&
+          /^[A-Za-z0-9_]{1,15}$/.test(ownerHandle)
+        ) {
+          if (listSegment === 'following') {
+            return {
+              platform: 'x',
+              listKind: 'following',
+              listLabel: LIST_KIND_LABELS.following,
+              ownerHandle: ownerHandle.toLowerCase(),
+              sourceUrl: `https://x.com/${ownerHandle}/following`,
+            };
+          }
+          if (
+            listSegment === 'followers' ||
+            listSegment === 'verified_followers' ||
+            listSegment === 'followers_you_follow'
+          ) {
+            return {
+              platform: 'x',
+              listKind: 'followers',
+              listLabel: LIST_KIND_LABELS.followers,
+              ownerHandle: ownerHandle.toLowerCase(),
+              sourceUrl: `https://x.com/${ownerHandle}/followers`,
+            };
+          }
+        }
+      }
+      return null;
+    }
+
+    if (
+      hostname === 'facebook.com' ||
+      hostname === 'www.facebook.com' ||
+      hostname === 'm.facebook.com'
+    ) {
+      if (
+        segments.length >= 1 &&
+        segments[0].toLowerCase() === 'friends' &&
+        (segments.length === 1 || ['list', 'all'].includes(segments[1].toLowerCase()))
+      ) {
+        return {
+          platform: 'facebook',
+          listKind: 'friends',
+          listLabel: LIST_KIND_LABELS.friends,
+          ownerHandle: null,
+          sourceUrl: 'https://www.facebook.com/friends/list',
+        };
+      }
+      if (segments.length === 1 && segments[0].toLowerCase() === 'profile.php') {
+        const numericId = parsed.searchParams.get('id')?.trim() ?? '';
+        const sectionKey = (parsed.searchParams.get('sk') || '').trim().toLowerCase();
+        if (
+          /^\d{4,32}$/.test(numericId) &&
+          (sectionKey === 'friends' ||
+            sectionKey === 'friends_all' ||
+            sectionKey === 'friends_mutual')
+        ) {
+          return {
+            platform: 'facebook',
+            listKind: 'friends',
+            listLabel: LIST_KIND_LABELS.friends,
+            ownerHandle: numericId,
+            sourceUrl: `https://www.facebook.com/profile.php?id=${numericId}&sk=friends`,
+          };
+        }
+      }
+      if (segments.length >= 2) {
+        const ownerHandle = segments[0];
+        const listSegment = segments[1].toLowerCase();
+        if (
+          !FACEBOOK_RESERVED_SEGMENTS.has(ownerHandle.toLowerCase()) &&
+          /^[A-Za-z0-9.]{3,64}$/.test(ownerHandle) &&
+          (listSegment === 'friends' ||
+            listSegment === 'friends_all' ||
+            listSegment === 'friends_mutual')
+        ) {
+          return {
+            platform: 'facebook',
+            listKind: 'friends',
+            listLabel: LIST_KIND_LABELS.friends,
+            ownerHandle: ownerHandle.toLowerCase(),
+            sourceUrl: `https://www.facebook.com/${ownerHandle}/friends`,
+          };
+        }
+      }
+      return null;
+    }
+
+    return null;
+  }
+
+  function resolveAnchorUrl(anchor, baseOrigin) {
+    if (!anchor) {
+      return null;
+    }
+    const rawHref = anchor.getAttribute('href') || anchor.href || '';
+    if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('javascript:')) {
+      return null;
+    }
+    try {
+      return new URL(rawHref, baseOrigin).href;
+    } catch {
+      return null;
+    }
+  }
+
+  function isIgnoredListText(text, handle) {
+    const normalized = stripControlCharacters(text).toLowerCase();
+    if (!normalized || normalized.length > 100) {
+      return true;
+    }
+    if (normalized === handle.toLowerCase() || normalized === `@${handle.toLowerCase()}`) {
+      return true;
+    }
+    if (LIST_ACTION_WORDS.has(normalized)) {
+      return true;
+    }
+    if (/^\d+\s+(mutual friends|amigos en común|followers|seguidores)/i.test(normalized)) {
+      return true;
+    }
+    return false;
+  }
+
+  function findRowContainerForAnchor(anchor, rootContainer, maxLevels) {
+    let current = anchor;
+    let bestWithImage = null;
+    for (let depth = 0; depth < maxLevels && current && current !== rootContainer; depth += 1) {
+      const parent = current.parentElement;
+      if (!parent || parent === rootContainer) {
+        break;
+      }
+      const tag = String(parent.tagName || '').toLowerCase();
+      const role = (parent.getAttribute('role') || '').toLowerCase();
+      const testId = (parent.getAttribute('data-testid') || '').toLowerCase();
+      if (tag === 'li' || role === 'listitem' || testId === 'usercell') {
+        return parent;
+      }
+      if (!bestWithImage && parent.querySelector('img, svg image')) {
+        bestWithImage = parent;
+      }
+      current = parent;
+    }
+    return bestWithImage || anchor.parentElement || anchor;
+  }
+
+  function findAvatarInRow(rowElement, doc) {
+    if (!rowElement) {
+      return { element: null, sourceUrl: null, rect: null };
+    }
+    const candidates = rowElement.querySelectorAll('img[src], svg image');
+    for (const element of candidates) {
+      const sourceUrl = readImageSource(element);
+      if (sourceUrl) {
+        return {
+          element,
+          sourceUrl,
+          rect: readElementRect(element, doc),
+        };
+      }
+    }
+    return { element: null, sourceUrl: null, rect: null };
+  }
+
+  function extractRowDisplayName(rowElement, anchor, handle, preferredSelectors) {
+    for (const selector of preferredSelectors) {
+      const elements = rowElement.querySelectorAll(selector);
+      for (const element of elements) {
+        if (element.closest && element.closest('button')) {
+          continue;
+        }
+        const text = stripControlCharacters(element.textContent || '');
+        if (!isIgnoredListText(text, handle)) {
+          return text;
+        }
+      }
+    }
+
+    const anchorText = stripControlCharacters(anchor.textContent || '');
+    if (!isIgnoredListText(anchorText, handle)) {
+      return anchorText;
+    }
+
+    const spans = rowElement.querySelectorAll('span, strong, a');
+    for (const element of spans) {
+      if (element.closest && element.closest('button')) {
+        continue;
+      }
+      const text = stripControlCharacters(element.textContent || '');
+      if (!isIgnoredListText(text, handle)) {
+        return text;
+      }
+    }
+    return handle;
+  }
+
+  function extractListItemsFromDocument(doc, pageUrl) {
+    if (!doc) {
+      return [];
+    }
+    const listRoute = parseListRoute(pageUrl);
+    if (!listRoute) {
+      return [];
+    }
+
+    let rootContainer = doc.body;
+    let baseOrigin = 'https://www.instagram.com';
+    let preferredNameSelectors = ['span[dir="auto"]', 'span'];
+
+    if (listRoute.platform === 'instagram') {
+      rootContainer = doc.querySelector('div[role="dialog"]') || doc.querySelector('main') || doc.body;
+      baseOrigin = 'https://www.instagram.com';
+      preferredNameSelectors = ['span[dir="auto"]', 'span'];
+    } else if (listRoute.platform === 'linkedin') {
+      rootContainer = doc.querySelector('main') || doc.body;
+      baseOrigin = 'https://www.linkedin.com';
+      preferredNameSelectors = [
+        '.mn-connection-card__name',
+        '.entity-result__title-text span[aria-hidden="true"]',
+        'span[aria-hidden="true"]',
+        'strong',
+      ];
+    } else if (listRoute.platform === 'x') {
+      rootContainer =
+        doc.querySelector('[data-testid="primaryColumn"]') || doc.querySelector('main') || doc.body;
+      baseOrigin = 'https://x.com';
+      preferredNameSelectors = ['a[role="link"] span', 'div[dir="ltr"] span', 'span'];
+    } else if (listRoute.platform === 'facebook') {
+      rootContainer = doc.querySelector('div[role="main"]') || doc.body;
+      baseOrigin = 'https://www.facebook.com';
+      preferredNameSelectors = ['span[dir="auto"]', 'strong', 'a'];
+    }
+
+    if (!rootContainer) {
+      return [];
+    }
+
+    const anchors = rootContainer.querySelectorAll('a[href]');
+    const seenByKey = new Map();
+
+    for (const anchor of anchors) {
+      const resolvedUrl = resolveAnchorUrl(anchor, baseOrigin);
+      if (!resolvedUrl) {
+        continue;
+      }
+      const profileRoute = parseProfileRoute(resolvedUrl);
+      if (!profileRoute || profileRoute.platform !== listRoute.platform) {
+        continue;
+      }
+      if (
+        listRoute.ownerHandle &&
+        profileRoute.handle.toLowerCase() === listRoute.ownerHandle.toLowerCase()
+      ) {
+        continue;
+      }
+
+      const key = `${profileRoute.platform}:${profileRoute.handle.toLowerCase()}`;
+      const rowElement = findRowContainerForAnchor(anchor, rootContainer, 6);
+      const displayName = extractRowDisplayName(
+        rowElement,
+        anchor,
+        profileRoute.handle,
+        preferredNameSelectors,
+      );
+      const avatar = findAvatarInRow(rowElement, doc);
+      let avatarCandidateUrl = avatar.sourceUrl;
+      if (
+        profileRoute.platform === 'x' &&
+        avatarCandidateUrl &&
+        /_normal\.(jpg|jpeg|png|webp)(\?|$)/i.test(avatarCandidateUrl)
+      ) {
+        avatarCandidateUrl = avatarCandidateUrl.replace(
+          /_normal\.(jpg|jpeg|png|webp)/i,
+          '_400x400.$1',
+        );
+      }
+
+      const existing = seenByKey.get(key);
+      if (!existing) {
+        seenByKey.set(key, {
+          platform: profileRoute.platform,
+          displayName,
+          handle: profileRoute.handle,
+          profileUrl: profileRoute.profileUrl,
+          avatarCandidateUrl,
+          avatarElement: avatar.element,
+          avatarRect: avatar.rect,
+        });
+      } else {
+        // Merge richer name or avatar if a second anchor in the same row holds it.
+        if (
+          existing.displayName.toLowerCase() === existing.handle.toLowerCase() &&
+          displayName.toLowerCase() !== existing.handle.toLowerCase()
+        ) {
+          existing.displayName = displayName;
+        }
+        if (!existing.avatarCandidateUrl && avatarCandidateUrl) {
+          existing.avatarCandidateUrl = avatarCandidateUrl;
+          existing.avatarElement = avatar.element;
+          existing.avatarRect = avatar.rect;
+        }
+      }
+    }
+
+    return Array.from(seenByKey.values());
+  }
+
+  function findListScrollContainer(doc, platform) {
+    if (!doc) {
+      return null;
+    }
+    const view = doc.defaultView;
+    if (platform === 'instagram') {
+      const dialog = doc.querySelector('div[role="dialog"]');
+      if (dialog) {
+        const descendants = dialog.querySelectorAll('div');
+        for (const candidate of descendants) {
+          if (candidate.scrollHeight > candidate.clientHeight + 20) {
+            if (!view || typeof view.getComputedStyle !== 'function') {
+              return candidate;
+            }
+            const overflowY = view.getComputedStyle(candidate).overflowY;
+            if (overflowY === 'auto' || overflowY === 'scroll') {
+              return candidate;
+            }
+          }
+        }
+        return dialog;
+      }
+    }
+    return doc.scrollingElement || doc.documentElement || doc.body;
+  }
+
   function extractProfileFromDocument(doc, pageUrl) {
     if (!doc) {
       return null;
@@ -612,8 +1069,12 @@
     SUPPORTED_PLATFORMS,
     BLOCKED_SOCIAL_CDN_HOSTS,
     PLATFORM_LABELS,
+    LIST_KIND_LABELS,
     isBlockedSocialCdnUrl,
     parseProfileRoute,
+    parseListRoute,
     extractProfileFromDocument,
+    extractListItemsFromDocument,
+    findListScrollContainer,
   });
 })(globalThis);

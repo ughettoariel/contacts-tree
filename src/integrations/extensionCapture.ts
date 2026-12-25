@@ -10,11 +10,16 @@ import {
   type VerifiedSocialLinksMap,
 } from '../adapters';
 import { getContactFullName, type Contact } from '../core';
+import { buildSocialMatchSuggestions } from '../social/matcher';
+import type { ParsedSocialProfile, SocialMatchSuggestion } from '../social/types';
 
 export const EXTENSION_CAPTURE_MESSAGE_SOURCE = 'contacts-tree-extension' as const;
 export const EXTENSION_CAPTURE_MESSAGE_TYPE = 'CONTACTS_TREE_PROFILE_CAPTURE' as const;
+export const EXTENSION_BULK_CAPTURE_MESSAGE_TYPE = 'CONTACTS_TREE_BULK_PROFILE_CAPTURE' as const;
 export const EXTENSION_CAPTURE_VERSION = 1 as const;
 export const MAX_EXTENSION_CAPTURE_JSON_CHARS = 1_200_000;
+export const MAX_EXTENSION_BULK_CAPTURE_JSON_CHARS = 20_000_000;
+export const MAX_BULK_CAPTURE_PROFILES = 200;
 
 export const SUPPORTED_EXTENSION_PLATFORMS = [
   'instagram',
@@ -23,9 +28,18 @@ export const SUPPORTED_EXTENSION_PLATFORMS = [
   'facebook',
 ] as const;
 
+export const SUPPORTED_BULK_LIST_KINDS = [
+  'following',
+  'followers',
+  'connections',
+  'friends',
+] as const;
+
 export type ExtensionPlatform = (typeof SUPPORTED_EXTENSION_PLATFORMS)[number];
+export type BulkCaptureListKind = (typeof SUPPORTED_BULK_LIST_KINDS)[number];
 
 const EXTENSION_PLATFORM_SET = new Set<string>(SUPPORTED_EXTENSION_PLATFORMS);
+const BULK_LIST_KIND_SET = new Set<string>(SUPPORTED_BULK_LIST_KINDS);
 const SAFE_JPEG_DATA_URL_PATTERN = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
 const EXTRA_BLOCKED_CDN_HOSTS = ['fbcdn.net'] as const;
 
@@ -41,6 +55,13 @@ const PLATFORM_DISPLAY_LABELS: Readonly<Record<ExtensionPlatform, string>> = {
   linkedin: 'LinkedIn',
   x: 'X',
   facebook: 'Facebook',
+};
+
+const LIST_KIND_DISPLAY_LABELS: Readonly<Record<BulkCaptureListKind, string>> = {
+  following: 'Seguidos',
+  followers: 'Seguidores',
+  connections: 'Contactos',
+  friends: 'Amigos',
 };
 
 const FORBIDDEN_EXTERNAL_PHOTO_FIELDS = ['photoUrl', 'avatarUrl', 'imageUrl', 'cdnUrl'] as const;
@@ -64,6 +85,28 @@ export interface CapturedProfilePayload {
   profileUrl: string;
   capturedAt: string;
   photo: CapturedProfilePhoto | null;
+}
+
+export interface CapturedBulkListPayload {
+  id: string;
+  type: typeof EXTENSION_BULK_CAPTURE_MESSAGE_TYPE;
+  version: typeof EXTENSION_CAPTURE_VERSION;
+  platform: ExtensionPlatform;
+  listKind: BulkCaptureListKind;
+  sourceUrl: string;
+  capturedAt: string;
+  profiles: CapturedProfilePayload[];
+}
+
+export interface BulkCaptureMatchItem {
+  capture: CapturedProfilePayload;
+  suggestion: SocialMatchSuggestion;
+  contact: Contact;
+}
+
+export interface BulkCaptureMatchSummary {
+  matched: BulkCaptureMatchItem[];
+  unmatched: CapturedProfilePayload[];
 }
 
 export interface CandidateContactPhoto {
@@ -126,6 +169,10 @@ function stripControlChars(raw: string): string {
 
 export function formatExtensionPlatformLabel(platform: ExtensionPlatform): string {
   return PLATFORM_DISPLAY_LABELS[platform];
+}
+
+export function formatBulkListKindLabel(listKind: BulkCaptureListKind): string {
+  return LIST_KIND_DISPLAY_LABELS[listKind];
 }
 
 export function canonicalizeCapturedProfileUrl(
@@ -401,6 +448,238 @@ export function parseExtensionCaptureMessageEvent(
   }
 
   return validateCapturedProfilePayload(record.payload);
+}
+
+function validateBulkSourceUrl(platform: ExtensionPlatform, rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith('//')) {
+    throw new Error('La URL de la lista capturada no es válida.');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('La URL de la lista capturada no es válida.');
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    throw new Error('La URL de la lista debe usar HTTPS sin credenciales.');
+  }
+  if (isAnyBlockedSocialCdnUrl(parsed.href)) {
+    throw new Error('No se admiten URLs de CDN externas en capturas de lista.');
+  }
+  const hostname = normalizeHostname(parsed.hostname);
+  if (!PLATFORM_ALLOWED_HOSTS[platform].has(hostname)) {
+    throw new Error(`El dominio ${hostname} no coincide con la plataforma ${platform}.`);
+  }
+  return parsed.href;
+}
+
+export function validateCapturedBulkPayload(raw: unknown): CapturedBulkListPayload {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('El lote capturado no es un objeto válido.');
+  }
+
+  const candidate = raw as Record<string, unknown>;
+  for (const forbiddenField of FORBIDDEN_EXTERNAL_PHOTO_FIELDS) {
+    if (forbiddenField in candidate && candidate[forbiddenField]) {
+      throw new Error('No se admiten URLs externas de avatar en lotes capturados.');
+    }
+  }
+
+  if (candidate.type !== EXTENSION_BULK_CAPTURE_MESSAGE_TYPE) {
+    throw new Error('El tipo de mensaje de lote de la extensión no es compatible.');
+  }
+  if (candidate.version !== EXTENSION_CAPTURE_VERSION) {
+    throw new Error('La versión de lote de la extensión no es compatible.');
+  }
+
+  const rawPlatform = typeof candidate.platform === 'string' ? candidate.platform.trim() : '';
+  if (!EXTENSION_PLATFORM_SET.has(rawPlatform)) {
+    throw new Error('La plataforma social del lote no es compatible.');
+  }
+  const platform = rawPlatform as ExtensionPlatform;
+
+  const rawListKind = typeof candidate.listKind === 'string' ? candidate.listKind.trim() : '';
+  if (!BULK_LIST_KIND_SET.has(rawListKind)) {
+    throw new Error('El tipo de lista capturada no es compatible.');
+  }
+  const listKind = rawListKind as BulkCaptureListKind;
+
+  if (typeof candidate.sourceUrl !== 'string') {
+    throw new Error('Falta la URL de origen de la lista capturada.');
+  }
+  const sourceUrl = validateBulkSourceUrl(platform, candidate.sourceUrl);
+
+  if (!Array.isArray(candidate.profiles) || candidate.profiles.length === 0) {
+    throw new Error('El lote capturado no contiene perfiles válidos.');
+  }
+  if (candidate.profiles.length > MAX_BULK_CAPTURE_PROFILES) {
+    throw new Error(`El lote supera el máximo de ${MAX_BULK_CAPTURE_PROFILES} perfiles.`);
+  }
+
+  const batchCapturedAt =
+    typeof candidate.capturedAt === 'string' && !Number.isNaN(Date.parse(candidate.capturedAt))
+      ? new Date(candidate.capturedAt).toISOString()
+      : new Date().toISOString();
+
+  const deduplicated = new Map<string, CapturedProfilePayload>();
+  for (const rawItem of candidate.profiles) {
+    if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+      throw new Error('Uno de los perfiles del lote no tiene un formato válido.');
+    }
+    const itemRecord = rawItem as Record<string, unknown>;
+    const normalizedItem = validateCapturedProfilePayload({
+      ...itemRecord,
+      type: EXTENSION_CAPTURE_MESSAGE_TYPE,
+      version: EXTENSION_CAPTURE_VERSION,
+      capturedAt: itemRecord.capturedAt ?? batchCapturedAt,
+    });
+    if (normalizedItem.platform !== platform) {
+      throw new Error('Todos los perfiles del lote deben pertenecer a la misma plataforma.');
+    }
+    const key = `${normalizedItem.platform}:${normalizedItem.handle.toLowerCase()}`;
+    const existing = deduplicated.get(key);
+    if (!existing || (!existing.photo && normalizedItem.photo)) {
+      deduplicated.set(key, normalizedItem);
+    }
+  }
+
+  return {
+    id: `bulk-${createCaptureId(platform, listKind)}`,
+    type: EXTENSION_BULK_CAPTURE_MESSAGE_TYPE,
+    version: EXTENSION_CAPTURE_VERSION,
+    platform,
+    listKind,
+    sourceUrl,
+    capturedAt: batchCapturedAt,
+    profiles: Array.from(deduplicated.values()),
+  };
+}
+
+export function parseCapturedBulkJson(rawJson: string): CapturedBulkListPayload {
+  if (typeof rawJson !== 'string' || !rawJson.trim()) {
+    throw new Error('Pegá el JSON generado por la extensión para importar el lote.');
+  }
+  if (rawJson.length > MAX_EXTENSION_BULK_CAPTURE_JSON_CHARS) {
+    throw new Error('El texto pegado supera el tamaño máximo permitido para un lote.');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('El texto pegado no es un JSON válido.');
+  }
+  return validateCapturedBulkPayload(parsed);
+}
+
+export function parseCapturedExtensionJson(
+  rawJson: string,
+):
+  | { kind: 'single'; payload: CapturedProfilePayload }
+  | { kind: 'bulk'; payload: CapturedBulkListPayload } {
+  if (typeof rawJson !== 'string' || !rawJson.trim()) {
+    throw new Error('Pegá el JSON generado por la extensión para importar la captura.');
+  }
+  if (rawJson.length > MAX_EXTENSION_BULK_CAPTURE_JSON_CHARS) {
+    throw new Error('El texto pegado supera el tamaño máximo permitido.');
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('El texto pegado no es un JSON válido.');
+  }
+  if (
+    parsed &&
+    typeof parsed === 'object' &&
+    !Array.isArray(parsed) &&
+    (parsed as Record<string, unknown>).type === EXTENSION_BULK_CAPTURE_MESSAGE_TYPE
+  ) {
+    return {
+      kind: 'bulk',
+      payload: validateCapturedBulkPayload(parsed),
+    };
+  }
+  if (rawJson.length > MAX_EXTENSION_CAPTURE_JSON_CHARS) {
+    throw new Error('El texto pegado supera el tamaño máximo permitido para una captura.');
+  }
+  return {
+    kind: 'single',
+    payload: validateCapturedProfilePayload(parsed),
+  };
+}
+
+export function parseExtensionBulkCaptureMessageEvent(
+  event: Pick<MessageEvent, 'origin' | 'source' | 'data'>,
+  expectedOrigin: string,
+  expectedSource: Window | null,
+): CapturedBulkListPayload | null {
+  if (!expectedOrigin || expectedOrigin === 'null' || event.origin !== expectedOrigin) {
+    return null;
+  }
+  if (!expectedSource || event.source !== expectedSource) {
+    return null;
+  }
+
+  const envelope = event.data;
+  if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) {
+    return null;
+  }
+
+  const record = envelope as Record<string, unknown>;
+  if (
+    record.source !== EXTENSION_CAPTURE_MESSAGE_SOURCE ||
+    record.type !== EXTENSION_BULK_CAPTURE_MESSAGE_TYPE ||
+    record.version !== EXTENSION_CAPTURE_VERSION
+  ) {
+    return null;
+  }
+
+  return validateCapturedBulkPayload(record.payload);
+}
+
+export function matchBulkCapturedProfiles(
+  batch: CapturedBulkListPayload,
+  contacts: readonly Contact[],
+  existingSocialLinks: VerifiedSocialLinksMap,
+): BulkCaptureMatchSummary {
+  if (batch.profiles.length === 0) {
+    return { matched: [], unmatched: [] };
+  }
+  if (contacts.length === 0) {
+    return { matched: [], unmatched: [...batch.profiles] };
+  }
+
+  const contactsById = new Map(contacts.map((contact) => [contact.id, contact]));
+  const captureByKey = new Map<string, CapturedProfilePayload>();
+  const parsedProfiles: ParsedSocialProfile[] = batch.profiles.map((capture) => {
+    const key = `${capture.platform}:${capture.handle.toLowerCase()}`;
+    captureByKey.set(key, capture);
+    return {
+      platform: capture.platform,
+      handle: capture.handle,
+      displayName: capture.displayName,
+      url: capture.profileUrl,
+    };
+  });
+
+  const suggestions = buildSocialMatchSuggestions(contacts, parsedProfiles, existingSocialLinks);
+  const matchedCaptureIds = new Set<string>();
+  const matched: BulkCaptureMatchItem[] = [];
+
+  for (const suggestion of suggestions) {
+    const key = `${suggestion.profile.platform}:${suggestion.profile.handle.toLowerCase()}`;
+    const capture = captureByKey.get(key);
+    const contact = contactsById.get(suggestion.contactId);
+    if (!capture || !contact || matchedCaptureIds.has(capture.id)) {
+      continue;
+    }
+    matchedCaptureIds.add(capture.id);
+    matched.push({ capture, suggestion, contact });
+  }
+
+  const unmatched = batch.profiles.filter((capture) => !matchedCaptureIds.has(capture.id));
+  return { matched, unmatched };
 }
 
 function normalizeMatchText(value: string): string {

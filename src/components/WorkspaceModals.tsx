@@ -1,9 +1,10 @@
 import { Suspense } from 'react';
-import type { ArchivedPhoto, VerifiedSocialLink } from '../adapters';
+import type { ArchivedPhoto, VerifiedSocialLink, VerifiedSocialLinksMap } from '../adapters';
 import type { Contact, ContactGender } from '../core';
 import type { PendingGenderPrompt } from '../hooks/useGraphUndoHistory';
-import type { CapturedProfilePayload } from '../integrations';
+import type { CapturedBulkListPayload, CapturedProfilePayload } from '../integrations';
 import type { ParsedSocialProfile, SocialMatchSuggestion } from '../social/types';
+import type { BulkCaptureApplySelection } from './ExtensionCapturePanel';
 import { GenderPromptDialog } from './GenderPromptDialog';
 import { LazyExtensionCapturePanel, LazySocialImportDialog } from './modalLoaders';
 import type { SocialDialogTab } from './SocialImportDialog';
@@ -13,11 +14,13 @@ interface WorkspaceModalsProps {
   hasContacts: boolean;
   contacts: readonly Contact[];
   contactsById: ReadonlyMap<string, Contact>;
+  socialLinks: VerifiedSocialLinksMap;
   selectedContactId: string;
   isGoogleConnected: boolean;
   isUploadingPhoto: boolean;
   isExtensionModalOpen: boolean;
   pendingCaptures: readonly CapturedProfilePayload[];
+  pendingBulkBatch: CapturedBulkListPayload | null;
   isSocialDialogOpen: boolean;
   socialDialogInitialTab: SocialDialogTab;
   parsedSocialProfiles: readonly ParsedSocialProfile[];
@@ -32,8 +35,12 @@ interface WorkspaceModalsProps {
   onDismissGenderPrompt: () => void;
   onCloseExtensionModal: () => void;
   onReceiveManualCapture: (capture: CapturedProfilePayload) => void;
+  onReceiveManualBulkCapture: (batch: CapturedBulkListPayload) => void;
   onSaveAsCandidate: (capture: CapturedProfilePayload, contactId: string) => Promise<void>;
   onLinkAndApply: (capture: CapturedProfilePayload, contactId: string) => Promise<void>;
+  onApplyBulkMatches: (selections: readonly BulkCaptureApplySelection[]) => Promise<void>;
+  onDismissBulkProfile: (captureId: string) => void;
+  onDismissBulkBatch: () => void;
   onDismissCapture: (captureId: string) => void;
   onCloseSocialDialog: () => void;
   onAddParsedProfiles: (profiles: ParsedSocialProfile[]) => void;
@@ -49,11 +56,13 @@ export function WorkspaceModals({
   hasContacts,
   contacts,
   contactsById,
+  socialLinks,
   selectedContactId,
   isGoogleConnected,
   isUploadingPhoto,
   isExtensionModalOpen,
   pendingCaptures,
+  pendingBulkBatch,
   isSocialDialogOpen,
   socialDialogInitialTab,
   parsedSocialProfiles,
@@ -65,8 +74,12 @@ export function WorkspaceModals({
   onDismissGenderPrompt,
   onCloseExtensionModal,
   onReceiveManualCapture,
+  onReceiveManualBulkCapture,
   onSaveAsCandidate,
   onLinkAndApply,
+  onApplyBulkMatches,
+  onDismissBulkProfile,
+  onDismissBulkBatch,
   onDismissCapture,
   onCloseSocialDialog,
   onAddParsedProfiles,
@@ -84,14 +97,20 @@ export function WorkspaceModals({
           <LazyExtensionCapturePanel
             isOpen={isExtensionModalOpen}
             captures={pendingCaptures}
+            bulkBatch={pendingBulkBatch}
             contacts={contacts}
+            socialLinks={socialLinks}
             selectedContactId={selectedContactId}
             isGoogleConnected={isGoogleConnected}
             isBusy={isUploadingPhoto}
             onClose={onCloseExtensionModal}
             onReceiveManualCapture={onReceiveManualCapture}
+            onReceiveManualBulkCapture={onReceiveManualBulkCapture}
             onSaveAsCandidate={onSaveAsCandidate}
             onLinkAndApply={onLinkAndApply}
+            onApplyBulkMatches={onApplyBulkMatches}
+            onDismissBulkProfile={onDismissBulkProfile}
+            onDismissBulkBatch={onDismissBulkBatch}
             onDismissCapture={onDismissCapture}
           />
         </Suspense>

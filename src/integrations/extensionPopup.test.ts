@@ -100,7 +100,7 @@ describe('extension app-bridge and popup delivery lifecycle', () => {
 
     Object.defineProperty(window, 'location', {
       configurable: true,
-      value: new URL('https://contacts-tree.vercel.app/'),
+      value: new URL('https://contacts-tree-ughetto.web.app/'),
     });
 
     const postMessageSpy = vi.spyOn(window, 'postMessage').mockImplementation(() => undefined);
@@ -161,7 +161,7 @@ describe('extension app-bridge and popup delivery lifecycle', () => {
         version: 1,
         payload: validPayload,
       }),
-      'https://contacts-tree.vercel.app',
+      'https://contacts-tree-ughetto.web.app',
     );
   });
 
@@ -235,6 +235,9 @@ describe('extension app-bridge and popup delivery lifecycle', () => {
     const captureButton = document.getElementById('capture-button') as HTMLButtonElement;
     captureButton.click();
     await flushMicrotasks();
+
+    const manualPhotoFallback = document.getElementById('manual-photo-fallback') as HTMLElement;
+    expect(manualPhotoFallback.hidden).toBe(true);
 
     const sendButton = document.getElementById('send-button') as HTMLButtonElement;
     sendButton.click();
@@ -329,5 +332,258 @@ describe('extension app-bridge and popup delivery lifecycle', () => {
       'sendMessage:deliver',
       'tabs.update:active',
     ]);
+  });
+
+  it('app-bridge validates CONTACTS_TREE_BULK_PROFILE_CAPTURE batches and rejects external CDN URL fields', () => {
+    const listeners: RuntimeMessageListener[] = [];
+    setMockChrome({
+      runtime: {
+        id: 'ext-contacts-tree-id',
+        onMessage: {
+          addListener: (listener) => {
+            listeners.push(listener);
+          },
+        },
+      },
+      tabs: {
+        query: vi.fn(),
+        sendMessage: vi.fn(),
+        update: vi.fn(),
+        create: vi.fn(),
+        onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
+      },
+    });
+
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: new URL('https://contacts-tree-ughetto.web.app/'),
+    });
+
+    const postMessageSpy = vi.spyOn(window, 'postMessage').mockImplementation(() => undefined);
+    new Function(appBridgeSource)();
+    const registeredListener = listeners[0]!;
+
+    const validBatch = {
+      type: 'CONTACTS_TREE_BULK_PROFILE_CAPTURE',
+      version: 1,
+      platform: 'instagram',
+      listKind: 'following',
+      sourceUrl: 'https://www.instagram.com/ariel/following/',
+      capturedAt: '2026-12-25T18:00:00.000Z',
+      profiles: [
+        {
+          platform: 'instagram',
+          displayName: 'Sofía Méndez',
+          handle: 'sofia.mendez',
+          profileUrl: 'https://www.instagram.com/sofia.mendez/',
+          capturedAt: '2026-12-25T18:00:00.000Z',
+          photo: {
+            dataUrl: VALID_JPEG_DATA_URL,
+            mimeType: 'image/jpeg',
+            width: 512,
+            height: 512,
+            byteLength: VALID_JPEG_BYTES.byteLength,
+          },
+        },
+      ],
+    };
+
+    const tamperedResponse = vi.fn();
+    registeredListener(
+      {
+        type: 'CONTACTS_TREE_DELIVER_CAPTURE',
+        payload: {
+          ...validBatch,
+          profiles: [
+            {
+              ...validBatch.profiles[0],
+              avatarUrl: 'https://scontent.cdninstagram.com/v/leaked.jpg',
+            },
+          ],
+        },
+      },
+      { id: 'ext-contacts-tree-id' },
+      tamperedResponse,
+    );
+    expect(tamperedResponse).toHaveBeenCalledWith(expect.objectContaining({ ok: false }));
+    expect(postMessageSpy).not.toHaveBeenCalled();
+
+    const validResponse = vi.fn();
+    registeredListener(
+      { type: 'CONTACTS_TREE_DELIVER_CAPTURE', payload: validBatch },
+      { id: 'ext-contacts-tree-id' },
+      validResponse,
+    );
+    expect(validResponse).toHaveBeenCalledWith({ ok: true });
+    expect(postMessageSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: 'contacts-tree-extension',
+        type: 'CONTACTS_TREE_BULK_PROFILE_CAPTURE',
+        version: 1,
+        payload: validBatch,
+      }),
+      'https://contacts-tree-ughetto.web.app',
+    );
+  });
+
+  it('popup hides manual photo fallback when a 512x512 JPEG is present and drives bulk list state transitions', async () => {
+    loadExtensionHelpers();
+    mountPopupDom();
+
+    const runtimeListeners: RuntimeMessageListener[] = [];
+    const bulkBatchPayload = {
+      type: 'CONTACTS_TREE_BULK_PROFILE_CAPTURE',
+      version: 1,
+      platform: 'instagram',
+      listKind: 'following',
+      sourceUrl: 'https://www.instagram.com/ariel/following/',
+      capturedAt: '2026-12-25T18:00:00.000Z',
+      profiles: [
+        {
+          platform: 'instagram',
+          displayName: 'Sofía Méndez',
+          handle: 'sofia.mendez',
+          profileUrl: 'https://www.instagram.com/sofia.mendez/',
+          capturedAt: '2026-12-25T18:00:00.000Z',
+          photo: {
+            dataUrl: VALID_JPEG_DATA_URL,
+            mimeType: 'image/jpeg',
+            width: 512,
+            height: 512,
+            byteLength: VALID_JPEG_BYTES.byteLength,
+          },
+        },
+      ],
+    };
+
+    const sendMessageMock = vi.fn(async (tabId: number, message: { type?: string }) => {
+      if (tabId === 21 && message.type === 'CONTACTS_TREE_BULK_STATUS') {
+        return {
+          ok: true,
+          state: { status: 'idle', platform: 'instagram', listKind: 'following', listLabel: 'Seguidos', capturedCount: 0, photosCount: 0 },
+        };
+      }
+      if (tabId === 21 && message.type === 'CONTACTS_TREE_BULK_START') {
+        return {
+          ok: true,
+          state: { status: 'running', platform: 'instagram', listKind: 'following', listLabel: 'Seguidos', capturedCount: 0, photosCount: 0 },
+        };
+      }
+      if (tabId === 21 && message.type === 'CONTACTS_TREE_BULK_PAUSE') {
+        return {
+          ok: true,
+          state: { status: 'paused', platform: 'instagram', listKind: 'following', listLabel: 'Seguidos', capturedCount: 1, photosCount: 1 },
+        };
+      }
+      if (tabId === 21 && message.type === 'CONTACTS_TREE_BULK_RESUME') {
+        return {
+          ok: true,
+          state: { status: 'running', platform: 'instagram', listKind: 'following', listLabel: 'Seguidos', capturedCount: 1, photosCount: 1 },
+        };
+      }
+      if (tabId === 21 && message.type === 'CONTACTS_TREE_BULK_STOP') {
+        return {
+          ok: true,
+          state: { status: 'stopped', platform: 'instagram', listKind: 'following', listLabel: 'Seguidos', capturedCount: 1, photosCount: 1 },
+        };
+      }
+      if (tabId === 21 && message.type === 'CONTACTS_TREE_BULK_GET_PAYLOAD') {
+        return { ok: true, payload: bulkBatchPayload };
+      }
+      if (tabId === 55 && message.type === 'CONTACTS_TREE_DELIVER_CAPTURE') {
+        return { ok: true };
+      }
+      return { ok: false };
+    });
+
+    setMockChrome({
+      runtime: {
+        id: 'ext-contacts-tree-id',
+        onMessage: {
+          addListener: (listener) => {
+            runtimeListeners.push(listener);
+          },
+        },
+      },
+      tabs: {
+        query: vi.fn(async (queryInfo: { active?: boolean; url?: string }) => {
+          if (queryInfo.active) {
+            return [{ id: 21, windowId: 1, url: 'https://www.instagram.com/ariel/following/' }];
+          }
+          if (queryInfo.url === 'https://contacts-tree-ughetto.web.app/*') {
+            return [{ id: 55, windowId: 1, url: 'https://contacts-tree-ughetto.web.app/', status: 'complete' }];
+          }
+          return [];
+        }),
+        sendMessage: sendMessageMock,
+        update: vi.fn(async (tabId: number) => ({ id: tabId })),
+        create: vi.fn(),
+        onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
+      },
+    });
+
+    new Function(popupSource)();
+    await flushMicrotasks();
+
+    const bulkCard = document.getElementById('bulk-card') as HTMLElement;
+    const bulkStartButton = document.getElementById('bulk-start-button') as HTMLButtonElement;
+    const bulkPauseButton = document.getElementById('bulk-pause-button') as HTMLButtonElement;
+    const bulkStopButton = document.getElementById('bulk-stop-button') as HTMLButtonElement;
+    const bulkSendButton = document.getElementById('bulk-send-button') as HTMLButtonElement;
+    const bulkCount = document.getElementById('bulk-count') as HTMLElement;
+    const appOriginSelect = document.getElementById('app-origin-select') as HTMLSelectElement;
+
+    expect(bulkCard.hidden).toBe(false);
+    expect(appOriginSelect.value).toBe('https://contacts-tree-ughetto.web.app');
+
+    // Start -> live progress -> Pause -> Resume -> Stop -> Send batch
+    bulkStartButton.click();
+    await flushMicrotasks();
+    expect(bulkPauseButton.hidden).toBe(false);
+    expect(bulkPauseButton.textContent).toBe('Pausar');
+    expect(bulkStopButton.hidden).toBe(false);
+
+    runtimeListeners[0]?.(
+      {
+        type: 'CONTACTS_TREE_BULK_PROGRESS',
+        state: {
+          status: 'running',
+          platform: 'instagram',
+          listKind: 'following',
+          listLabel: 'Seguidos',
+          capturedCount: 1,
+          photosCount: 1,
+        },
+      },
+      { id: 'ext-contacts-tree-id' },
+      vi.fn(),
+    );
+    expect(bulkCount.textContent).toBe('1 perfil capturado');
+
+    bulkPauseButton.click();
+    await flushMicrotasks();
+    expect(bulkPauseButton.textContent).toBe('Reanudar');
+
+    bulkPauseButton.click();
+    await flushMicrotasks();
+    expect(bulkPauseButton.textContent).toBe('Pausar');
+
+    bulkStopButton.click();
+    await flushMicrotasks();
+    expect(bulkPauseButton.hidden).toBe(true);
+    expect(bulkStopButton.hidden).toBe(true);
+
+    bulkSendButton.click();
+    await flushMicrotasks();
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      55,
+      expect.objectContaining({
+        type: 'CONTACTS_TREE_DELIVER_CAPTURE',
+        payload: expect.objectContaining({
+          type: 'CONTACTS_TREE_BULK_PROFILE_CAPTURE',
+          platform: 'instagram',
+        }),
+      }),
+    );
   });
 });

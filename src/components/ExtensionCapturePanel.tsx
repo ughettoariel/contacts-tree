@@ -1,37 +1,59 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import type { VerifiedSocialLinksMap } from '../adapters';
 import { getContactFullName, type Contact } from '../core';
 import {
+  formatBulkListKindLabel,
   formatExtensionPlatformLabel,
-  parseCapturedProfileJson,
+  matchBulkCapturedProfiles,
+  parseCapturedExtensionJson,
   rankContactsForCapturedProfile,
+  type CapturedBulkListPayload,
   type CapturedProfilePayload,
 } from '../integrations';
+
+export interface BulkCaptureApplySelection {
+  capture: CapturedProfilePayload;
+  contactId: string;
+  applyPhoto: boolean;
+}
 
 interface ExtensionCapturePanelProps {
   isOpen: boolean;
   captures: readonly CapturedProfilePayload[];
+  bulkBatch: CapturedBulkListPayload | null;
   contacts: readonly Contact[];
+  socialLinks: VerifiedSocialLinksMap;
   selectedContactId: string;
   isGoogleConnected: boolean;
   isBusy: boolean;
   onClose: () => void;
   onReceiveManualCapture: (capture: CapturedProfilePayload) => void;
+  onReceiveManualBulkCapture: (batch: CapturedBulkListPayload) => void;
   onSaveAsCandidate: (capture: CapturedProfilePayload, contactId: string) => Promise<void>;
   onLinkAndApply: (capture: CapturedProfilePayload, contactId: string) => Promise<void>;
+  onApplyBulkMatches: (selections: readonly BulkCaptureApplySelection[]) => Promise<void>;
+  onDismissBulkProfile: (captureId: string) => void;
+  onDismissBulkBatch: () => void;
   onDismissCapture: (captureId: string) => void;
 }
 
 export function ExtensionCapturePanel({
   isOpen,
   captures,
+  bulkBatch,
   contacts,
+  socialLinks,
   selectedContactId,
   isGoogleConnected,
   isBusy,
   onClose,
   onReceiveManualCapture,
+  onReceiveManualBulkCapture,
   onSaveAsCandidate,
   onLinkAndApply,
+  onApplyBulkMatches,
+  onDismissBulkProfile,
+  onDismissBulkBatch,
   onDismissCapture,
 }: ExtensionCapturePanelProps) {
   const headingId = useId();
@@ -47,6 +69,13 @@ export function ExtensionCapturePanel({
     return rankContactsForCapturedProfile(activeCapture, contacts);
   }, [activeCapture, contacts]);
 
+  const bulkMatchSummary = useMemo(() => {
+    if (!bulkBatch) {
+      return { matched: [], unmatched: [] };
+    }
+    return matchBulkCapturedProfiles(bulkBatch, contacts, socialLinks);
+  }, [bulkBatch, contacts, socialLinks]);
+
   const suggestedContactId = useMemo(() => {
     if (rankedContacts.length === 0) {
       return '';
@@ -61,12 +90,17 @@ export function ExtensionCapturePanel({
   }, [contacts, rankedContacts, selectedContactId]);
 
   const [targetContactId, setTargetContactId] = useState(suggestedContactId);
+  const [excludedBulkIds, setExcludedBulkIds] = useState<Set<string>>(() => new Set());
   const [manualJson, setManualJson] = useState('');
   const [manualError, setManualError] = useState('');
 
   useEffect(() => {
     setTargetContactId(suggestedContactId);
   }, [activeCapture?.id, suggestedContactId]);
+
+  useEffect(() => {
+    setExcludedBulkIds(new Set());
+  }, [bulkBatch?.id]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -91,8 +125,12 @@ export function ExtensionCapturePanel({
     event.preventDefault();
     setManualError('');
     try {
-      const validated = parseCapturedProfileJson(manualJson);
-      onReceiveManualCapture(validated);
+      const parsed = parseCapturedExtensionJson(manualJson);
+      if (parsed.kind === 'bulk') {
+        onReceiveManualBulkCapture(parsed.payload);
+      } else {
+        onReceiveManualCapture(parsed.payload);
+      }
       setManualJson('');
     } catch (error) {
       setManualError(
@@ -101,6 +139,22 @@ export function ExtensionCapturePanel({
     }
   }
 
+  function toggleBulkSelection(captureId: string) {
+    setExcludedBulkIds((current) => {
+      const next = new Set(current);
+      if (next.has(captureId)) {
+        next.delete(captureId);
+      } else {
+        next.add(captureId);
+      }
+      return next;
+    });
+  }
+
+  const selectedBulkMatches = bulkMatchSummary.matched.filter(
+    (entry) => !excludedBulkIds.has(entry.capture.id),
+  );
+  const selectedPhotosCount = selectedBulkMatches.filter((entry) => Boolean(entry.capture.photo)).length;
   const topMatch = rankedContacts[0];
   const hasPhoto = Boolean(activeCapture?.photo);
 
@@ -119,8 +173,8 @@ export function ExtensionCapturePanel({
               Extensión del navegador
             </h2>
             <p className="muted-text">
-              Vinculá perfiles y fotos 512×512 JPEG capturados en un clic desde Instagram, LinkedIn,
-              X o Facebook.
+              Vinculá perfiles individuales o lotes capturados con fotos 512×512 JPEG desde
+              Instagram, LinkedIn, X o Facebook.
             </p>
           </div>
           <button
@@ -133,7 +187,174 @@ export function ExtensionCapturePanel({
           </button>
         </div>
 
-        {activeCapture ? (
+        {bulkBatch ? (
+          <div className="capture-review-card">
+            <div className="capture-review-top">
+              <div className="capture-pill-group">
+                <span className="source-pill">
+                  {formatExtensionPlatformLabel(bulkBatch.platform)}
+                </span>
+                <span className="source-pill">
+                  {formatBulkListKindLabel(bulkBatch.listKind)}
+                </span>
+              </div>
+              <span className="muted-text">
+                {bulkBatch.profiles.length}{' '}
+                {bulkBatch.profiles.length === 1 ? 'perfil capturado' : 'perfiles capturados'}
+              </span>
+            </div>
+
+            {contacts.length === 0 ? (
+              <p className="capture-empty-notice">
+                Conectá Google Contacts o importá un archivo <code>.vcf</code> para cruzar este
+                lote con tus contactos. El lote queda guardado en memoria mientras conectás tu
+                cuenta.
+              </p>
+            ) : (
+              <>
+                <p className="muted-text">
+                  {bulkMatchSummary.matched.length}{' '}
+                  {bulkMatchSummary.matched.length === 1 ? 'coincidencia encontrada' : 'coincidencias encontradas'}{' '}
+                  · {bulkMatchSummary.unmatched.length} sin coincidencia
+                </p>
+
+                {bulkMatchSummary.matched.length > 0 ? (
+                  <>
+                    <ul className="bulk-match-list">
+                      {bulkMatchSummary.matched.map((entry) => {
+                        const isChecked = !excludedBulkIds.has(entry.capture.id);
+                        const contactName = getContactFullName(entry.contact);
+                        return (
+                          <li key={entry.capture.id} className="bulk-match-item">
+                            <label className="bulk-match-check">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                disabled={isBusy}
+                                aria-label={`Incluir a ${entry.capture.displayName}`}
+                                onChange={() => toggleBulkSelection(entry.capture.id)}
+                              />
+                              {entry.capture.photo ? (
+                                <img
+                                  src={entry.capture.photo.dataUrl}
+                                  alt={`Foto capturada de ${entry.capture.displayName}`}
+                                  width={44}
+                                  height={44}
+                                  decoding="async"
+                                  className="bulk-match-avatar"
+                                />
+                              ) : (
+                                <span className="bulk-match-avatar-empty" aria-hidden="true">
+                                  Sin foto
+                                </span>
+                              )}
+                            </label>
+
+                            <div className="bulk-match-info">
+                              <p className="bulk-match-title">
+                                <strong>{entry.capture.displayName}</strong>{' '}
+                                <span className="bulk-match-handle">@{entry.capture.handle}</span>
+                              </p>
+                              <p className="bulk-match-target">
+                                Contacto: <strong>{contactName}</strong> ·{' '}
+                                {entry.suggestion.reasonLabel} ({Math.round(entry.suggestion.score * 100)}
+                                %)
+                              </p>
+                              <p className="bulk-match-meta">
+                                {entry.capture.photo
+                                  ? 'Incluye foto 512×512 JPEG'
+                                  : 'Solo vínculo social (sin foto)'}
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              className="btn btn-compact"
+                              disabled={isBusy}
+                              onClick={() => onDismissBulkProfile(entry.capture.id)}
+                            >
+                              Omitir
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+
+                    <div className="capture-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={isBusy || selectedBulkMatches.length === 0}
+                        onClick={() => {
+                          void onApplyBulkMatches(
+                            selectedBulkMatches.map((entry) => ({
+                              capture: entry.capture,
+                              contactId: entry.contact.id,
+                              applyPhoto: Boolean(entry.capture.photo),
+                            })),
+                          );
+                        }}
+                      >
+                        {isBusy
+                          ? 'Aplicando lote…'
+                          : selectedPhotosCount > 0
+                            ? `Aplicar ${selectedBulkMatches.length} ${selectedBulkMatches.length === 1 ? 'coincidencia' : 'coincidencias'} (${selectedPhotosCount} ${selectedPhotosCount === 1 ? 'foto' : 'fotos'})`
+                            : `Aplicar ${selectedBulkMatches.length} ${selectedBulkMatches.length === 1 ? 'coincidencia' : 'coincidencias'}`}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger-subtle"
+                        disabled={isBusy}
+                        onClick={onDismissBulkBatch}
+                      >
+                        Descartar lote
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="capture-actions">
+                    <p className="capture-empty-notice">
+                      Ningún perfil de este lote coincidió con contactos sin vincular.
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-danger-subtle"
+                      disabled={isBusy}
+                      onClick={onDismissBulkBatch}
+                    >
+                      Descartar lote
+                    </button>
+                  </div>
+                )}
+
+                {bulkMatchSummary.unmatched.length > 0 ? (
+                  <details className="bulk-unmatched-details">
+                    <summary className="bulk-unmatched-summary">
+                      Perfiles sin coincidencia ({bulkMatchSummary.unmatched.length})
+                    </summary>
+                    <ul className="bulk-unmatched-list">
+                      {bulkMatchSummary.unmatched.map((item) => (
+                        <li key={item.id} className="bulk-unmatched-item">
+                          <span>
+                            {item.displayName} (@{item.handle})
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-compact"
+                            disabled={isBusy}
+                            onClick={() => onDismissBulkProfile(item.id)}
+                          >
+                            Omitir
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : activeCapture ? (
           <div className="capture-review-card">
             <div className="capture-review-top">
               <span className="source-pill">
@@ -258,16 +479,19 @@ export function ExtensionCapturePanel({
           </div>
         ) : (
           <div className="capture-empty-state">
-            <p className="subsection-heading">Cómo capturar un perfil real</p>
+            <p className="subsection-heading">Cómo capturar un perfil o una lista</p>
             <ol className="capture-steps-list">
               <li>
                 Cargá la carpeta <code>extension/</code> en modo desarrollador desde{' '}
                 <code>chrome://extensions</code> (Chrome, Brave, Arc o Edge).
               </li>
-              <li>Abrí un perfil de Instagram, LinkedIn, X o Facebook en otra pestaña.</li>
               <li>
-                Hacé clic en el ícono de la extensión, presioná <strong>Capturar perfil</strong> y
-                luego <strong>Enviar a Contacts Tree</strong>.
+                Abrí un perfil individual o una lista de seguidos, seguidores, contactos o amigos en
+                Instagram, LinkedIn, X o Facebook.
+              </li>
+              <li>
+                Hacé clic en el ícono de la extensión, capturá el perfil o iniciá la captura masiva
+                y enviá el resultado a Contacts Tree.
               </li>
             </ol>
           </div>

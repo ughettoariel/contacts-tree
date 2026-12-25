@@ -19,7 +19,7 @@ export const ALLOWED_HOST_PERMISSIONS = new Set([
   'https://www.facebook.com/*',
   'https://facebook.com/*',
   'https://m.facebook.com/*',
-  'https://contacts-tree.vercel.app/*',
+  'https://contacts-tree-ughetto.web.app/*',
   'http://localhost:5173/*',
   'http://127.0.0.1:5173/*',
 ]);
@@ -185,6 +185,14 @@ export function validateExtensionPackage(extensionDir = EXTENSION_DIR) {
       if (check.pattern.test(content)) {
         errors.push(`Forbidden pattern (${check.label}) found in extension/${relativePath}.`);
       }
+    }
+  }
+
+  const popupCssPath = path.join(extensionDir, 'popup', 'popup.css');
+  if (fs.existsSync(popupCssPath)) {
+    const popupCss = fs.readFileSync(popupCssPath, 'utf8');
+    if (!/\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/.test(popupCss)) {
+      errors.push('extension/popup/popup.css must enforce [hidden] { display: none !important; } so flex containers stay hidden.');
     }
   }
 
