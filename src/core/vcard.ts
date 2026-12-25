@@ -1,5 +1,5 @@
 import { getContactFullName } from './graph';
-import { createRandomId } from './relations';
+import { createRandomId, fromGoogleRelationType } from './relations';
 import type { Contact } from './types';
 
 export const MAX_VCARD_FILE_BYTES = 25 * 1024 * 1024;
@@ -15,13 +15,27 @@ export const APPLE_RELATION_LABELS: Readonly<Record<string, string>> = {
   child: '_$!<Child>!$_',
   brother: '_$!<Brother>!$_',
   sister: '_$!<Sister>!$_',
+  sibling: '_$!<Sibling>!$_',
+  brotherInLaw: '_$!<BrotherInLaw>!$_',
+  sisterInLaw: '_$!<SisterInLaw>!$_',
+  inLaw: '_$!<InLaw>!$_',
   friend: '_$!<Friend>!$_',
   manager: '_$!<Manager>!$_',
   assistant: '_$!<Assistant>!$_',
 };
 
-const REVERSE_APPLE_RELATION_LABELS: Record<string, string> = Object.fromEntries(
-  Object.entries(APPLE_RELATION_LABELS).map(([key, appleLabel]) => [appleLabel.toLowerCase(), key]),
+const LOWERCASE_APPLE_RELATION_LABELS = new Map<string, string>(
+  Object.entries(APPLE_RELATION_LABELS).map(([key, appleLabel]) => [
+    key.toLowerCase(),
+    appleLabel,
+  ]),
+);
+
+const REVERSE_APPLE_RELATION_LABELS = new Map<string, string>(
+  Object.entries(APPLE_RELATION_LABELS).map(([key, appleLabel]) => [
+    appleLabel.toLowerCase(),
+    key,
+  ]),
 );
 
 function escapeVCardValue(value: string | null | undefined): string {
@@ -113,7 +127,8 @@ export function exportContactsToVCard(contacts: readonly Contact[]): string {
         continue;
       }
       const normalizedLabel = String(relation.label ?? '').toLowerCase();
-      const appleLabel = APPLE_RELATION_LABELS[normalizedLabel] ?? (relation.label || 'Relación');
+      const appleLabel =
+        LOWERCASE_APPLE_RELATION_LABELS.get(normalizedLabel) ?? (relation.label || 'Relación');
       lines.push(`item${itemIndex}.X-ABRELATEDNAMES:${escapeVCardValue(relation.value)}`);
       lines.push(`item${itemIndex}.X-ABLabel:${appleLabel}`);
       itemIndex += 1;
@@ -232,9 +247,10 @@ export function parseVCardText(text: string): Contact[] {
         relatedNames.set(itemPrefix, unescapeVCardValue(rawValue));
       } else if (upperKey.endsWith('.X-ABLABEL')) {
         const itemPrefix = upperKey.split('.')[0];
+        const strippedLabel = rawValue.replace(/^_\$!<|>!\$_$/g, '');
         const mappedLabel =
-          REVERSE_APPLE_RELATION_LABELS[rawValue.toLowerCase()] ??
-          rawValue.replace(/^_\$!<|>!\$_$/g, '');
+          REVERSE_APPLE_RELATION_LABELS.get(rawValue.toLowerCase()) ??
+          fromGoogleRelationType(strippedLabel);
         relatedLabels.set(itemPrefix, mappedLabel);
       }
     }

@@ -551,7 +551,8 @@
   .preset-btn,
   .inspector-tab-btn,
   .tray-card-main,
-  .relation-item {
+  .relation-item,
+  .gender-option-chip {
     min-block-size: 44px;
   }
 

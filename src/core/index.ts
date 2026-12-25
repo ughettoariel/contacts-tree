@@ -1,4 +1,8 @@
 export {
+  findContactsNeedingGenderPrompt,
+  reconcileInferredFamilyEdges,
+} from './familyInference';
+export {
   computePendingDiffs,
   getContactFullName,
   getContactInitials,
@@ -18,21 +22,33 @@ export {
 export {
   createBidirectionalEdge,
   createRandomId,
+  fromGoogleRelationType,
+  getGenderedFamilyRole,
   getInverseRelationKey,
   getRelationInfo,
+  GOOGLE_RELATION_TYPE_MAP,
   isChildFromParentLabel,
+  isFamilyInferenceRelationLabel,
+  isInLawLabel,
   isParentFromChildLabel,
   isPartnerLabel,
+  isSiblingLabel,
   RELATION_CATALOG,
+  resolveGenderedEdgeLabels,
+  resolveGenderedFamilyLabel,
+  toGoogleRelationType,
+  type GenderedFamilyRole,
 } from './relations';
 export type {
   Contact,
   ContactFieldValue,
+  ContactGender,
   ContactGraphDataset,
   ContactRelation,
   CoupleBranch,
   CoupleBranchesResult,
   CoupleBranchGeometry,
+  EdgeOrigin,
   NodePosition,
   NodePositionMap,
   PendingContactDiff,

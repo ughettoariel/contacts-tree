@@ -67,7 +67,12 @@ interface MobileWorkspaceViewProps {
   onMoveNode: (contactId: string, position: NodePosition) => void;
   onMoveNodeEnd: (contactId: string, position: NodePosition) => void;
   onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
-  onUpdateEdge: (edgeId: string, fromLabel: string, toLabel: string) => void;
+  onUpdateEdge: (
+    edgeId: string,
+    fromLabel: string,
+    toLabel: string,
+    options?: { resolveGender?: boolean },
+  ) => void;
   onInvertEdge: (edgeId: string) => void;
   onDeleteEdge: (edgeId: string) => void;
   onDropTrayContactOnCanvas: (contactId: string, worldPosition: NodePosition) => void;

@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Contact } from '../../core';
+import type { Contact, ContactGender } from '../../core';
 
 interface ContactDraft {
   givenName: string;
   familyName: string;
   nickname: string;
+  gender: ContactGender | '';
   organizationName: string;
   jobTitle: string;
   birthday: string;
@@ -12,6 +13,12 @@ interface ContactDraft {
   email: string;
   notes: string;
 }
+
+const GENDER_OPTIONS: ReadonlyArray<{ value: ContactGender; label: string }> = [
+  { value: 'male', label: 'Masculino' },
+  { value: 'female', label: 'Femenino' },
+  { value: 'neutral', label: 'Sin especificar' },
+];
 
 interface EditContactTabProps {
   fieldIdPrefix: string;
@@ -24,6 +31,7 @@ function createDraftFromContact(contact: Contact): ContactDraft {
     givenName: contact.givenName,
     familyName: contact.familyName,
     nickname: contact.nickname,
+    gender: contact.gender ?? '',
     organizationName: contact.organizationName,
     jobTitle: contact.jobTitle,
     birthday: contact.birthday,
@@ -44,6 +52,7 @@ export function EditContactTab({
   const selectedGivenName = selectedContact.givenName;
   const selectedFamilyName = selectedContact.familyName;
   const selectedNickname = selectedContact.nickname;
+  const selectedGender = selectedContact.gender ?? '';
   const selectedOrganizationName = selectedContact.organizationName;
   const selectedJobTitle = selectedContact.jobTitle;
   const selectedBirthday = selectedContact.birthday;
@@ -56,6 +65,7 @@ export function EditContactTab({
       givenName: selectedGivenName,
       familyName: selectedFamilyName,
       nickname: selectedNickname,
+      gender: selectedGender,
       organizationName: selectedOrganizationName,
       jobTitle: selectedJobTitle,
       birthday: selectedBirthday,
@@ -68,6 +78,7 @@ export function EditContactTab({
     selectedGivenName,
     selectedFamilyName,
     selectedNickname,
+    selectedGender,
     selectedOrganizationName,
     selectedJobTitle,
     selectedBirthday,
@@ -93,7 +104,7 @@ export function EditContactTab({
         ]
       : selectedContact.emails.slice(1);
 
-    onUpdateContact(selectedContact.id, {
+    const updatedContact: Contact = {
       ...selectedContact,
       givenName: draft.givenName.trim(),
       familyName: draft.familyName.trim(),
@@ -104,7 +115,14 @@ export function EditContactTab({
       phones: nextPhones,
       emails: nextEmails,
       notes: draft.notes.trim(),
-    });
+    };
+    if (draft.gender) {
+      updatedContact.gender = draft.gender;
+    } else {
+      delete updatedContact.gender;
+    }
+
+    onUpdateContact(selectedContact.id, updatedContact);
   }
 
   return (
@@ -158,6 +176,30 @@ export function EditContactTab({
             }
           />
         </div>
+
+        <fieldset className="gender-fieldset">
+          <legend className="field-label">Género</legend>
+          <div className="gender-options-grid">
+            {GENDER_OPTIONS.map((option) => {
+              const optionId = `${fieldIdPrefix}-gender-${option.value}`;
+              return (
+                <div key={option.value} className="gender-option-chip">
+                  <input
+                    id={optionId}
+                    type="radio"
+                    name={`${fieldIdPrefix}-gender`}
+                    value={option.value}
+                    checked={draft.gender === option.value}
+                    onChange={() =>
+                      setDraft((current) => ({ ...current, gender: option.value }))
+                    }
+                  />
+                  <label htmlFor={optionId}>{option.label}</label>
+                </div>
+              );
+            })}
+          </div>
+        </fieldset>
 
         <div className="form-field">
           <label htmlFor={`${fieldIdPrefix}-org`} className="field-label">

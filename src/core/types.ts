@@ -1,5 +1,9 @@
 export type RelationCategory = 'partner' | 'family' | 'work' | 'social' | 'custom';
 
+export type ContactGender = 'male' | 'female' | 'neutral';
+
+export type EdgeOrigin = 'manual' | 'inferred';
+
 export interface RelationCatalogEntry {
   readonly key: string;
   readonly label: string;
@@ -28,6 +32,7 @@ export interface Contact {
   organizationName: string;
   jobTitle: string;
   birthday: string;
+  gender?: ContactGender;
   phones: ContactFieldValue[];
   emails: ContactFieldValue[];
   relations: ContactRelation[];
@@ -45,6 +50,7 @@ export interface RelationshipEdge {
   toId: string;
   fromLabel: string;
   toLabel: string;
+  origin?: EdgeOrigin;
 }
 
 export interface NodePosition {

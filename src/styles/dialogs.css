@@ -526,6 +526,84 @@
   font-weight: 500;
 }
 
+/* One-time gender prompt modal dialog */
+.gender-dialog {
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  width: min(460px, calc(100vw - 24px));
+  max-block-size: min(86dvh, 620px);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24);
+}
+
+.gender-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.gender-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.gender-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.gender-dialog-shell {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.gender-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.gender-dialog-title {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.gender-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+}
+
+.gender-prompt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gender-legend {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-block-end: 6px;
+}
+
+.gender-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
 @media (hover: hover) and (pointer: fine) {
   .btn-toast-undo:hover {
     background: #1d4ed8;

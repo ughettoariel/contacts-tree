@@ -174,4 +174,59 @@ describe('Apple vCard (.vcf) import and export round-trip', () => {
     expect(parsed.givenName).toBe('Ana');
     expect(parsed.photoBase64).toBeNull();
   });
+
+  it('round-trips sibling and in-law relation labels through Apple vCard X-ABLabel', () => {
+    const contact: Contact = {
+      id: 'inlaw-1',
+      containerName: 'Apple vCard',
+      givenName: 'Clara',
+      familyName: 'Ríos',
+      nickname: '',
+      organizationName: '',
+      jobTitle: '',
+      birthday: '',
+      phones: [],
+      emails: [],
+      relations: [
+        { label: 'sibling', value: 'Alex Ríos' },
+        { label: 'brotherInLaw', value: 'Lucas Paz' },
+        { label: 'sisterInLaw', value: 'Sofía Méndez' },
+        { label: 'inLaw', value: 'Sam Cruz' },
+      ],
+      photoUrl: null,
+      photoBase64: null,
+      photoRemoved: false,
+      notes: '',
+    };
+
+    const exported = exportContactsToVCard([contact]);
+    expect(exported).toContain(`X-ABLabel:${APPLE_RELATION_LABELS.sibling}`);
+    expect(exported).toContain(`X-ABLabel:${APPLE_RELATION_LABELS.brotherInLaw}`);
+    expect(exported).toContain(`X-ABLabel:${APPLE_RELATION_LABELS.sisterInLaw}`);
+    expect(exported).toContain(`X-ABLabel:${APPLE_RELATION_LABELS.inLaw}`);
+
+    const [parsed] = parseVCardText(exported);
+    expect(parsed.relations).toEqual([
+      { label: 'sibling', value: 'Alex Ríos' },
+      { label: 'brotherInLaw', value: 'Lucas Paz' },
+      { label: 'sisterInLaw', value: 'Sofía Méndez' },
+      { label: 'inLaw', value: 'Sam Cruz' },
+    ]);
+
+    const spanishVCard = [
+      'BEGIN:VCARD',
+      'VERSION:3.0',
+      'N:Ríos;Clara;;;',
+      'item1.X-ABRELATEDNAMES:Sofía Méndez',
+      'item1.X-ABLabel:Cuñada',
+      'item2.X-ABRELATEDNAMES:Alex Ríos',
+      'item2.X-ABLabel:Hermano/a',
+      'END:VCARD',
+    ].join('\r\n');
+    const [parsedSpanish] = parseVCardText(spanishVCard);
+    expect(parsedSpanish.relations).toEqual([
+      { label: 'sisterInLaw', value: 'Sofía Méndez' },
+      { label: 'sibling', value: 'Alex Ríos' },
+    ]);
+  });
 });

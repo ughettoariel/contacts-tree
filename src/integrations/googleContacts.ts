@@ -13,6 +13,7 @@ import {
   type PhotoStore,
 } from '../adapters/photoStore';
 import { getContactFullName } from '../core/graph';
+import { fromGoogleRelationType, toGoogleRelationType } from '../core/relations';
 import type { Contact, PendingContactDiff } from '../core/types';
 
 export { GOOGLE_DRIVE_FILE_SCOPE };
@@ -614,7 +615,7 @@ export function mapGooglePersonToContact(person: GooglePersonPayload): Contact {
       value: email.value ?? '',
     })),
     relations: (person.relations ?? []).map((relation) => ({
-      label: relation.type ?? relation.formattedType ?? 'Relación',
+      label: fromGoogleRelationType(relation.type ?? relation.formattedType),
       value: relation.person ?? '',
     })),
     photoUrl: sanitizeContactPhotoUrl(primaryPhoto?.url),
@@ -677,7 +678,10 @@ export function buildGooglePatchBody(contact: Contact): Record<string, unknown> 
       .map((email) => ({ value: email.value, type: email.label || 'home' })),
     relations: contact.relations
       .filter((relation) => relation.value)
-      .map((relation) => ({ person: relation.value, type: relation.label || 'friend' })),
+      .map((relation) => ({
+        person: relation.value,
+        type: toGoogleRelationType(relation.label),
+      })),
     biographies: contact.notes
       ? [{ value: contact.notes, contentType: 'TEXT_PLAIN' }]
       : [],

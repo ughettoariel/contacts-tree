@@ -1,5 +1,6 @@
 import type { Firestore } from 'firebase/firestore';
-import type { Contact, NodePositionMap, RelationshipEdge } from '../core/types';
+import type { Contact, EdgeOrigin, NodePositionMap, RelationshipEdge } from '../core/types';
+import { isValidContactGender } from './contactGenderStorage';
 import {
   assertSafeIdentifier,
   sanitizeContactPhotoBase64,
@@ -126,6 +127,9 @@ function sanitizeContactForStorage(contact: Contact): Contact {
     notes: String(contact.notes ?? ''),
   };
 
+  if (isValidContactGender(contact.gender)) {
+    sanitized.gender = contact.gender;
+  }
   if (contact.etag) {
     sanitized.etag = String(contact.etag);
   }
@@ -158,6 +162,8 @@ function sanitizePositions(rawPositions: unknown): NodePositionMap {
   return positions;
 }
 
+const VALID_EDGE_ORIGINS = new Set<EdgeOrigin>(['manual', 'inferred']);
+
 function sanitizeEdges(rawEdges: unknown): RelationshipEdge[] {
   if (!Array.isArray(rawEdges)) {
     return [];
@@ -171,13 +177,20 @@ function sanitizeEdges(rawEdges: unknown): RelationshipEdge[] {
     if (!candidate.id || !candidate.fromId || !candidate.toId) {
       continue;
     }
-    edges.push({
+    const sanitizedEdge: RelationshipEdge = {
       id: String(candidate.id),
       fromId: String(candidate.fromId),
       toId: String(candidate.toId),
       fromLabel: String(candidate.fromLabel ?? ''),
       toLabel: String(candidate.toLabel ?? ''),
-    });
+    };
+    if (
+      typeof candidate.origin === 'string' &&
+      VALID_EDGE_ORIGINS.has(candidate.origin as EdgeOrigin)
+    ) {
+      sanitizedEdge.origin = candidate.origin as EdgeOrigin;
+    }
+    edges.push(sanitizedEdge);
   }
   return edges;
 }

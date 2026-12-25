@@ -82,6 +82,7 @@ export function ConnectionsTab({
           forwardLabel: forwardInfo.label,
           forwardCategory: forwardInfo.category,
           inverseLabel: inverseInfo.label,
+          isInferred: edge.origin === 'inferred',
         };
       })
       .filter((item): item is NonNullable<typeof item> => Boolean(item));
@@ -168,6 +169,9 @@ export function ConnectionsTab({
                             <span className={`relation-pill relation-pill-${link.forwardCategory}`}>
                               {link.forwardLabel}
                             </span>
+                            {link.isInferred ? (
+                              <span className="relation-origin-pill">Automático</span>
+                            ) : null}
                           </span>
                           <span className="relation-inverse">
                             En {link.otherGivenName}: {link.inverseLabel}
@@ -190,6 +194,9 @@ export function ConnectionsTab({
                   >
                     <span className="relation-main">
                       {link.forwardLabel}: {link.otherName}
+                      {link.isInferred ? (
+                        <span className="relation-origin-pill">Automático</span>
+                      ) : null}
                     </span>
                     <span className="relation-inverse">
                       En {link.otherGivenName}: {link.inverseLabel}
