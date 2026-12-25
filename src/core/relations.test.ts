@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   createBidirectionalEdge,
   fromGoogleRelationType,
+  getContradictoryEdgeConflict,
   getInverseRelationKey,
   getRelationInfo,
   isChildFromParentLabel,
+  isContradictoryFamilyEdge,
   isInLawLabel,
   isParentFromChildLabel,
   isPartnerLabel,
@@ -199,5 +201,77 @@ describe('relations catalog and symmetry', () => {
 
     expect(getInverseRelationKey('Son')).toBe('father');
     expect(getInverseRelationKey('Daughter')).toBe('mother');
+  });
+
+  it('detects all five incompatible family label combinations while allowing valid and custom pairs', () => {
+    // 1. partner + parent/child
+    expect(
+      getContradictoryEdgeConflict({ fromLabel: 'Madre', toLabel: 'Cónyuge' }),
+    ).toMatchObject({ kind: 'partner-parent-child' });
+    expect(
+      getContradictoryEdgeConflict({ fromLabel: 'spouse', toLabel: 'father' }),
+    ).toMatchObject({ kind: 'partner-parent-child' });
+    expect(
+      getContradictoryEdgeConflict({ fromLabel: 'partner', toLabel: 'Hijo' }),
+    ).toMatchObject({ kind: 'partner-parent-child' });
+    expect(
+      getContradictoryEdgeConflict({ fromLabel: 'daughter', toLabel: 'Pareja' }),
+    ).toMatchObject({ kind: 'partner-parent-child' });
+
+    // 2. partner + sibling
+    expect(
+      getContradictoryEdgeConflict({ fromLabel: 'spouse', toLabel: 'brother' }),
+    ).toMatchObject({ kind: 'partner-sibling' });
+    expect(
+      getContradictoryEdgeConflict({ fromLabel: 'Hermana', toLabel: 'Pareja' }),
+    ).toMatchObject({ kind: 'partner-sibling' });
+
+    // 3. parent + parent
+    expect(
+      getContradictoryEdgeConflict({ fromLabel: 'mother', toLabel: 'father' }),
+    ).toMatchObject({ kind: 'parent-parent' });
+    expect(
+      getContradictoryEdgeConflict({ fromLabel: 'Madre', toLabel: 'Progenitor' }),
+    ).toMatchObject({ kind: 'parent-parent' });
+
+    // 4. child + child
+    expect(
+      getContradictoryEdgeConflict({ fromLabel: 'Hijo', toLabel: 'Hija' }),
+    ).toMatchObject({ kind: 'child-child' });
+    expect(
+      getContradictoryEdgeConflict({ fromLabel: 'child', toLabel: 'son' }),
+    ).toMatchObject({ kind: 'child-child' });
+
+    // 5. parent/child + sibling
+    expect(
+      getContradictoryEdgeConflict({ fromLabel: 'father', toLabel: 'brother' }),
+    ).toMatchObject({ kind: 'parent-child-sibling' });
+    expect(
+      getContradictoryEdgeConflict({ fromLabel: 'Hermano', toLabel: 'Hija' }),
+    ).toMatchObject({ kind: 'parent-child-sibling' });
+
+    expect(isContradictoryFamilyEdge({ fromLabel: 'Madre', toLabel: 'Cónyuge' })).toBe(true);
+
+    // Valid symmetric/inverse pairs
+    const validPairs: Array<[string, string]> = [
+      ['spouse', 'spouse'],
+      ['partner', 'Cónyuge'],
+      ['mother', 'Hijo'],
+      ['Hija', 'father'],
+      ['parent', 'child'],
+      ['brother', 'sister'],
+      ['sibling', 'Hermana'],
+      ['brotherInLaw', 'sisterInLaw'],
+      ['friend', 'friend'],
+      ['manager', 'assistant'],
+      ['Padrino', 'Ahijado'],
+      ['spouse', 'Padrino'],
+      ['mother', 'Colega'],
+    ];
+
+    for (const [fromLabel, toLabel] of validPairs) {
+      expect(getContradictoryEdgeConflict({ fromLabel, toLabel })).toBeNull();
+      expect(isContradictoryFamilyEdge({ fromLabel, toLabel })).toBe(false);
+    }
   });
 });

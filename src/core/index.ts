@@ -40,11 +40,13 @@ export {
   createBidirectionalEdge,
   createRandomId,
   fromGoogleRelationType,
+  getContradictoryEdgeConflict,
   getGenderedFamilyRole,
   getInverseRelationKey,
   getRelationInfo,
   GOOGLE_RELATION_TYPE_MAP,
   isChildFromParentLabel,
+  isContradictoryFamilyEdge,
   isFamilyInferenceRelationLabel,
   isInLawLabel,
   isParentFromChildLabel,
@@ -54,6 +56,8 @@ export {
   resolveGenderedEdgeLabels,
   resolveGenderedFamilyLabel,
   toGoogleRelationType,
+  type ContradictoryEdgeConflict,
+  type ContradictoryFamilyEdgeKind,
   type GenderedFamilyRole,
 } from './relations';
 export type {

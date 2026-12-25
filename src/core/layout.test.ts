@@ -439,4 +439,41 @@ describe('couple-branch routing and graph layouts', () => {
     expect(hiddenWithManual.has('manual-sib')).toBe(false);
     expect(hiddenWithManual.has('manual-inlaw')).toBe(false);
   });
+
+  it('excludes contradictory family edges from couple branches and layout hierarchy without stealing children', () => {
+    const contacts: Contact[] = [
+      makeTestContact('mom', 'Elena', 'Ríos'),
+      makeTestContact('dad', 'Carlos', 'Ríos'),
+      makeTestContact('child', 'Martín', 'Ríos'),
+      makeTestContact('grandma', 'Rosa', 'Ríos'),
+    ];
+
+    // Valid couple: Elena <-> Carlos, both parents of Martín.
+    // Contradictory edge: Elena <-> Rosa with Madre / Cónyuge (and Rosa also linked as parent of Martín).
+    // The contradictory edge must not form a couple branch or steal Martín from Elena & Carlos.
+    const edges: RelationshipEdge[] = [
+      { id: 'e-conflict', fromId: 'mom', toId: 'grandma', fromLabel: 'Madre', toLabel: 'Cónyuge' },
+      { id: 'e-couple', fromId: 'mom', toId: 'dad', fromLabel: 'spouse', toLabel: 'spouse' },
+      { id: 'e-mom-child', fromId: 'mom', toId: 'child', fromLabel: 'Hijo', toLabel: 'mother' },
+      { id: 'e-dad-child', fromId: 'dad', toId: 'child', fromLabel: 'Hijo', toLabel: 'father' },
+      { id: 'e-grandma-child', fromId: 'grandma', toId: 'child', fromLabel: 'Hijo', toLabel: 'mother' },
+    ];
+
+    const { branches, consumedEdgeIds } = findCoupleBranches(contacts, edges);
+    expect(branches).toHaveLength(1);
+    expect(branches[0].partnerEdge.id).toBe('e-couple');
+    expect(branches[0].childIds).toEqual(['child']);
+    expect(consumedEdgeIds.has('e-conflict')).toBe(false);
+
+    // Contradictory partner+parent edge must not force parent-child generational separation on its own.
+    const conflictOnlyContacts: Contact[] = [
+      makeTestContact('a', 'Ana', 'Pérez'),
+      makeTestContact('b', 'Luis', 'Pérez'),
+    ];
+    const conflictOnlyEdges: RelationshipEdge[] = [
+      { id: 'e-bad', fromId: 'a', toId: 'b', fromLabel: 'Madre', toLabel: 'Cónyuge' },
+    ];
+    const treePositions = computeTreeLayout(conflictOnlyContacts, conflictOnlyEdges, 'a');
+    expect(treePositions.a.y).toBe(treePositions.b.y);
+  });
 });

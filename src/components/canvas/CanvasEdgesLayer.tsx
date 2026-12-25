@@ -115,13 +115,21 @@ export const CanvasEdgesLayer = memo(function CanvasEdgesLayer({
               : '';
 
           return (
-            <g key={item.edge.id} className={`edge-group ${stateClass}`}>
+            <g
+              key={item.edge.id}
+              className={`edge-group ${stateClass} ${item.isContradictory ? 'is-contradictory' : ''}`}
+              data-conflict={item.isContradictory ? 'true' : undefined}
+            >
               <path
                 d={item.pathData}
                 className="edge-hit-path"
                 onClick={() => onOpenEdgePopover(item.edge, item.labelPoint)}
               />
-              <path d={item.pathData} stroke={item.strokeColor} className="edge-path" />
+              <path
+                d={item.pathData}
+                stroke={item.strokeColor}
+                className={`edge-path ${item.isContradictory ? 'edge-path-conflict' : ''}`}
+              />
             </g>
           );
         })}
@@ -190,10 +198,15 @@ export const CanvasEdgesLayer = memo(function CanvasEdgesLayer({
             <button
               key={item.edge.id}
               type="button"
-              className={`edge-pill-btn edge-pill-${item.relationCategory} ${
-                isDimmed ? 'is-dimmed' : ''
-              } ${activeEdgeEditId === item.edge.id ? 'is-active' : ''}`}
-              aria-label={`Editar vínculo ${item.relationLabel} entre ${item.fromName} y ${item.toName}`}
+              className={`edge-pill-btn ${
+                item.isContradictory ? 'edge-pill-conflict' : `edge-pill-${item.relationCategory}`
+              } ${isDimmed ? 'is-dimmed' : ''} ${activeEdgeEditId === item.edge.id ? 'is-active' : ''}`}
+              data-conflict={item.isContradictory ? 'true' : undefined}
+              aria-label={
+                item.isContradictory
+                  ? `Conflicto en vínculo entre ${item.fromName} y ${item.toName}: ${item.relationLabel}. Abrí para corregirlo`
+                  : `Editar vínculo ${item.relationLabel} entre ${item.fromName} y ${item.toName}`
+              }
               style={
                 {
                   '--pill-x': `${item.labelPoint.x}px`,
@@ -202,7 +215,30 @@ export const CanvasEdgesLayer = memo(function CanvasEdgesLayer({
               }
               onClick={() => onOpenEdgePopover(item.edge, item.labelPoint)}
             >
-              {item.relationLabel}
+              {item.isContradictory ? (
+                <svg
+                  className="edge-pill-conflict-icon"
+                  viewBox="0 0 16 16"
+                  width={12}
+                  height={12}
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M8 2.2 14.2 13H1.8L8 2.2Z"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M8 6.2v3.3M8 11.4h.01"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              ) : null}
+              <span>{item.relationLabel}</span>
             </button>
           );
         })}

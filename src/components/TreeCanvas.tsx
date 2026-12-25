@@ -4,6 +4,7 @@ import {
   findCoupleBranches,
   getContactFullName,
   getHiddenRedundantInferredEdgeIds,
+  isContradictoryFamilyEdge,
   type Contact,
   type FamilyLinkSuggestion,
   type NodePosition,
@@ -348,8 +349,20 @@ export const TreeCanvas = memo(function TreeCanvas({
           edge={activeEditEdge}
           fromContact={activeEditFrom}
           toContact={activeEditTo}
-          anchorX={interaction.worldToStageClamped(interaction.activeEdgeEdit.anchorWorld, 296, 330).x}
-          anchorY={interaction.worldToStageClamped(interaction.activeEdgeEdit.anchorWorld, 296, 330).y}
+          anchorX={
+            interaction.worldToStageClamped(
+              interaction.activeEdgeEdit.anchorWorld,
+              296,
+              isContradictoryFamilyEdge(activeEditEdge) ? 440 : 330,
+            ).x
+          }
+          anchorY={
+            interaction.worldToStageClamped(
+              interaction.activeEdgeEdit.anchorWorld,
+              296,
+              isContradictoryFamilyEdge(activeEditEdge) ? 440 : 330,
+            ).y
+          }
           onUpdateEdge={onUpdateEdge}
           onInvertEdge={onInvertEdge}
           onDeleteEdge={(edgeId) => {

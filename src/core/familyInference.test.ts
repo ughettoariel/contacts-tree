@@ -290,4 +290,28 @@ describe('family relationship inference (siblings and in-laws)', () => {
     const promptList = findContactsNeedingGenderPrompt(contacts, beforeEdges, nextEdges, partnerEdge);
     expect(promptList.map((contact) => contact.id)).toEqual(['s1']);
   });
+
+  it('excludes contradictory family edges from sibling and in-law inference without mutating them', () => {
+    const contacts: Contact[] = [
+      makeContact({ id: 'p', givenName: 'Elena', familyName: 'Ríos', gender: 'female' }),
+      makeContact({ id: 'c1', givenName: 'Martín', familyName: 'Ríos', gender: 'male' }),
+      makeContact({ id: 'c2', givenName: 'Clara', familyName: 'Ríos', gender: 'female' }),
+      makeContact({ id: 'x', givenName: 'Sofía', familyName: 'Méndez', gender: 'female' }),
+    ];
+
+    const edges: RelationshipEdge[] = [
+      // Valid parent -> c1
+      { id: 'e-valid', fromId: 'p', toId: 'c1', fromLabel: 'Hijo', toLabel: 'mother' },
+      // Contradictory child + partner between p and c2 (must NOT derive sibling c1 <-> c2)
+      { id: 'e-conflict-parent', fromId: 'p', toId: 'c2', fromLabel: 'Hijo', toLabel: 'Cónyuge' },
+      // Contradictory partner + sibling between c1 and x (must NOT derive in-law)
+      { id: 'e-conflict-partner', fromId: 'c1', toId: 'x', fromLabel: 'spouse', toLabel: 'sister' },
+    ];
+
+    const nextEdges = reconcileInferredFamilyEdges(contacts, edges);
+    expect(nextEdges.filter((edge) => edge.origin === 'inferred')).toHaveLength(0);
+    // Contradictory manual edges remain untouched (no automatic mutation or deletion).
+    expect(nextEdges.find((edge) => edge.id === 'e-conflict-parent')).toEqual(edges[1]);
+    expect(nextEdges.find((edge) => edge.id === 'e-conflict-partner')).toEqual(edges[2]);
+  });
 });
