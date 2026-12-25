@@ -43,6 +43,7 @@ interface UseCanvasInteractionOptions {
   focusRequest: { contactId: string; nonce: number } | null;
   datasetNonce: number;
   isMobileLayout: boolean;
+  suspendEscapeClear?: boolean;
   onSelectContact: (contactId: string) => void;
   onMoveNode: (contactId: string, position: NodePosition) => void;
   onMoveNodeEnd?: (contactId: string, position: NodePosition) => void;
@@ -67,6 +68,7 @@ export function useCanvasInteraction({
   focusRequest,
   datasetNonce,
   isMobileLayout,
+  suspendEscapeClear = false,
   onSelectContact,
   onMoveNode,
   onMoveNodeEnd,
@@ -197,7 +199,7 @@ export function useCanvasInteraction({
   }, [datasetNonce, layoutMode]);
 
   useEffect(() => {
-    if (multiSelectedIds.size === 0) {
+    if (multiSelectedIds.size === 0 || suspendEscapeClear) {
       return;
     }
     function handleKeyDown(event: KeyboardEvent) {
@@ -207,7 +209,7 @@ export function useCanvasInteraction({
     }
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [multiSelectedIds.size]);
+  }, [multiSelectedIds.size, suspendEscapeClear]);
 
   // Reclaim pointers released outside the canvas viewport so ghost pointers never trigger pinch zoom or stale drags.
   useEffect(() => {

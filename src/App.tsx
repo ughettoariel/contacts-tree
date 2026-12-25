@@ -365,6 +365,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     onResolveAmbiguousRelation: handleResolveAmbiguousRelation,
     onDismissAmbiguousRelation: handleDismissAmbiguousRelation,
     onCreateEdge: graphHistory.handleCreateEdge,
+    onCreateBatchEdges: graphHistory.handleCreateBatchEdges,
     onUpdateEdge: graphHistory.handleUpdateEdge,
     onInvertEdge: graphHistory.handleInvertEdge,
     onDeleteEdge: graphHistory.handleDeleteEdge,

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { VerifiedSocialLink } from '../adapters';
 import type {
+  AdditionalEdgeInput,
   AmbiguousRelationItem,
   Contact,
   CreateEdgeOptions,
@@ -87,6 +88,7 @@ interface MobileWorkspaceViewProps {
     toLabel: string,
     options?: CreateEdgeOptions,
   ) => void;
+  onCreateBatchEdges: (edges: readonly AdditionalEdgeInput[]) => void;
   onUpdateEdge: (
     edgeId: string,
     fromLabel: string,
@@ -179,6 +181,7 @@ export function MobileWorkspaceView({
   onResolveAmbiguousRelation,
   onDismissAmbiguousRelation,
   onCreateEdge,
+  onCreateBatchEdges,
   onUpdateEdge,
   onInvertEdge,
   onDeleteEdge,
@@ -224,6 +227,7 @@ export function MobileWorkspaceView({
         visibleContacts={visibleContacts}
         allContactsById={contactsById}
         edges={visibleEdges}
+        allEdges={edges}
         positions={visiblePositions}
         layoutMode={layoutMode}
         coupleBranchesEnabled={coupleBranchesEnabled}
@@ -252,6 +256,7 @@ export function MobileWorkspaceView({
         onMoveNodes={onMoveNodes}
         onMoveNodesEnd={onMoveNodesEnd}
         onCreateEdge={onCreateEdge}
+        onCreateBatchEdges={onCreateBatchEdges}
         onUpdateEdge={onUpdateEdge}
         onInvertEdge={onInvertEdge}
         onDeleteEdge={onDeleteEdge}

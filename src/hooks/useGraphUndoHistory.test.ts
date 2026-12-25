@@ -227,4 +227,104 @@ describe('useGraphUndoHistory', () => {
     ).toBe(false);
     expect(persistGraphToCloud).toHaveBeenCalledTimes(2);
   });
+
+  it('creates batch edges atomically, skips existing pairs without overwriting, and reverts all in one Undo step', () => {
+    const { fixture, hook, persistGraphToCloud } = setupHook();
+    const extraContact = {
+      ...fixture.contacts[0],
+      id: 'contact-14',
+      givenName: 'Elena',
+      familyName: 'Ríos',
+      gender: 'female' as const,
+      relations: [],
+    };
+    act(() => {
+      hook.result.current.state.setContacts([
+        ...fixture.contacts.map((contact) => {
+          if (contact.id === 'contact-13' || contact.id === 'contact-1') {
+            return { ...contact, gender: 'male' as const };
+          }
+          return contact;
+        }),
+        extraContact,
+      ]);
+    });
+
+    const initialEdgeIds = new Set(fixture.edges.map((edge) => edge.id));
+    const initialEdgeCount = fixture.edges.length;
+    const existingEdge = fixture.edges.find(
+      (edge) =>
+        (edge.fromId === 'contact-1' && edge.toId === 'contact-2') ||
+        (edge.fromId === 'contact-2' && edge.toId === 'contact-1'),
+    );
+    expect(existingEdge).toBeDefined();
+
+    act(() => {
+      hook.result.current.history.handleCreateBatchEdges([
+        // Existing pair (contact-2 <-> contact-1) must be skipped, not overwritten
+        { fromId: 'contact-2', toId: 'contact-1', fromLabel: 'father', toLabel: 'child' },
+        // Missing pairs must be created with gendered inverse labels
+        { fromId: 'contact-13', toId: 'contact-1', fromLabel: 'father', toLabel: 'child' },
+        { fromId: 'contact-14', toId: 'contact-1', fromLabel: 'father', toLabel: 'child' },
+      ]);
+    });
+
+    const addedManualEdges = hook.result.current.state.edges.filter(
+      (edge) => !initialEdgeIds.has(edge.id) && edge.origin !== 'inferred',
+    );
+    expect(addedManualEdges).toHaveLength(2);
+    expect(
+      addedManualEdges.find(
+        (edge) => edge.fromId === 'contact-13' && edge.toId === 'contact-1',
+      ),
+    ).toMatchObject({
+      fromLabel: 'father',
+      toLabel: 'Hijo',
+    });
+    expect(
+      addedManualEdges.find(
+        (edge) => edge.fromId === 'contact-14' && edge.toId === 'contact-1',
+      ),
+    ).toMatchObject({
+      fromLabel: 'father',
+      toLabel: 'Hija',
+    });
+
+    // Existing edge was preserved untouched
+    expect(
+      hook.result.current.state.edges.find((edge) => edge.id === existingEdge?.id),
+    ).toEqual(existingEdge);
+
+    expect(hook.result.current.history.toast?.message).toBe(
+      'Se crearon 2 vínculos (1 omitido por ya existir).',
+    );
+    expect(hook.result.current.history.toast?.undoLabel).toBe('Deshacer');
+    expect(persistGraphToCloud).toHaveBeenCalledTimes(1);
+
+    // Single-step Undo reverts all created batch edges
+    act(() => {
+      hook.result.current.history.toast?.onUndo?.();
+    });
+
+    expect(hook.result.current.state.edges).toHaveLength(initialEdgeCount);
+    expect(persistGraphToCloud).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports skipped pairs without mutating state when every pair in the batch already exists', () => {
+    const { fixture, hook, persistGraphToCloud } = setupHook();
+    const initialEdgeCount = fixture.edges.length;
+
+    act(() => {
+      hook.result.current.history.handleCreateBatchEdges([
+        { fromId: 'contact-1', toId: 'contact-2', fromLabel: 'friend', toLabel: 'friend' },
+      ]);
+    });
+
+    expect(hook.result.current.state.edges).toHaveLength(initialEdgeCount);
+    expect(persistGraphToCloud).not.toHaveBeenCalled();
+    expect(hook.result.current.history.toast?.message).toBe(
+      'No se crearon vínculos: 1 par ya estaba vinculado.',
+    );
+    expect(hook.result.current.history.toast?.undoLabel).toBeUndefined();
+  });
 });
