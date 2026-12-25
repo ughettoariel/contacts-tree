@@ -36,8 +36,7 @@
 .canvas-selection-bar {
   position: absolute;
   top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
+  right: 14px;
   z-index: 17;
   display: inline-flex;
   align-items: center;
@@ -52,7 +51,7 @@
   font-size: 0.8125rem;
   font-weight: 600;
   box-shadow: var(--shadow-md);
-  max-width: calc(100% - 24px);
+  max-width: calc(100% - 28px);
 }
 
 .canvas-selection-dot {
