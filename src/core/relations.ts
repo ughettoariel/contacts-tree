@@ -274,6 +274,58 @@ export function isContradictoryFamilyEdge(
   return getContradictoryEdgeConflict(edge) !== null;
 }
 
+export function areInverseRelationsCompatible(
+  fromLabel: string | null | undefined,
+  reverseLabel: string | null | undefined,
+): boolean {
+  const normalizedFrom = String(fromLabel ?? '').trim();
+  const normalizedReverse = String(reverseLabel ?? '').trim();
+  if (!normalizedFrom || !normalizedReverse) {
+    return false;
+  }
+
+  if (isContradictoryFamilyEdge({ fromLabel: normalizedFrom, toLabel: normalizedReverse })) {
+    return false;
+  }
+
+  if (isPartnerLabel(normalizedFrom)) {
+    return isPartnerLabel(normalizedReverse);
+  }
+  if (isParentFromChildLabel(normalizedFrom)) {
+    return isChildFromParentLabel(normalizedReverse);
+  }
+  if (isChildFromParentLabel(normalizedFrom)) {
+    return isParentFromChildLabel(normalizedReverse);
+  }
+  if (isSiblingLabel(normalizedFrom)) {
+    return isSiblingLabel(normalizedReverse);
+  }
+  if (isInLawLabel(normalizedFrom)) {
+    return isInLawLabel(normalizedReverse);
+  }
+
+  // Reject pairing a non-family label with a family/partner label.
+  if (
+    isPartnerLabel(normalizedReverse) ||
+    isParentFromChildLabel(normalizedReverse) ||
+    isChildFromParentLabel(normalizedReverse) ||
+    isSiblingLabel(normalizedReverse) ||
+    isInLawLabel(normalizedReverse)
+  ) {
+    return false;
+  }
+
+  const fromInfo = getRelationInfo(normalizedFrom);
+  const reverseInfo = getRelationInfo(normalizedReverse);
+  const expectedInverseInfo = getRelationInfo(fromInfo.defaultInverse);
+  const reverseExpectedInverseInfo = getRelationInfo(reverseInfo.defaultInverse);
+
+  return (
+    reverseInfo.key.toLowerCase() === expectedInverseInfo.key.toLowerCase() ||
+    reverseExpectedInverseInfo.key.toLowerCase() === fromInfo.key.toLowerCase()
+  );
+}
+
 export function resolveGenderedFamilyLabel(
   role: GenderedFamilyRole,
   targetGender?: ContactGender,

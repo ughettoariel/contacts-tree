@@ -8,7 +8,12 @@ import { useCloudGraph, type UseCloudGraphOptions } from '../auth';
 import type { TrayFilter } from '../components/AgendaTray';
 import type { MobileSheetTab } from '../components/MobileTabBar';
 import type { LayoutMode } from '../components/TreeCanvas';
-import type { Contact, NodePositionMap, RelationshipEdge } from '../core';
+import type {
+  AmbiguousRelationItem,
+  Contact,
+  NodePositionMap,
+  RelationshipEdge,
+} from '../core';
 import { isValidGoogleResourceName } from '../integrations';
 import { hydrateGraphDataset } from './graphHydration';
 import type { AccountSource, GraphStateRefs } from './types';
@@ -25,6 +30,7 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [baselineContacts, setBaselineContacts] = useState<Contact[]>([]);
   const [edges, setEdges] = useState<RelationshipEdge[]>([]);
+  const [ambiguousRelations, setAmbiguousRelations] = useState<AmbiguousRelationItem[]>([]);
   const [positions, setPositions] = useState<NodePositionMap>({});
   const [socialLinks, setSocialLinks] = useState<VerifiedSocialLinksMap>({});
   const [pinnedContactIds, setPinnedContactIds] = useState<Set<string>>(() => new Set());
@@ -104,6 +110,7 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
       setContacts(hydrated.contacts);
       setBaselineContacts(source === 'google' ? hydrated.sanitizedRawContacts : hydrated.contacts);
       setEdges(hydrated.edges);
+      setAmbiguousRelations(hydrated.ambiguousRelations);
       setPositions(hydrated.positions);
       setPinnedContactIds(new Set());
       setActiveSource(source);
@@ -131,6 +138,7 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
     setContacts([]);
     setBaselineContacts([]);
     setEdges([]);
+    setAmbiguousRelations([]);
     setPositions({});
     setSocialLinks({});
     setPinnedContactIds(new Set());
@@ -228,6 +236,8 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
     setBaselineContacts,
     edges,
     setEdges,
+    ambiguousRelations,
+    setAmbiguousRelations,
     positions,
     setPositions,
     socialLinks,

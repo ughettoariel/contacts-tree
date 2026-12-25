@@ -31,11 +31,51 @@
   gap: 2px;
 }
 
+.inspector-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .inspector-name {
   margin: 0;
   font-size: 1.05rem;
   font-weight: 700;
   letter-spacing: -0.015em;
+}
+
+.inspector-ambiguity-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid #fcd34d;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: 0.77rem;
+  line-height: 1.35;
+}
+
+.inspector-ambiguity-title {
+  margin: 0;
+  font-weight: 700;
+  color: #92400e;
+}
+
+.inspector-ambiguity-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.inspector-ambiguity-hint {
+  margin: 0;
+  color: #92400e;
+  font-size: 0.73rem;
 }
 
 .inspector-origin {

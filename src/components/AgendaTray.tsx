@@ -18,6 +18,7 @@ interface AgendaTrayProps {
   selectedContactId: string;
   visibleOnCanvasIds: ReadonlySet<string>;
   pendingContactIds?: ReadonlySet<string>;
+  homonymLabelsById?: ReadonlyMap<string, string>;
   isCollapsed: boolean;
   embeddedInSheet?: boolean;
   onToggleCollapse: () => void;
@@ -51,6 +52,7 @@ export const AgendaTray = memo(function AgendaTray({
   selectedContactId,
   visibleOnCanvasIds,
   pendingContactIds,
+  homonymLabelsById,
   isCollapsed,
   embeddedInSheet = false,
   onToggleCollapse,
@@ -167,6 +169,7 @@ export const AgendaTray = memo(function AgendaTray({
             <ul className="tray-list tray-list-mobile" role="list">
               {contacts.map((contact) => {
                 const contactName = getContactFullName(contact);
+                const homonymLabel = homonymLabelsById?.get(contact.id);
                 const isSelected = contact.id === selectedContactId;
                 const isOnCanvas = visibleOnCanvasIds.has(contact.id);
                 const hasPending = Boolean(pendingContactIds?.has(contact.id));
@@ -215,6 +218,9 @@ export const AgendaTray = memo(function AgendaTray({
                         <span className="tray-card-body">
                           <span className="tray-card-name-row">
                             <span className="tray-card-name">{contactName}</span>
+                            {homonymLabel ? (
+                              <span className="homonym-tag">{homonymLabel}</span>
+                            ) : null}
                             {hasPending ? <span className="pending-tag">Pendiente</span> : null}
                           </span>
                           <span className="tray-card-sub">
@@ -238,6 +244,7 @@ export const AgendaTray = memo(function AgendaTray({
           <ul className="tray-list" role="list">
             {contacts.map((contact) => {
               const contactName = getContactFullName(contact);
+              const homonymLabel = homonymLabelsById?.get(contact.id);
               const isSelected = contact.id === selectedContactId;
               const isOnCanvas = visibleOnCanvasIds.has(contact.id);
               const hasPending = Boolean(pendingContactIds?.has(contact.id));
@@ -265,6 +272,9 @@ export const AgendaTray = memo(function AgendaTray({
                     <span className="tray-card-body">
                       <span className="tray-card-name-row">
                         <span className="tray-card-name">{contactName}</span>
+                        {homonymLabel ? (
+                          <span className="homonym-tag">{homonymLabel}</span>
+                        ) : null}
                         {hasPending ? <span className="pending-tag">Pendiente</span> : null}
                       </span>
                       <span className="tray-card-sub">

@@ -5,7 +5,14 @@ import {
   type PhotoStore,
 } from './adapters';
 import type { UseCloudGraphOptions } from './auth';
-import { computeFamilyLinkSuggestions } from './core';
+import {
+  areInverseRelationsCompatible,
+  buildHomonymLabelsById,
+  computeFamilyLinkSuggestions,
+  getInverseRelationKey,
+  getRelationInfo,
+  type AmbiguousRelationItem,
+} from './core';
 import { AccountConnectView } from './components/AccountConnectView';
 import { DesktopWorkspaceView } from './components/DesktopWorkspaceView';
 import { MobileWorkspaceView } from './components/MobileWorkspaceView';
@@ -163,8 +170,82 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     [dismissedSuggestionPairKeys, graph.contacts, graph.edges],
   );
 
+  const homonymLabelsById = useMemo(
+    () => buildHomonymLabelsById(graph.contacts),
+    [graph.contacts],
+  );
+
+  const activeAmbiguousRelations = useMemo(
+    () =>
+      graph.ambiguousRelations
+        .map((item) => {
+          if (!graph.contactsById.has(item.sourceContactId)) {
+            return null;
+          }
+          const existingCandidateIds = item.candidateContactIds.filter((candidateId) =>
+            graph.contactsById.has(candidateId),
+          );
+          if (existingCandidateIds.length < 2) {
+            return null;
+          }
+          const candidateIdSet = new Set(existingCandidateIds);
+          const alreadyResolved = graph.edges.some((edge) => {
+            const isSourceFrom =
+              edge.fromId === item.sourceContactId && candidateIdSet.has(edge.toId);
+            const isSourceTo =
+              edge.toId === item.sourceContactId && candidateIdSet.has(edge.fromId);
+            if (!isSourceFrom && !isSourceTo) {
+              return false;
+            }
+            const labelOnSource = isSourceFrom ? edge.fromLabel : edge.toLabel;
+            const labelOnTarget = isSourceFrom ? edge.toLabel : edge.fromLabel;
+            return (
+              getRelationInfo(labelOnSource).key.toLowerCase() ===
+                getRelationInfo(item.relationLabel).key.toLowerCase() ||
+              areInverseRelationsCompatible(item.relationLabel, labelOnTarget)
+            );
+          });
+          if (alreadyResolved) {
+            return null;
+          }
+          return {
+            ...item,
+            candidateContactIds: existingCandidateIds,
+          };
+        })
+        .filter((item): item is AmbiguousRelationItem => Boolean(item)),
+    [graph.ambiguousRelations, graph.contactsById, graph.edges],
+  );
+
   const setGraphStatusMessage = graph.setStatusMessage;
+  const setGraphAmbiguousRelations = graph.setAmbiguousRelations;
   const acceptFamilySuggestions = graphHistory.handleAcceptFamilySuggestions;
+  const createGraphEdge = graphHistory.handleCreateEdge;
+
+  const handleResolveAmbiguousRelation = useCallback(
+    (item: AmbiguousRelationItem, candidateContactId: string) => {
+      createGraphEdge(
+        item.sourceContactId,
+        candidateContactId,
+        item.relationLabel,
+        getInverseRelationKey(item.relationLabel),
+      );
+      setGraphAmbiguousRelations((current) =>
+        current.filter((existing) => existing.id !== item.id),
+      );
+    },
+    [createGraphEdge, setGraphAmbiguousRelations],
+  );
+
+  const handleDismissAmbiguousRelation = useCallback(
+    (itemId: string) => {
+      setGraphAmbiguousRelations((current) =>
+        current.filter((existing) => existing.id !== itemId),
+      );
+      setGraphStatusMessage('Vínculo ambiguo descartado.');
+    },
+    [setGraphAmbiguousRelations, setGraphStatusMessage],
+  );
 
   const handleDismissFamilySuggestion = useCallback(
     (pairKey: string) => {
@@ -263,6 +344,8 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     layoutMode: graph.layoutMode,
     coupleBranchesEnabled: graph.coupleBranchesEnabled,
     familySuggestions,
+    ambiguousRelations: activeAmbiguousRelations,
+    homonymLabelsById,
     isUploadingPhoto: googleSync.isUploadingPhoto,
     useGooglePhotoPipeline,
     onTrayFilterChange: workspace.setTrayFilter,
@@ -279,6 +362,8 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     onAcceptFamilySuggestion: graphHistory.handleAcceptFamilySuggestion,
     onAcceptAllFamilySuggestions: handleAcceptAllFamilySuggestions,
     onDismissFamilySuggestion: handleDismissFamilySuggestion,
+    onResolveAmbiguousRelation: handleResolveAmbiguousRelation,
+    onDismissAmbiguousRelation: handleDismissAmbiguousRelation,
     onCreateEdge: graphHistory.handleCreateEdge,
     onUpdateEdge: graphHistory.handleUpdateEdge,
     onInvertEdge: graphHistory.handleInvertEdge,
@@ -330,6 +415,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         isPushingGoogle={googleSync.isPushingGoogle}
         googleTokenExpired={googleSync.googleTokenExpired}
         googleConflictDetected={googleSync.googleConflictDetected}
+        googleSyncWarning={googleSync.googleSyncWarning}
         activeErrorMessage={activeErrorMessage}
         cloud={graph.cloud}
         onSelectLayoutMode={handleSelectLayoutMode}
@@ -350,6 +436,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         onTriggerVCardImport={() => vcardInputRef.current?.click()}
         onExportVCard={googleSync.handleExportVCard}
         onDisconnect={handleDisconnect}
+        onDismissSyncWarning={() => googleSync.setGoogleSyncWarning('')}
         onDismissError={() => {
           graph.setErrorMessage('');
           googleSync.setGoogleConflictDetected(false);

@@ -17,6 +17,7 @@ interface CanvasNodesLayerProps {
   multiSelectedIds: ReadonlySet<string>;
   matchingIds: ReadonlySet<string> | null;
   pendingContactIds?: ReadonlySet<string>;
+  homonymLabelsById?: ReadonlyMap<string, string>;
   trayDropTargetId: string | null;
   connectingFromId: string | null;
   draggingNodeIds: ReadonlySet<string>;
@@ -37,6 +38,7 @@ export const CanvasNodesLayer = memo(function CanvasNodesLayer({
   multiSelectedIds,
   matchingIds,
   pendingContactIds,
+  homonymLabelsById,
   trayDropTargetId,
   connectingFromId,
   draggingNodeIds,
@@ -68,6 +70,7 @@ export const CanvasNodesLayer = memo(function CanvasNodesLayer({
           connectingFromId === contact.id || wireDrag?.fromId === contact.id;
         const isDragging = draggingNodeIds.has(contact.id);
         const contactName = getContactFullName(contact);
+        const homonymLabel = homonymLabelsById?.get(contact.id);
         const portTooltipId = `${tooltipPrefix}-port-tip-${contact.id}`;
 
         return (
@@ -101,6 +104,11 @@ export const CanvasNodesLayer = memo(function CanvasNodesLayer({
               <ContactAvatar contact={contact} size="sm" />
               <span className="contact-node-text">
                 <span className="contact-node-name">{contactName}</span>
+                {homonymLabel ? (
+                  <span className="contact-node-homonym" title={homonymLabel}>
+                    {homonymLabel}
+                  </span>
+                ) : null}
                 <span className="contact-node-role">
                   {hasPending
                     ? 'Sin sincronizar'

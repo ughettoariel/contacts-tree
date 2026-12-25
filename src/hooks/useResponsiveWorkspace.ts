@@ -42,6 +42,7 @@ function matchesSearchQuery(contact: Contact, normalizedQuery: string): boolean 
     contact.organizationName,
     contact.jobTitle,
     contact.notes,
+    ...contact.phones.map((phone) => phone.value),
   ];
   return searchableFields.some((field) => field.toLowerCase().includes(normalizedQuery));
 }

@@ -1,11 +1,18 @@
 import { reconcileInferredFamilyEdges } from './familyInference';
 import {
+  areInverseRelationsCompatible,
   createBidirectionalEdge,
   createRandomId,
   getRelationInfo,
   resolveGenderedEdgeLabels,
 } from './relations';
-import type { Contact, ContactRelation, PendingContactDiff, RelationshipEdge } from './types';
+import type {
+  AmbiguousRelationItem,
+  Contact,
+  ContactRelation,
+  PendingContactDiff,
+  RelationshipEdge,
+} from './types';
 
 type ContactNameFields = Pick<
   Contact,
@@ -81,17 +88,28 @@ export function syncRelationsFromEdges(
   });
 }
 
-export function inferEdgesFromRelations(
+export interface InferEdgesResult {
+  edges: RelationshipEdge[];
+  ambiguousRelations: AmbiguousRelationItem[];
+}
+
+export function inferEdgesFromRelationsWithAmbiguities(
   contacts: readonly Contact[],
   existingEdges: readonly RelationshipEdge[] = [],
-): RelationshipEdge[] {
+): InferEdgesResult {
   const contactsById = new Map(contacts.map((contact) => [contact.id, contact]));
-  const contactsByLowerName = new Map<string, Contact>();
+  const contactsByLowerName = new Map<string, Contact[]>();
 
   for (const contact of contacts) {
-    const normalizedName = getContactFullName(contact).toLowerCase();
-    if (normalizedName && normalizedName !== 'sin nombre' && !contactsByLowerName.has(normalizedName)) {
-      contactsByLowerName.set(normalizedName, contact);
+    const normalizedName = getContactFullName(contact).trim().toLowerCase();
+    if (!normalizedName || normalizedName === 'sin nombre') {
+      continue;
+    }
+    const existingGroup = contactsByLowerName.get(normalizedName);
+    if (existingGroup) {
+      existingGroup.push(contact);
+    } else {
+      contactsByLowerName.set(normalizedName, [contact]);
     }
   }
 
@@ -100,38 +118,153 @@ export function inferEdgesFromRelations(
     .map((edge) => ({ ...edge }));
 
   const seenPairs = new Set(edges.map((edge) => [edge.fromId, edge.toId].sort().join('::')));
+  const ambiguousRelations: AmbiguousRelationItem[] = [];
+  const seenAmbiguousIds = new Set<string>();
 
   for (const contact of contacts) {
-    const sourceLowerName = getContactFullName(contact).toLowerCase();
+    const sourceLowerName = getContactFullName(contact).trim().toLowerCase();
+    const sourceHasHomonyms = (contactsByLowerName.get(sourceLowerName)?.length ?? 0) > 1;
 
     for (const relation of contact.relations ?? []) {
-      const targetKey = String(relation.value ?? '').trim().toLowerCase();
-      const targetContact = contactsByLowerName.get(targetKey);
-      if (!targetContact || targetContact.id === contact.id) {
-        continue;
-      }
-
-      const pairKey = [contact.id, targetContact.id].sort().join('::');
-      if (seenPairs.has(pairKey)) {
-        continue;
-      }
-      seenPairs.add(pairKey);
-
-      const reverseRelation = (targetContact.relations ?? []).find(
-        (candidate) => String(candidate.value ?? '').trim().toLowerCase() === sourceLowerName,
-      );
       const fromLabel = relation.label || 'Relación';
-      edges.push({
-        id: createRandomId('edge'),
-        fromId: contact.id,
-        toId: targetContact.id,
-        fromLabel,
-        toLabel: reverseRelation?.label || getRelationInfo(fromLabel).defaultInverse,
+      const rawTargetName = String(relation.value ?? '').trim();
+      const targetKey = rawTargetName.toLowerCase();
+
+      if (relation.linkedId && relation.linkedId !== contact.id) {
+        const linkedTarget = contactsById.get(relation.linkedId);
+        if (linkedTarget) {
+          const pairKey = [contact.id, linkedTarget.id].sort().join('::');
+          if (!seenPairs.has(pairKey)) {
+            seenPairs.add(pairKey);
+            const reverseRelation = (linkedTarget.relations ?? []).find((candidate) => {
+              if (candidate.linkedId) {
+                return candidate.linkedId === contact.id;
+              }
+              if (String(candidate.value ?? '').trim().toLowerCase() !== sourceLowerName) {
+                return false;
+              }
+              return !sourceHasHomonyms || areInverseRelationsCompatible(fromLabel, candidate.label);
+            });
+            edges.push({
+              id: createRandomId('edge'),
+              fromId: contact.id,
+              toId: linkedTarget.id,
+              fromLabel,
+              toLabel: reverseRelation?.label || getRelationInfo(fromLabel).defaultInverse,
+            });
+          }
+          continue;
+        }
+      }
+
+      if (!targetKey || targetKey === 'sin nombre') {
+        continue;
+      }
+
+      const candidates = (contactsByLowerName.get(targetKey) ?? []).filter(
+        (candidate) => candidate.id !== contact.id,
+      );
+      if (candidates.length === 0) {
+        continue;
+      }
+
+      if (candidates.length === 1) {
+        const targetContact = candidates[0];
+        const pairKey = [contact.id, targetContact.id].sort().join('::');
+        if (seenPairs.has(pairKey)) {
+          continue;
+        }
+        seenPairs.add(pairKey);
+
+        const matchingReverseRelations = (targetContact.relations ?? []).filter(
+          (candidate) => String(candidate.value ?? '').trim().toLowerCase() === sourceLowerName,
+        );
+        const reverseRelation = sourceHasHomonyms
+          ? matchingReverseRelations.find((candidate) =>
+              areInverseRelationsCompatible(fromLabel, candidate.label),
+            )
+          : matchingReverseRelations[0];
+
+        edges.push({
+          id: createRandomId('edge'),
+          fromId: contact.id,
+          toId: targetContact.id,
+          fromLabel,
+          toLabel: reverseRelation?.label || getRelationInfo(fromLabel).defaultInverse,
+        });
+        continue;
+      }
+
+      const compatibleMatches: Array<{ candidate: Contact; reverseRelation: ContactRelation }> = [];
+      for (const candidate of candidates) {
+        const matchingReverse = (candidate.relations ?? []).find((candidateRelation) => {
+          if (String(candidateRelation.value ?? '').trim().toLowerCase() !== sourceLowerName) {
+            return false;
+          }
+          return areInverseRelationsCompatible(fromLabel, candidateRelation.label);
+        });
+        if (matchingReverse) {
+          compatibleMatches.push({ candidate, reverseRelation: matchingReverse });
+        }
+      }
+
+      if (compatibleMatches.length === 1) {
+        const { candidate: targetContact, reverseRelation } = compatibleMatches[0];
+        const pairKey = [contact.id, targetContact.id].sort().join('::');
+        if (!seenPairs.has(pairKey)) {
+          seenPairs.add(pairKey);
+          edges.push({
+            id: createRandomId('edge'),
+            fromId: contact.id,
+            toId: targetContact.id,
+            fromLabel,
+            toLabel: reverseRelation.label || getRelationInfo(fromLabel).defaultInverse,
+          });
+        }
+        continue;
+      }
+
+      const candidateIdSet = new Set(candidates.map((candidate) => candidate.id));
+      const alreadyResolvedByExistingEdge = edges.some((edge) => {
+        const isSourceFrom = edge.fromId === contact.id && candidateIdSet.has(edge.toId);
+        const isSourceTo = edge.toId === contact.id && candidateIdSet.has(edge.fromId);
+        if (!isSourceFrom && !isSourceTo) {
+          return false;
+        }
+        const labelOnSource = isSourceFrom ? edge.fromLabel : edge.toLabel;
+        const labelOnTarget = isSourceFrom ? edge.toLabel : edge.fromLabel;
+        return (
+          getRelationInfo(labelOnSource).key.toLowerCase() ===
+            getRelationInfo(fromLabel).key.toLowerCase() ||
+          areInverseRelationsCompatible(fromLabel, labelOnTarget)
+        );
       });
+      if (alreadyResolvedByExistingEdge) {
+        continue;
+      }
+
+      const ambiguousId = `${contact.id}::${fromLabel.trim().toLowerCase()}::${targetKey}`;
+      if (!seenAmbiguousIds.has(ambiguousId)) {
+        seenAmbiguousIds.add(ambiguousId);
+        ambiguousRelations.push({
+          id: ambiguousId,
+          sourceContactId: contact.id,
+          relationLabel: fromLabel,
+          targetName: rawTargetName,
+          candidateContactIds: candidates.map((candidate) => candidate.id),
+        });
+      }
     }
   }
 
-  return edges;
+  return { edges, ambiguousRelations };
+}
+
+export function inferEdgesFromRelations(
+  contacts: readonly Contact[],
+  existingEdges: readonly RelationshipEdge[] = [],
+): RelationshipEdge[] {
+  return inferEdgesFromRelationsWithAmbiguities(contacts, existingEdges).edges;
 }
 
 function normalizeRelationsSignature(relations: readonly ContactRelation[] | undefined): string {

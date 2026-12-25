@@ -2,6 +2,7 @@ import { memo, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { VerifiedSocialLink } from '../adapters';
 import {
   getContactFullName,
+  type AmbiguousRelationItem,
   type Contact,
   type PendingContactDiff,
   type RelationshipEdge,
@@ -22,6 +23,8 @@ interface ContactInspectorProps {
   socialLinks: readonly VerifiedSocialLink[];
   pendingDiff?: PendingContactDiff | null;
   candidatePhotos?: readonly CandidateContactPhoto[];
+  ambiguousRelations?: readonly AmbiguousRelationItem[];
+  homonymLabelsById?: ReadonlyMap<string, string>;
   isGoogleConnected?: boolean;
   isUploadingPhoto?: boolean;
   embeddedInSheet?: boolean;
@@ -48,6 +51,7 @@ const TABS: ReadonlyArray<{ id: InspectorTab; label: string }> = [
 ];
 
 const EMPTY_CANDIDATE_PHOTOS: readonly CandidateContactPhoto[] = [];
+const EMPTY_AMBIGUOUS_RELATIONS: readonly AmbiguousRelationItem[] = [];
 
 export const ContactInspector = memo(function ContactInspector({
   selectedContact,
@@ -57,6 +61,8 @@ export const ContactInspector = memo(function ContactInspector({
   socialLinks,
   pendingDiff,
   candidatePhotos = EMPTY_CANDIDATE_PHOTOS,
+  ambiguousRelations = EMPTY_AMBIGUOUS_RELATIONS,
+  homonymLabelsById,
   isGoogleConnected = false,
   isUploadingPhoto = false,
   embeddedInSheet = false,
@@ -118,6 +124,11 @@ export const ContactInspector = memo(function ContactInspector({
   }
 
   const fullName = getContactFullName(selectedContact);
+  const contactAmbiguousRelations = ambiguousRelations.filter(
+    (item) =>
+      item.sourceContactId === selectedContact.id ||
+      item.candidateContactIds.includes(selectedContact.id),
+  );
 
   return (
     <aside
@@ -127,7 +138,10 @@ export const ContactInspector = memo(function ContactInspector({
       <InspectorHeader
         contact={selectedContact}
         fullName={fullName}
+        homonymLabel={homonymLabelsById?.get(selectedContact.id)}
         pendingDiff={pendingDiff}
+        ambiguousRelations={contactAmbiguousRelations}
+        allContactsById={allContactsById}
       />
 
       <div className="inspector-tabs" role="tablist" aria-label="Secciones de la ficha">
@@ -167,6 +181,7 @@ export const ContactInspector = memo(function ContactInspector({
           fullName={fullName}
           allContacts={allContacts}
           allContactsById={allContactsById}
+          homonymLabelsById={homonymLabelsById}
           edges={edges}
           socialLinks={socialLinks}
           isMobileLayout={embeddedInSheet}

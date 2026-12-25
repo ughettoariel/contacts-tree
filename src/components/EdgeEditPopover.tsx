@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
-  getContactFullName,
+  formatContactDisplayName,
   getContradictoryEdgeConflict,
   getInverseRelationKey,
   getRelationInfo,
@@ -13,6 +13,7 @@ interface EdgeEditPopoverProps {
   edge: RelationshipEdge;
   fromContact: Contact;
   toContact: Contact;
+  homonymLabelsById?: ReadonlyMap<string, string>;
   anchorX: number;
   anchorY: number;
   onUpdateEdge: (
@@ -30,6 +31,7 @@ export function EdgeEditPopover({
   edge,
   fromContact,
   toContact,
+  homonymLabelsById,
   anchorX,
   anchorY,
   onUpdateEdge,
@@ -69,8 +71,8 @@ export function EdgeEditPopover({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  const fromName = getContactFullName(fromContact);
-  const toName = getContactFullName(toContact);
+  const fromName = formatContactDisplayName(fromContact, homonymLabelsById);
+  const toName = formatContactDisplayName(toContact, homonymLabelsById);
   const fromRoleInTo = getRelationInfo(toLabel).label;
   const toRoleInFrom = getRelationInfo(fromLabel).label;
   const conflict = getContradictoryEdgeConflict({ fromLabel, toLabel });

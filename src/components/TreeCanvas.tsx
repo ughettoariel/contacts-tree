@@ -5,6 +5,7 @@ import {
   getContactFullName,
   getHiddenRedundantInferredEdgeIds,
   isContradictoryFamilyEdge,
+  type AmbiguousRelationItem,
   type Contact,
   type FamilyLinkSuggestion,
   type NodePosition,
@@ -38,10 +39,14 @@ interface TreeCanvasProps {
   datasetNonce: number;
   totalContactCount: number;
   familySuggestions?: readonly FamilyLinkSuggestion[];
+  ambiguousRelations?: readonly AmbiguousRelationItem[];
+  homonymLabelsById?: ReadonlyMap<string, string>;
   isMobileLayout?: boolean;
   onAcceptFamilySuggestion?: (suggestion: FamilyLinkSuggestion) => void;
   onAcceptAllFamilySuggestions?: () => void;
   onDismissFamilySuggestion?: (pairKey: string) => void;
+  onResolveAmbiguousRelation?: (item: AmbiguousRelationItem, candidateContactId: string) => void;
+  onDismissAmbiguousRelation?: (itemId: string) => void;
   onOpenSelectedInspector?: () => void;
   onOpenQuickConnect?: () => void;
   onAutoArrange?: () => void;
@@ -85,10 +90,14 @@ export const TreeCanvas = memo(function TreeCanvas({
   datasetNonce,
   totalContactCount,
   familySuggestions,
+  ambiguousRelations,
+  homonymLabelsById,
   isMobileLayout = false,
   onAcceptFamilySuggestion,
   onAcceptAllFamilySuggestions,
   onDismissFamilySuggestion,
+  onResolveAmbiguousRelation,
+  onDismissAmbiguousRelation,
   onOpenSelectedInspector,
   onOpenQuickConnect,
   onAutoArrange,
@@ -300,6 +309,7 @@ export const TreeCanvas = memo(function TreeCanvas({
               multiSelectedIds={activeMultiSelectedIds}
               matchingIds={matchingIds}
               pendingContactIds={pendingContactIds}
+              homonymLabelsById={homonymLabelsById}
               trayDropTargetId={interaction.trayDropTargetId}
               connectingFromId={interaction.connectingFromId}
               draggingNodeIds={interaction.draggingNodeIds}
@@ -334,6 +344,7 @@ export const TreeCanvas = memo(function TreeCanvas({
         <RelationshipPopover
           fromContact={pendingFromContact}
           toContact={pendingToContact}
+          homonymLabelsById={homonymLabelsById}
           anchorX={interaction.worldToStageClamped(interaction.pendingConnection.anchorWorld).x}
           anchorY={interaction.worldToStageClamped(interaction.pendingConnection.anchorWorld).y}
           onCreateRelation={(fromLabel, toLabel) => {
@@ -349,6 +360,7 @@ export const TreeCanvas = memo(function TreeCanvas({
           edge={activeEditEdge}
           fromContact={activeEditFrom}
           toContact={activeEditTo}
+          homonymLabelsById={homonymLabelsById}
           anchorX={
             interaction.worldToStageClamped(
               interaction.activeEdgeEdit.anchorWorld,
@@ -380,10 +392,15 @@ export const TreeCanvas = memo(function TreeCanvas({
         edgesCount={edges.length}
         coupleBranchesCount={coupleGeometries.length}
         selectedContact={selectedContact}
+        allContactsById={allContactsById}
+        homonymLabelsById={homonymLabelsById}
         familySuggestions={familySuggestions}
+        ambiguousRelations={ambiguousRelations}
         onAcceptFamilySuggestion={onAcceptFamilySuggestion}
         onAcceptAllFamilySuggestions={onAcceptAllFamilySuggestions}
         onDismissFamilySuggestion={onDismissFamilySuggestion}
+        onResolveAmbiguousRelation={onResolveAmbiguousRelation}
+        onDismissAmbiguousRelation={onDismissAmbiguousRelation}
         onZoomOut={() => interaction.zoomBy(0.84)}
         onZoomIn={() => interaction.zoomBy(1.18)}
         onFitToScreen={interaction.fitToScreen}

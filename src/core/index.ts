@@ -13,12 +13,23 @@ export {
   getContactFullName,
   getContactInitials,
   inferEdgesFromRelations,
+  inferEdgesFromRelationsWithAmbiguities,
   removeBidirectionalEdge,
   syncRelationsFromEdges,
   upsertBidirectionalEdge,
   type BidirectionalEdgeMutationResult,
+  type InferEdgesResult,
   type UpsertBidirectionalEdgeInput,
 } from './graph';
+export {
+  buildHomonymLabelsById,
+  formatContactDisplayName,
+  getAmbiguousCandidateDetails,
+  getContactDisambiguationDetail,
+  getHomonymNameGroups,
+  hasHomonymContacts,
+  normalizeContactNameKey,
+} from './homonyms';
 export {
   computeAutoPositions,
   computeCoupleBranchGeometry,
@@ -37,6 +48,7 @@ export {
   simplifyOrthogonalPolyline,
 } from './orthogonalPath';
 export {
+  areInverseRelationsCompatible,
   createBidirectionalEdge,
   createRandomId,
   fromGoogleRelationType,
@@ -61,6 +73,7 @@ export {
   type GenderedFamilyRole,
 } from './relations';
 export type {
+  AmbiguousRelationItem,
   Contact,
   ContactFieldValue,
   ContactGender,
