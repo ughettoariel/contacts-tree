@@ -133,7 +133,7 @@ describe('Zero-context verification edge cases for issue #30', () => {
 
     // Multi-select Martín and Sofía
     fireEvent.click(sofiaBtn, { metaKey: true });
-    expect(screen.getByText('2 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('2 contactos seleccionados')).toBeInTheDocument();
 
     const initialMartin = readNodePosition(martinShell);
     const initialSofia = readNodePosition(sofiaShell);
@@ -187,7 +187,7 @@ describe('Zero-context verification edge cases for issue #30', () => {
 
     fireEvent.click(sofiaBtn, { metaKey: true });
     fireEvent.click(mateoBtn, { metaKey: true });
-    expect(screen.getByText('3 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('3 contactos seleccionados')).toBeInTheDocument();
 
     // Plain pointerdown -> pointerup -> click on Sofía without moving
     dispatchPointer(sofiaBtn, 'pointerdown', { pointerId: 32, clientX: 460, clientY: 200 });
@@ -206,7 +206,7 @@ describe('Zero-context verification edge cases for issue #30', () => {
 
     const sofiaBtn = within(canvas).getByRole('button', { name: /^Sofía Méndez/i });
     fireEvent.click(sofiaBtn, { metaKey: true });
-    expect(screen.getByText('2 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('2 contactos seleccionados')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('radio', { name: 'Árbol' }));
     expect(screen.queryByText(/seleccionadas/i)).not.toBeInTheDocument();
@@ -232,7 +232,7 @@ describe('Zero-context verification edge cases for issue #30', () => {
     const sofiaShell = sofiaBtn.closest<HTMLDivElement>('.contact-node-shell')!;
 
     fireEvent.click(sofiaBtn, { metaKey: true });
-    expect(screen.getByText('2 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('2 contactos seleccionados')).toBeInTheDocument();
 
     const initialMartin = readNodePosition(martinShell);
     const initialSofia = readNodePosition(sofiaShell);

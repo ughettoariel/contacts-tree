@@ -35,12 +35,6 @@ export function UndoToast({ toast, onDismiss }: UndoToastProps) {
   const supportsAriaNotify =
     typeof document !== 'undefined' &&
     typeof (document as Document & { ariaNotify?: unknown }).ariaNotify === 'function';
-  const liveAnnouncement =
-    !supportsAriaNotify && toast
-      ? toast.onUndo
-        ? `${toast.message} Acciones disponibles.`
-        : toast.message
-      : '';
 
   const handleManualDismiss = useCallback(() => {
     setIsPaused(false);
@@ -131,10 +125,13 @@ export function UndoToast({ toast, onDismiss }: UndoToastProps) {
   }, [handleManualDismiss, toast]);
 
   return (
-    <div role="region" aria-label="Notificaciones" className="toast-region">
-      <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
-        {liveAnnouncement}
-      </div>
+    <div
+      role="region"
+      aria-label="Notificaciones"
+      className="toast-region"
+      aria-live={!supportsAriaNotify ? 'polite' : undefined}
+      aria-atomic={!supportsAriaNotify ? true : undefined}
+    >
       {toast ? (
         <div
           ref={toastRef}
@@ -150,7 +147,12 @@ export function UndoToast({ toast, onDismiss }: UndoToastProps) {
             }
           }}
         >
-          <span className="undo-toast-message">{toast.message}</span>
+          <span
+            className="undo-toast-message"
+            role={!supportsAriaNotify ? 'status' : undefined}
+          >
+            {toast.message}
+          </span>
           <div className="undo-toast-actions">
             {toast.onUndo ? (
               <button

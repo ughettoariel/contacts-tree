@@ -453,9 +453,9 @@ describe('UI/UX and panels refactor regressions', () => {
       />,
     );
     const toastRegion = screen.getByRole('region', { name: 'Notificaciones' });
+    expect(toastRegion).toHaveAttribute('aria-live', 'polite');
     const liveStatus = within(toastRegion).getByRole('status');
-    expect(liveStatus).toHaveAttribute('aria-live', 'polite');
-    expect(liveStatus).toHaveTextContent('Vínculo eliminado. Acciones disponibles.');
+    expect(liveStatus).toHaveTextContent('Vínculo eliminado.');
 
     render(
       <SocialImportDialog
