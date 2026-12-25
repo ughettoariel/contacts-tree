@@ -1,0 +1,46 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react"],
+  "categories": {
+    "correctness": "error"
+  },
+  "env": {
+    "browser": true,
+    "es2022": true
+  },
+  "ignorePatterns": ["dist", "coverage", "public/sw.js"],
+  "rules": {
+    "react-hooks/rules-of-hooks": "error",
+    "react-hooks/exhaustive-deps": "warn",
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "react/immutability": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/refs": "off",
+    "react/set-state-in-effect": "off"
+  },
+  "overrides": [
+    {
+      "files": ["extension/**/*.js"],
+      "env": {
+        "browser": true,
+        "es2022": true
+      },
+      "globals": {
+        "chrome": "readonly"
+      },
+      "rules": {
+        "no-undef": "error"
+      }
+    },
+    {
+      "files": ["scripts/**/*.mjs"],
+      "env": {
+        "node": true,
+        "es2022": true
+      },
+      "rules": {
+        "no-undef": "error"
+      }
+    }
+  ]
+}

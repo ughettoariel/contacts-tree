@@ -419,7 +419,7 @@ describe('App account connection flows without demo data', () => {
     await waitFor(() => {
       expect(screen.queryByText('2 pendientes')).not.toBeInTheDocument();
     });
-    expect((fetchSpy.mock.calls[2]?.[1]?.headers as Headers).get('Authorization')).toBe(
+    expect((fetchSpy.mock.calls[2]?.[1]?.headers as Headers | undefined)?.get('Authorization')).toBe(
       'Bearer unified-oauth-token-2',
     );
 
@@ -438,7 +438,7 @@ describe('App account connection flows without demo data', () => {
     expect(String(fetchSpy.mock.calls[6]?.[0])).toContain(
       'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
     );
-    expect((fetchSpy.mock.calls[6]?.[1]?.headers as Headers).get('Authorization')).toBe(
+    expect((fetchSpy.mock.calls[6]?.[1]?.headers as Headers | undefined)?.get('Authorization')).toBe(
       'Bearer unified-oauth-token-2',
     );
     expect(String(fetchSpy.mock.calls[7]?.[0])).toBe(
