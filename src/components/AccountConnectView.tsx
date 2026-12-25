@@ -105,7 +105,7 @@ export function AccountConnectView({
                       Google OAuth Client ID
                     </label>
                     <p id={googleHintId} className="field-hint">
-                      Fallback local sin acceso a la nube. También podés definir{' '}
+                      Modo local sin respaldo en la nube. También podés definir{' '}
                       <code>VITE_GOOGLE_CLIENT_ID</code>.
                     </p>
                     <input

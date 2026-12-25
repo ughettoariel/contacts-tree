@@ -318,10 +318,10 @@ export function PhotosTab({
                       {formatExtensionPlatformLabel(candidate.platform)} · @{candidate.handle}
                     </p>
                     <p className="muted-text">
-                      {candidate.width}×{candidate.height} JPEG archivada en{' '}
+                      {candidate.width}×{candidate.height} JPEG guardada en{' '}
                       {candidate.archivedPhoto.provider === 'google-drive'
                         ? 'Google Drive'
-                        : 'PhotoStore'}
+                        : 'tu biblioteca local'}
                     </p>
                   </div>
                 </div>

@@ -423,7 +423,7 @@ export function MobileWorkspaceView({
         agendaBadgeCount={unlinkedCount}
         selectedContactHasPending={Boolean(selectedContactPendingDiff)}
         actionsBadgeCount={mobileActionsBadgeCount}
-        actionsLabel={activeSource === 'google' ? 'Sincronizar' : 'Acciones'}
+        actionsLabel="Acciones"
         onSelectTab={handleSelectMobileTab}
       />
     </div>

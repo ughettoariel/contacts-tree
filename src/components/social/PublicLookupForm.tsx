@@ -114,7 +114,7 @@ export function PublicLookupForm({
       try {
         await onArchiveSocialAvatar(targetContactId, lookupProfile.avatarUrl);
         setLookupSuccess(
-          `Se vinculó ${getSocialPlatformLabel(lookupProfile.platform)} y se archivó el avatar de ${targetName} mediante PhotoStore.`,
+          `Se vinculó ${getSocialPlatformLabel(lookupProfile.platform)} y se guardó el avatar de ${targetName}.`,
         );
       } catch (error) {
         setLookupError(
@@ -181,7 +181,7 @@ export function PublicLookupForm({
 
           <div className="form-field">
             <label htmlFor={`${fieldIdPrefix}-handle`} className="field-label">
-              Handle o usuario público
+              Usuario público
             </label>
             <input
               id={`${fieldIdPrefix}-handle`}
@@ -206,7 +206,7 @@ export function PublicLookupForm({
           className="btn btn-primary"
           disabled={isLookingUp || !lookupHandle.trim()}
         >
-          {isLookingUp ? 'Consultando API pública…' : 'Buscar perfil público'}
+          {isLookingUp ? 'Buscando perfil…' : 'Buscar perfil público'}
         </button>
       </form>
 
@@ -232,7 +232,7 @@ export function PublicLookupForm({
                 </span>
                 <span className="muted-text">@{lookupProfile.handle}</span>
               </div>
-              <h2 className="social-lookup-name">{lookupProfile.displayName}</h2>
+              <h3 className="social-lookup-name">{lookupProfile.displayName}</h3>
               {lookupProfile.company ? (
                 <p className="muted-text">{lookupProfile.company}</p>
               ) : null}
@@ -276,7 +276,7 @@ export function PublicLookupForm({
                 onChange={(event) => setShouldImportAvatar(event.target.checked)}
               />
               <span>
-                Importar avatar mediante PhotoStore (512 × 512 JPEG local, sin hotlink externo)
+                Importar y guardar avatar (512 × 512 JPEG local)
               </span>
             </label>
           ) : (

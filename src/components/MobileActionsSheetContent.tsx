@@ -73,7 +73,7 @@ export function MobileActionsSheetContent({
               <span className="mobile-action-row-main">
                 {isConnectingGoogle ? 'Actualizando…' : 'Actualizar desde Google'}
               </span>
-              <span className="mobile-action-row-meta">Google People</span>
+              <span className="mobile-action-row-meta">Sincronizar contactos</span>
             </button>
             {profileOnlyPhotosCount > 0 && onPromoteAllProfilePhotos ? (
               <button

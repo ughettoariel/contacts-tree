@@ -641,6 +641,8 @@
   .canvas-legend-floating,
   .canvas-hud-cluster,
   .canvas-zoom-controls,
+  .canvas-selection-bar,
+  .canvas-suggestions-trigger,
   .mobile-selection-bar,
   .mobile-tabbar {
     background: var(--bg-surface);
@@ -660,6 +662,8 @@
   .canvas-legend-floating,
   .canvas-hud-cluster,
   .canvas-zoom-controls,
+  .canvas-selection-bar,
+  .canvas-suggestions-trigger,
   .mobile-selection-bar,
   .mobile-tabbar {
     background: var(--bg-surface);

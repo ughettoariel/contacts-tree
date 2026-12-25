@@ -149,9 +149,9 @@ export function ResyncConfirmDialog({
       <div className="resync-confirm-shell">
         <header className="resync-confirm-header">
           <div>
-            <h1 id={titleId} className="resync-confirm-title">
+            <h2 id={titleId} className="resync-confirm-title">
               Tenés cambios sin guardar en Google
-            </h1>
+            </h2>
           </div>
           <button
             type="button"

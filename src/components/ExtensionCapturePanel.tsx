@@ -483,7 +483,7 @@ export function ExtensionCapturePanel({
                 </a>
                 <p className="capture-photo-meta">
                   {activeCapture.photo
-                    ? `Foto recortada localmente: ${activeCapture.photo.width}×${activeCapture.photo.height} JPEG (${Math.max(1, Math.round(activeCapture.photo.byteLength / 1024))} KB). Sin enlaces externos de CDN.`
+                    ? `Foto recortada localmente: ${activeCapture.photo.width}×${activeCapture.photo.height} JPEG (${Math.max(1, Math.round(activeCapture.photo.byteLength / 1024))} KB). Guardada localmente.`
                     : 'Captura sin foto de avatar. Podés vincular igual el perfil social.'}
                 </p>
               </div>

@@ -364,7 +364,7 @@ describe('Safe Google Contacts resync flow', () => {
     // 1. Cancel closes the confirmation dialog without calling Google People API.
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar desde Google' }));
     const confirmDialog = screen.getByRole('heading', {
-      level: 1,
+      level: 2,
       name: 'Tenés cambios sin guardar en Google',
     }).closest('dialog')!;
     expect(confirmDialog).toHaveAttribute('open');
@@ -372,7 +372,7 @@ describe('Safe Google Contacts resync flow', () => {
 
     fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Cancelar' }));
     expect(
-      screen.queryByRole('heading', { level: 1, name: 'Tenés cambios sin guardar en Google' }),
+      screen.queryByRole('heading', { level: 2, name: 'Tenés cambios sin guardar en Google' }),
     ).not.toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
 
@@ -491,8 +491,8 @@ describe('Safe Google Contacts resync flow', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('region', { name: 'Notificaciones' })).toHaveTextContent('Se actualizó 1 contacto desde Google.');
+      expect(screen.getByLabelText('Apodo')).toHaveValue('Apodo desde Google');
     });
-    expect(screen.getByLabelText('Apodo')).toHaveValue('Apodo desde Google');
   });
 
   it('exposes the resync button on mobile topbar and mobile actions sheet', async () => {
@@ -554,16 +554,16 @@ describe('Safe Google Contacts resync flow', () => {
     });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-    // Also accessible inside the mobile Sincronizar/Acciones bottom sheet.
+    // Also accessible inside the mobile Acciones bottom sheet.
     const tabBar = screen.getByRole('navigation', { name: 'Navegación principal' });
-    fireEvent.click(within(tabBar).getByRole('button', { name: /Sincronizar/i }));
+    fireEvent.click(within(tabBar).getByRole('button', { name: /Acciones/i }));
     const actionsSheet = screen.getByRole('dialog', { name: 'Sincronizar y acciones' });
     fireEvent.click(within(actionsSheet).getByRole('button', { name: /Actualizar desde Google/i }));
 
     // Because Ana <-> Juan is a Firestore-only edge not yet in Google, the confirmation guard opens.
     await waitFor(() => {
       expect(
-        screen.getByRole('heading', { level: 1, name: 'Tenés cambios sin guardar en Google' }),
+        screen.getByRole('heading', { level: 2, name: 'Tenés cambios sin guardar en Google' }),
       ).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar igual' }));

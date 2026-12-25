@@ -209,7 +209,7 @@ describe('Social export importer, confirmation queue, GitHub/Bluesky lookup, and
     });
 
     fireEvent.click(screen.getByRole('button', { name: '+ Vincular' }));
-    const handleInput = await screen.findByLabelText('Handle o usuario público');
+    const handleInput = await screen.findByLabelText('Usuario público');
     fireEvent.change(handleInput, {
       target: { value: '@mrios-dev' },
     });
@@ -341,7 +341,7 @@ describe('Social export importer, confirmation queue, GitHub/Bluesky lookup, and
     fireEvent.click(screen.getByRole('button', { name: '+ Vincular' }));
     const platformSelect = await screen.findByLabelText('Red pública');
     fireEvent.change(platformSelect, { target: { value: 'bluesky' } });
-    fireEvent.change(screen.getByLabelText('Handle o usuario público'), {
+    fireEvent.change(screen.getByLabelText('Usuario público'), {
       target: { value: 'sofia' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Buscar perfil público' }));
