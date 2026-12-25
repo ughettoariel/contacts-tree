@@ -2,7 +2,7 @@ import type { FirebaseApp, FirebaseOptions } from 'firebase/app';
 import type { Auth, User } from 'firebase/auth';
 import type { Firestore } from 'firebase/firestore';
 import { createFirestoreGraphRepository, type GraphRepository } from '../adapters/graphRepository';
-import { readFirebaseConfig } from './firebaseConfig';
+import { resolveFirebaseConfig } from './firebaseConfig';
 
 export interface AuthUser {
   uid: string;
@@ -168,21 +168,37 @@ async function createRuntimeServices(config: FirebaseOptions): Promise<FirebaseR
   return { app, auth, getFirestore: loadFirestore, authService, graphRepository };
 }
 
+export interface FirebaseRuntimeServiceOptions {
+  config?: FirebaseOptions | null;
+  fetchImpl?: typeof fetch;
+  allowHostingInitFallback?: boolean;
+}
+
 export async function getFirebaseRuntimeServices(
   env?: Record<string, unknown>,
+  options: FirebaseRuntimeServiceOptions = {},
 ): Promise<FirebaseRuntimeServices | null> {
-  const result = readFirebaseConfig(env);
-  if (!result.configured || !result.config) {
+  const resolvedConfig =
+    options.config ??
+    (
+      await resolveFirebaseConfig({
+        env,
+        fetchImpl: options.fetchImpl,
+        allowHostingInitFallback: options.allowHostingInitFallback,
+      })
+    ).config;
+
+  if (!resolvedConfig) {
     return null;
   }
 
-  const projectKey = `${result.config.projectId ?? ''}:${result.config.appId ?? ''}`;
+  const projectKey = `${resolvedConfig.projectId ?? ''}:${resolvedConfig.appId ?? ''}`;
   if (cachedServicesPromise && cachedProjectKey === projectKey) {
     return cachedServicesPromise;
   }
 
   cachedProjectKey = projectKey;
-  cachedServicesPromise = createRuntimeServices(result.config).catch((error) => {
+  cachedServicesPromise = createRuntimeServices(resolvedConfig).catch((error) => {
     cachedServicesPromise = null;
     cachedProjectKey = '';
     throw error;

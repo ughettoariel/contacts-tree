@@ -15,7 +15,12 @@ import {
   type AuthUser,
   type FirebaseRuntimeServices,
 } from './firebaseClient';
-import { readFirebaseConfig, type FirebaseEnvKey } from './firebaseConfig';
+import {
+  readFirebaseConfig,
+  resolveFirebaseConfig,
+  type FirebaseConfigResult,
+  type FirebaseEnvKey,
+} from './firebaseConfig';
 
 export type CloudSyncState =
   | 'unconfigured'
@@ -37,11 +42,14 @@ export interface UseCloudGraphOptions {
   env?: Record<string, unknown>;
   authService?: AuthService | null;
   graphRepository?: GraphRepository;
+  fetchFirebaseInit?: typeof fetch;
+  allowHostingInitFallback?: boolean;
   onRemoteGraphLoaded?: (graph: StoredContactGraph, meta: { initialized: boolean }) => void;
 }
 
 export interface CloudGraphController {
   isConfigured: boolean;
+  isResolvingConfig?: boolean;
   missingEnvKeys: FirebaseEnvKey[];
   user: AuthUser | null;
   syncState: CloudSyncState;
@@ -57,27 +65,102 @@ export interface CloudGraphController {
 const LOCAL_FALLBACK_USER_ID = 'local-session';
 
 export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphController {
-  const { env, authService: injectedAuthService, graphRepository: injectedRepository } = options;
+  const {
+    env,
+    authService: injectedAuthService,
+    graphRepository: injectedRepository,
+    fetchFirebaseInit,
+    allowHostingInitFallback,
+  } = options;
 
-  const configResult = useMemo(() => readFirebaseConfig(env), [env]);
+  const envConfigResult = useMemo(() => readFirebaseConfig(env), [env]);
+  const isTestRuntime = import.meta.env.MODE === 'test';
+  const shouldLoadHostingInit =
+    injectedAuthService === undefined &&
+    !envConfigResult.configured &&
+    (allowHostingInitFallback ?? (fetchFirebaseInit !== undefined ? true : !isTestRuntime));
+
   const fallbackRepository = useMemo(() => new InMemoryGraphRepository(), []);
+  const [hostingConfigResult, setHostingConfigResult] = useState<FirebaseConfigResult | null>(null);
+  const [isResolvingConfig, setIsResolvingConfig] = useState<boolean>(shouldLoadHostingInit);
   const [runtimeServices, setRuntimeServices] = useState<FirebaseRuntimeServices | null>(null);
 
+  const configResult = envConfigResult.configured
+    ? envConfigResult
+    : (hostingConfigResult ?? envConfigResult);
+
   useEffect(() => {
-    if (injectedAuthService !== undefined || !configResult.configured) {
+    if (injectedAuthService !== undefined) {
+      setHostingConfigResult(null);
+      setIsResolvingConfig(false);
+      setRuntimeServices(null);
+      return;
+    }
+
+    if (envConfigResult.configured && envConfigResult.config) {
+      setHostingConfigResult(null);
+      setIsResolvingConfig(false);
+
+      let active = true;
+      void getFirebaseRuntimeServices(env, {
+        config: envConfigResult.config,
+        allowHostingInitFallback: false,
+      })
+        .then((services) => {
+          if (active) {
+            setRuntimeServices(services);
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setRuntimeServices(null);
+            setSyncState('error');
+            setCloudError('No se pudo inicializar Firebase en este navegador.');
+          }
+        });
+
+      return () => {
+        active = false;
+      };
+    }
+
+    if (!shouldLoadHostingInit) {
+      setHostingConfigResult(null);
+      setIsResolvingConfig(false);
       setRuntimeServices(null);
       return;
     }
 
     let active = true;
-    void getFirebaseRuntimeServices(env)
-      .then((services) => {
+    setIsResolvingConfig(true);
+    void resolveFirebaseConfig({
+      env,
+      fetchImpl: fetchFirebaseInit,
+      allowHostingInitFallback: true,
+    })
+      .then(async (resolved) => {
+        if (!active) {
+          return;
+        }
+        setHostingConfigResult(resolved);
+        setIsResolvingConfig(false);
+
+        if (!resolved.configured || !resolved.config) {
+          setRuntimeServices(null);
+          return;
+        }
+
+        const services = await getFirebaseRuntimeServices(env, {
+          config: resolved.config,
+          allowHostingInitFallback: false,
+        });
         if (active) {
           setRuntimeServices(services);
         }
       })
       .catch(() => {
         if (active) {
+          setIsResolvingConfig(false);
           setRuntimeServices(null);
           setSyncState('error');
           setCloudError('No se pudo inicializar Firebase en este navegador.');
@@ -87,7 +170,14 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
     return () => {
       active = false;
     };
-  }, [configResult.configured, env, injectedAuthService]);
+  }, [
+    env,
+    envConfigResult.config,
+    envConfigResult.configured,
+    fetchFirebaseInit,
+    injectedAuthService,
+    shouldLoadHostingInit,
+  ]);
 
   const activeAuthService: AuthService | null =
     injectedAuthService !== undefined
@@ -184,6 +274,7 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
     }
 
     if (!activeAuthService) {
+      setSyncState((current) => (current === 'unconfigured' ? 'signed-out' : current));
       return;
     }
 
@@ -273,7 +364,13 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
     setSyncState('signing-in');
     try {
       const resolvedServices =
-        activeAuthService === null ? await getFirebaseRuntimeServices(env) : null;
+        activeAuthService === null
+          ? await getFirebaseRuntimeServices(env, {
+              config: configResult.config,
+              fetchImpl: fetchFirebaseInit,
+              allowHostingInitFallback: shouldLoadHostingInit,
+            })
+          : null;
       if (resolvedServices) {
         setRuntimeServices(resolvedServices);
       }
@@ -298,10 +395,21 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
       setSyncState('signed-out');
       setCloudError(formatFirebaseAuthError(error));
     }
-  }, [activeAuthService, cloudRepository, env, injectedRepository, isConfigured, loadUserGraph]);
+  }, [
+    activeAuthService,
+    cloudRepository,
+    configResult.config,
+    env,
+    fetchFirebaseInit,
+    injectedRepository,
+    isConfigured,
+    loadUserGraph,
+    shouldLoadHostingInit,
+  ]);
 
   const signOutUser = useCallback(async () => {
     if (!activeAuthService) {
+      setSyncState((current) => (current === 'unconfigured' ? 'signed-out' : current));
       return;
     }
     setCloudError('');
@@ -387,6 +495,7 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
   return useMemo(
     () => ({
       isConfigured,
+      isResolvingConfig,
       missingEnvKeys,
       user,
       syncState,
@@ -404,6 +513,7 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
       cloudRepository,
       fallbackRepository.kind,
       isConfigured,
+      isResolvingConfig,
       lastSyncedAt,
       missingEnvKeys,
       saveGraph,

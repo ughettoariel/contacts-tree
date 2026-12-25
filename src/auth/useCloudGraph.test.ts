@@ -176,4 +176,30 @@ describe('useCloudGraph security and race-condition guards', () => {
     );
     expect(result.current.cloudError).not.toContain('Missing or insufficient');
   });
+
+  it('stays unconfigured safely when /__/firebase/init.json fallback is unavailable', async () => {
+    const fetchFirebaseInit = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('Not Found', { status: 404 }));
+
+    const { result } = renderHook(() =>
+      useCloudGraph({
+        env: {},
+        fetchFirebaseInit,
+        allowHostingInitFallback: true,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.isResolvingConfig).toBe(false);
+    });
+
+    expect(fetchFirebaseInit).toHaveBeenCalledWith(
+      '/__/firebase/init.json',
+      expect.objectContaining({ cache: 'no-store', credentials: 'same-origin' }),
+    );
+    expect(result.current.isConfigured).toBe(false);
+    expect(result.current.syncState).toBe('unconfigured');
+    expect(result.current.missingEnvKeys.length).toBeGreaterThan(0);
+  });
 });
