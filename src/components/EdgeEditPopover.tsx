@@ -72,9 +72,10 @@ export function EdgeEditPopover({
   const toName = getContactFullName(toContact);
   const fromRoleInTo = getRelationInfo(toLabel).label;
   const toRoleInFrom = getRelationInfo(fromLabel).label;
+  const resolvedToKey = getRelationInfo(toLabel).key;
   const matchedCatalogKey =
     RELATION_CATALOG.find(
-      (entry) => entry.key.toLowerCase() === toLabel.trim().toLowerCase(),
+      (entry) => entry.key.toLowerCase() === resolvedToKey.toLowerCase(),
     )?.key ?? '__custom__';
 
   function handlePresetChange(selectedKey: string) {

@@ -4,16 +4,15 @@ import {
   findCoupleBranches,
   getContactFullName,
   getHiddenRedundantInferredEdgeIds,
-  getRelationInfo,
   type Contact,
   type NodePosition,
   type NodePositionMap,
   type RelationshipEdge,
 } from '../core';
-import { EDGE_COLORS } from './avatarUtils';
 import { CanvasControls } from './canvas/CanvasControls';
 import { CanvasEdgesLayer } from './canvas/CanvasEdgesLayer';
 import { CanvasNodesLayer } from './canvas/CanvasNodesLayer';
+import { routeDirectEdges } from './canvas/edgeRouting';
 import type { DirectEdgeGeometry, LayoutMode } from './canvas/types';
 import { useCanvasInteraction } from './canvas/useCanvasInteraction';
 import { EdgeEditPopover } from './EdgeEditPopover';
@@ -158,48 +157,27 @@ export const TreeCanvas = memo(function TreeCanvas({
     ? interaction.marqueePreviewIds
     : interaction.multiSelectedIds;
 
-  const directEdgeGeometries = useMemo<DirectEdgeGeometry[]>(() => {
-    const items: DirectEdgeGeometry[] = [];
-    for (const edge of directEdges) {
-      const start = positions[edge.fromId];
-      const end = positions[edge.toId];
-      if (!start || !end) {
-        continue;
-      }
-      const deltaX = end.x - start.x;
-      const deltaY = end.y - start.y;
-      const distance = Math.hypot(deltaX, deltaY) || 1;
-      const midX = (start.x + end.x) / 2;
-      const midY = (start.y + end.y) / 2;
-      const curveOffset = Math.min(34, distance * 0.12);
-      const controlX = Math.round((midX + (-deltaY / distance) * curveOffset) * 10) / 10;
-      const controlY = Math.round((midY + (deltaX / distance) * curveOffset) * 10) / 10;
-      const labelX = Math.round(0.25 * start.x + 0.5 * controlX + 0.25 * end.x);
-      const labelY = Math.round(0.25 * start.y + 0.5 * controlY + 0.25 * end.y);
-
-      const activeLabel = selectedContactId === edge.toId ? edge.toLabel : edge.fromLabel;
-      const relationInfo = getRelationInfo(activeLabel);
-      const touchesSelected = Boolean(
-        (selectedContactId &&
-          (edge.fromId === selectedContactId || edge.toId === selectedContactId)) ||
-          activeMultiSelectedIds.has(edge.fromId) ||
-          activeMultiSelectedIds.has(edge.toId),
-      );
-
-      items.push({
-        edge,
-        pathData: `M ${start.x} ${start.y} Q ${controlX} ${controlY} ${end.x} ${end.y}`,
-        labelPoint: { x: labelX, y: labelY },
-        relationLabel: relationInfo.label,
-        relationCategory: relationInfo.category,
-        strokeColor: EDGE_COLORS[relationInfo.category],
-        fromName: getContactFullName(allContactsById.get(edge.fromId)),
-        toName: getContactFullName(allContactsById.get(edge.toId)),
-        touchesSelected,
-      });
-    }
-    return items;
-  }, [activeMultiSelectedIds, allContactsById, directEdges, positions, selectedContactId]);
+  const directEdgeGeometries = useMemo<DirectEdgeGeometry[]>(
+    () =>
+      routeDirectEdges({
+        directEdges,
+        visibleContacts,
+        positions,
+        allContactsById,
+        selectedContactId,
+        activeMultiSelectedIds,
+        coupleGeometries,
+      }),
+    [
+      activeMultiSelectedIds,
+      allContactsById,
+      coupleGeometries,
+      directEdges,
+      positions,
+      selectedContactId,
+      visibleContacts,
+    ],
+  );
 
   const selectedContact = allContactsById.get(selectedContactId) ?? null;
   const activeEditEdge = interaction.activeEdgeEdit
