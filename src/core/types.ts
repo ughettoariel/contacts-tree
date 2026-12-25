@@ -53,6 +53,14 @@ export interface RelationshipEdge {
   origin?: EdgeOrigin;
 }
 
+export interface AmbiguousRelationItem {
+  id: string;
+  sourceContactId: string;
+  relationLabel: string;
+  targetName: string;
+  candidateContactIds: string[];
+}
+
 export interface NodePosition {
   x: number;
   y: number;

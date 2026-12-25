@@ -1,5 +1,6 @@
 import type { VerifiedSocialLink } from '../adapters';
 import type {
+  AmbiguousRelationItem,
   Contact,
   FamilyLinkSuggestion,
   NodePosition,
@@ -40,6 +41,8 @@ interface DesktopWorkspaceViewProps {
   layoutMode: LayoutMode;
   coupleBranchesEnabled: boolean;
   familySuggestions: readonly FamilyLinkSuggestion[];
+  ambiguousRelations: readonly AmbiguousRelationItem[];
+  homonymLabelsById: ReadonlyMap<string, string>;
   isGoogleConnected: boolean;
   isUploadingPhoto: boolean;
   useGooglePhotoPipeline: boolean;
@@ -58,6 +61,8 @@ interface DesktopWorkspaceViewProps {
   onAcceptFamilySuggestion: (suggestion: FamilyLinkSuggestion) => void;
   onAcceptAllFamilySuggestions: () => void;
   onDismissFamilySuggestion: (pairKey: string) => void;
+  onResolveAmbiguousRelation: (item: AmbiguousRelationItem, candidateContactId: string) => void;
+  onDismissAmbiguousRelation: (itemId: string) => void;
   onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
   onUpdateEdge: (
     edgeId: string,
@@ -109,6 +114,8 @@ export function DesktopWorkspaceView({
   layoutMode,
   coupleBranchesEnabled,
   familySuggestions,
+  ambiguousRelations,
+  homonymLabelsById,
   isGoogleConnected,
   isUploadingPhoto,
   useGooglePhotoPipeline,
@@ -127,6 +134,8 @@ export function DesktopWorkspaceView({
   onAcceptFamilySuggestion,
   onAcceptAllFamilySuggestions,
   onDismissFamilySuggestion,
+  onResolveAmbiguousRelation,
+  onDismissAmbiguousRelation,
   onCreateEdge,
   onUpdateEdge,
   onInvertEdge,
@@ -159,6 +168,7 @@ export function DesktopWorkspaceView({
         selectedContactId={selectedContactId}
         visibleOnCanvasIds={visibleOnCanvasIds}
         pendingContactIds={pendingContactIds}
+        homonymLabelsById={homonymLabelsById}
         isCollapsed={isTrayCollapsed}
         onToggleCollapse={onToggleTrayCollapse}
         onTrayFilterChange={onTrayFilterChange}
@@ -185,9 +195,13 @@ export function DesktopWorkspaceView({
         datasetNonce={datasetNonce}
         totalContactCount={contacts.length}
         familySuggestions={familySuggestions}
+        ambiguousRelations={ambiguousRelations}
+        homonymLabelsById={homonymLabelsById}
         onAcceptFamilySuggestion={onAcceptFamilySuggestion}
         onAcceptAllFamilySuggestions={onAcceptAllFamilySuggestions}
         onDismissFamilySuggestion={onDismissFamilySuggestion}
+        onResolveAmbiguousRelation={onResolveAmbiguousRelation}
+        onDismissAmbiguousRelation={onDismissAmbiguousRelation}
         onSelectContact={onSelectContact}
         onMoveNode={onMoveNode}
         onMoveNodeEnd={onMoveNodeEnd}
@@ -211,6 +225,8 @@ export function DesktopWorkspaceView({
         socialLinks={selectedContactSocialLinks}
         pendingDiff={selectedContactPendingDiff}
         candidatePhotos={selectedContactCandidatePhotos}
+        ambiguousRelations={ambiguousRelations}
+        homonymLabelsById={homonymLabelsById}
         isGoogleConnected={isGoogleConnected}
         isUploadingPhoto={isUploadingPhoto}
         onSelectContact={onSelectContact}

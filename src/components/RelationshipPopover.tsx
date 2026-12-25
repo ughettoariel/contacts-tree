@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
+  formatContactDisplayName,
   getContactFullName,
   getInverseRelationKey,
   getRelationInfo,
@@ -11,6 +12,7 @@ import {
 interface RelationshipPopoverProps {
   fromContact: Contact;
   toContact: Contact;
+  homonymLabelsById?: ReadonlyMap<string, string>;
   anchorX: number;
   anchorY: number;
   onCreateRelation: (fromLabel: string, toLabel: string) => void;
@@ -24,6 +26,7 @@ const QUICK_PRESETS = RELATION_CATALOG.filter(
 export function RelationshipPopover({
   fromContact,
   toContact,
+  homonymLabelsById,
   anchorX,
   anchorY,
   onCreateRelation,
@@ -58,14 +61,14 @@ export function RelationshipPopover({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  const fromName = getContactFullName(fromContact);
-  const toName = getContactFullName(toContact);
+  const fromName = formatContactDisplayName(fromContact, homonymLabelsById);
+  const toName = formatContactDisplayName(toContact, homonymLabelsById);
   const subjectContact = isInverted ? toContact : fromContact;
   const objectContact = isInverted ? fromContact : toContact;
-  const subjectName = getContactFullName(subjectContact);
-  const objectName = getContactFullName(objectContact);
-  const subjectShortName = subjectContact.givenName || subjectName;
-  const objectShortName = objectContact.givenName || objectName;
+  const subjectName = formatContactDisplayName(subjectContact, homonymLabelsById);
+  const objectName = formatContactDisplayName(objectContact, homonymLabelsById);
+  const subjectShortName = subjectContact.givenName || getContactFullName(subjectContact);
+  const objectShortName = objectContact.givenName || getContactFullName(objectContact);
 
   const previewPreset = hoveredPresetKey
     ? QUICK_PRESETS.find((entry) => entry.key === hoveredPresetKey) ?? null

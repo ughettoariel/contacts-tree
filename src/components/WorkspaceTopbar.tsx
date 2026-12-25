@@ -18,6 +18,7 @@ interface WorkspaceTopbarProps {
   isPushingGoogle: boolean;
   googleTokenExpired: boolean;
   googleConflictDetected: boolean;
+  googleSyncWarning?: string;
   activeErrorMessage: string;
   cloud: CloudGraphController;
   onSelectLayoutMode: (mode: LayoutMode) => void;
@@ -32,6 +33,7 @@ interface WorkspaceTopbarProps {
   onTriggerVCardImport: () => void;
   onExportVCard: () => void;
   onDisconnect: () => void;
+  onDismissSyncWarning?: () => void;
   onDismissError: () => void;
 }
 
@@ -50,6 +52,7 @@ export function WorkspaceTopbar({
   isPushingGoogle,
   googleTokenExpired,
   googleConflictDetected,
+  googleSyncWarning = '',
   activeErrorMessage,
   cloud,
   onSelectLayoutMode,
@@ -64,6 +67,7 @@ export function WorkspaceTopbar({
   onTriggerVCardImport,
   onExportVCard,
   onDisconnect,
+  onDismissSyncWarning,
   onDismissError,
 }: WorkspaceTopbarProps) {
   return (
@@ -278,6 +282,17 @@ export function WorkspaceTopbar({
               Cerrar
             </button>
           </div>
+        </div>
+      ) : null}
+
+      {googleSyncWarning ? (
+        <div role="status" className="sync-warning-banner">
+          <span>{googleSyncWarning}</span>
+          {onDismissSyncWarning ? (
+            <button type="button" className="btn-inline" onClick={onDismissSyncWarning}>
+              Cerrar
+            </button>
+          ) : null}
         </div>
       ) : null}
 

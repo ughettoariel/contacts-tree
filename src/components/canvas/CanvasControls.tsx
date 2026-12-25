@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Contact, FamilyLinkSuggestion } from '../../core';
+import type { AmbiguousRelationItem, Contact, FamilyLinkSuggestion } from '../../core';
 import { MobileSelectedContactBar } from '../mobile/MobileSelectedContactBar';
 import { FamilySuggestionsControl } from './FamilySuggestionsControl';
 
@@ -10,10 +10,15 @@ interface CanvasControlsProps {
   edgesCount: number;
   coupleBranchesCount: number;
   selectedContact: Contact | null;
+  allContactsById?: ReadonlyMap<string, Contact>;
+  homonymLabelsById?: ReadonlyMap<string, string>;
   familySuggestions?: readonly FamilyLinkSuggestion[];
+  ambiguousRelations?: readonly AmbiguousRelationItem[];
   onAcceptFamilySuggestion?: (suggestion: FamilyLinkSuggestion) => void;
   onAcceptAllFamilySuggestions?: () => void;
   onDismissFamilySuggestion?: (pairKey: string) => void;
+  onResolveAmbiguousRelation?: (item: AmbiguousRelationItem, candidateContactId: string) => void;
+  onDismissAmbiguousRelation?: (itemId: string) => void;
   onZoomOut: () => void;
   onZoomIn: () => void;
   onFitToScreen: () => void;
@@ -29,10 +34,15 @@ export function CanvasControls({
   edgesCount,
   coupleBranchesCount,
   selectedContact,
+  allContactsById,
+  homonymLabelsById,
   familySuggestions = [],
+  ambiguousRelations = [],
   onAcceptFamilySuggestion,
   onAcceptAllFamilySuggestions,
   onDismissFamilySuggestion,
+  onResolveAmbiguousRelation,
+  onDismissAmbiguousRelation,
   onZoomOut,
   onZoomIn,
   onFitToScreen,
@@ -42,25 +52,32 @@ export function CanvasControls({
 }: CanvasControlsProps) {
   const [isSuggestionsOpen, setIsSuggestionsOpen] = useState(false);
 
-  const canShowSuggestions =
+  const canShowFamilySuggestions =
     familySuggestions.length > 0 &&
     Boolean(onAcceptFamilySuggestion) &&
     Boolean(onAcceptAllFamilySuggestions) &&
     Boolean(onDismissFamilySuggestion);
+  const canShowAmbiguousRelations =
+    ambiguousRelations.length > 0 &&
+    Boolean(allContactsById) &&
+    Boolean(onResolveAmbiguousRelation) &&
+    Boolean(onDismissAmbiguousRelation);
+  const canShowSuggestions = canShowFamilySuggestions || canShowAmbiguousRelations;
 
   if (isMobileLayout) {
     return (
       <>
-        {canShowSuggestions &&
-        onAcceptFamilySuggestion &&
-        onAcceptAllFamilySuggestions &&
-        onDismissFamilySuggestion ? (
+        {canShowSuggestions ? (
           <FamilySuggestionsControl
-            suggestions={familySuggestions}
+            suggestions={canShowFamilySuggestions ? familySuggestions : []}
+            ambiguousRelations={canShowAmbiguousRelations ? ambiguousRelations : []}
+            contactsById={allContactsById}
             isMobileLayout
             onAcceptSuggestion={onAcceptFamilySuggestion}
             onAcceptAllSuggestions={onAcceptAllFamilySuggestions}
             onDismissSuggestion={onDismissFamilySuggestion}
+            onResolveAmbiguousRelation={onResolveAmbiguousRelation}
+            onDismissAmbiguousRelation={onDismissAmbiguousRelation}
           />
         ) : null}
 
@@ -91,6 +108,7 @@ export function CanvasControls({
         {selectedContact && visibleContactsCount > 0 && onOpenSelectedInspector ? (
           <MobileSelectedContactBar
             selectedContact={selectedContact}
+            homonymLabel={homonymLabelsById?.get(selectedContact.id)}
             visibleContactsCount={visibleContactsCount}
             edgesCount={edgesCount}
             onOpenQuickConnect={onOpenQuickConnect}
@@ -125,16 +143,17 @@ export function CanvasControls({
           </div>
         </div>
 
-        {canShowSuggestions &&
-        onAcceptFamilySuggestion &&
-        onAcceptAllFamilySuggestions &&
-        onDismissFamilySuggestion ? (
+        {canShowSuggestions ? (
           <FamilySuggestionsControl
-            suggestions={familySuggestions}
+            suggestions={canShowFamilySuggestions ? familySuggestions : []}
+            ambiguousRelations={canShowAmbiguousRelations ? ambiguousRelations : []}
+            contactsById={allContactsById}
             isMobileLayout={false}
             onAcceptSuggestion={onAcceptFamilySuggestion}
             onAcceptAllSuggestions={onAcceptAllFamilySuggestions}
             onDismissSuggestion={onDismissFamilySuggestion}
+            onResolveAmbiguousRelation={onResolveAmbiguousRelation}
+            onDismissAmbiguousRelation={onDismissAmbiguousRelation}
             onOpenChange={setIsSuggestionsOpen}
           />
         ) : null}

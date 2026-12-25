@@ -3,6 +3,7 @@ import { ContactAvatar } from '../ContactAvatar';
 
 interface MobileSelectedContactBarProps {
   selectedContact: Contact;
+  homonymLabel?: string;
   visibleContactsCount: number;
   edgesCount: number;
   onOpenQuickConnect?: () => void;
@@ -11,6 +12,7 @@ interface MobileSelectedContactBarProps {
 
 export function MobileSelectedContactBar({
   selectedContact,
+  homonymLabel,
   visibleContactsCount,
   edgesCount,
   onOpenQuickConnect,
@@ -18,6 +20,7 @@ export function MobileSelectedContactBar({
 }: MobileSelectedContactBarProps) {
   const fullName = getContactFullName(selectedContact);
   const subtitle =
+    homonymLabel ||
     selectedContact.jobTitle ||
     selectedContact.organizationName ||
     `${visibleContactsCount} en mapa · ${edgesCount} vínculos`;

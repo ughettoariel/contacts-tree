@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import type { VerifiedSocialLink } from '../../adapters';
 import {
+  formatContactDisplayName,
   getContactFullName,
   getInverseRelationKey,
   getRelationInfo,
@@ -20,6 +21,7 @@ interface ConnectionsTabProps {
   fullName: string;
   allContacts: readonly Contact[];
   allContactsById: ReadonlyMap<string, Contact>;
+  homonymLabelsById?: ReadonlyMap<string, string>;
   edges: readonly RelationshipEdge[];
   socialLinks: readonly VerifiedSocialLink[];
   isMobileLayout?: boolean;
@@ -37,6 +39,7 @@ export function ConnectionsTab({
   fullName,
   allContacts,
   allContactsById,
+  homonymLabelsById,
   edges,
   socialLinks,
   isMobileLayout,
@@ -80,6 +83,7 @@ export function ConnectionsTab({
           otherId,
           otherContact,
           otherName: getContactFullName(otherContact),
+          otherHomonymLabel: homonymLabelsById?.get(otherId),
           otherGivenName: otherContact.givenName || getContactFullName(otherContact),
           forwardLabel: forwardInfo.label,
           forwardCategory: forwardInfo.category,
@@ -88,7 +92,7 @@ export function ConnectionsTab({
         };
       })
       .filter((item): item is NonNullable<typeof item> => Boolean(item));
-  }, [allContactsById, edges, selectedContact.id]);
+  }, [allContactsById, edges, homonymLabelsById, selectedContact.id]);
 
   const availableTargets = useMemo(
     () => allContacts.filter((candidate) => candidate.id !== selectedContact.id),
@@ -168,6 +172,9 @@ export function ConnectionsTab({
                         <span className="relation-item-mobile-copy">
                           <span className="relation-item-mobile-top">
                             <span className="relation-main">{link.otherName}</span>
+                            {link.otherHomonymLabel ? (
+                              <span className="homonym-tag">{link.otherHomonymLabel}</span>
+                            ) : null}
                             <span className={`relation-pill relation-pill-${link.forwardCategory}`}>
                               {link.forwardLabel}
                             </span>
@@ -196,6 +203,9 @@ export function ConnectionsTab({
                   >
                     <span className="relation-main">
                       {link.forwardLabel}: {link.otherName}
+                      {link.otherHomonymLabel ? (
+                        <span className="homonym-tag">{link.otherHomonymLabel}</span>
+                      ) : null}
                       {link.isInferred ? (
                         <span className="relation-origin-pill">Automático</span>
                       ) : null}
@@ -275,7 +285,7 @@ export function ConnectionsTab({
                   <option value="">Elegí un contacto</option>
                   {availableTargets.map((candidate) => (
                     <option key={candidate.id} value={candidate.id}>
-                      {getContactFullName(candidate)}
+                      {formatContactDisplayName(candidate, homonymLabelsById)}
                     </option>
                   ))}
                 </select>

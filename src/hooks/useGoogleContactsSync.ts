@@ -12,6 +12,7 @@ import type { CloudGraphController } from '../auth';
 import {
   computePendingDiffs,
   exportContactsToVCard,
+  hasHomonymContacts,
   MAX_VCARD_FILE_BYTES,
   parseVCardText,
   type Contact,
@@ -114,6 +115,7 @@ export function useGoogleContactsSync({
   const [isPushingGoogle, setIsPushingGoogle] = useState(false);
   const [googleTokenExpired, setGoogleTokenExpired] = useState(false);
   const [googleConflictDetected, setGoogleConflictDetected] = useState(false);
+  const [googleSyncWarning, setGoogleSyncWarning] = useState('');
 
   const effectiveGoogleClientId = cloud.isConfigured ? '' : googleClientId.trim();
 
@@ -162,6 +164,7 @@ export function useGoogleContactsSync({
   const resetGoogleSyncFlags = useCallback(() => {
     setGoogleTokenExpired(false);
     setGoogleConflictDetected(false);
+    setGoogleSyncWarning('');
   }, []);
 
   const clearGoogleDriveCache = useCallback(() => {
@@ -173,6 +176,7 @@ export function useGoogleContactsSync({
     googleDrivePhotoStore.clearCache();
     setGoogleTokenExpired(false);
     setGoogleConflictDetected(false);
+    setGoogleSyncWarning('');
   }, [googleDrivePhotoStore]);
 
   async function handleConnectGoogle(event?: FormEvent<HTMLFormElement>) {
@@ -333,6 +337,7 @@ export function useGoogleContactsSync({
 
     setErrorMessage('');
     setGoogleConflictDetected(false);
+    setGoogleSyncWarning('');
     setIsPushingGoogle(true);
     try {
       const result = await applyGoogleDiffs(pendingDiffs, contacts, effectiveGoogleClientId, {
@@ -340,11 +345,14 @@ export function useGoogleContactsSync({
         userId: activePhotoUserId,
       });
 
+      let contactsAfterPush = contacts;
+
       if (result.appliedIds.length > 0) {
         const remapId = (id: string) => result.createdIdMap.get(id) ?? id;
         const nextContacts = contacts.map(
           (contact) => result.updatedContactsById.get(contact.id) ?? contact,
         );
+        contactsAfterPush = nextContacts;
 
         const nextBaselineById = new Map(baselineContacts.map((contact) => [contact.id, contact]));
         for (const [originalId, syncedContact] of result.updatedContactsById.entries()) {
@@ -397,6 +405,11 @@ export function useGoogleContactsSync({
       } else {
         setGoogleTokenExpired(false);
         setGoogleConflictDetected(false);
+        if (hasHomonymContacts(contactsAfterPush)) {
+          setGoogleSyncWarning(
+            'Se sincronizaron los cambios sin modificar nombres. Como tenés contactos con el mismo nombre, Google Contacts guarda las relaciones solo por nombre; tu árbol en la nube mantiene cada vínculo por ID.',
+          );
+        }
         showToast(
           `Se sincronizaron ${result.applied} ${result.applied === 1 ? 'contacto' : 'contactos'} con Google Contacts.`,
         );
@@ -469,6 +482,8 @@ export function useGoogleContactsSync({
     setGoogleTokenExpired,
     googleConflictDetected,
     setGoogleConflictDetected,
+    googleSyncWarning,
+    setGoogleSyncWarning,
     activePhotoStore,
     pendingDiffs,
     pendingDiffsById,

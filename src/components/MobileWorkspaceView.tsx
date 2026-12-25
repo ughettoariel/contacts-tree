@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { VerifiedSocialLink } from '../adapters';
 import type {
+  AmbiguousRelationItem,
   Contact,
   FamilyLinkSuggestion,
   NodePosition,
@@ -45,6 +46,8 @@ interface MobileWorkspaceViewProps {
   layoutMode: LayoutMode;
   coupleBranchesEnabled: boolean;
   familySuggestions: readonly FamilyLinkSuggestion[];
+  ambiguousRelations: readonly AmbiguousRelationItem[];
+  homonymLabelsById: ReadonlyMap<string, string>;
   activeSource: AccountSource;
   sourceLabel: string | null;
   pendingDiffsCount: number;
@@ -74,6 +77,8 @@ interface MobileWorkspaceViewProps {
   onAcceptFamilySuggestion: (suggestion: FamilyLinkSuggestion) => void;
   onAcceptAllFamilySuggestions: () => void;
   onDismissFamilySuggestion: (pairKey: string) => void;
+  onResolveAmbiguousRelation: (item: AmbiguousRelationItem, candidateContactId: string) => void;
+  onDismissAmbiguousRelation: (itemId: string) => void;
   onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
   onUpdateEdge: (
     edgeId: string,
@@ -133,6 +138,8 @@ export function MobileWorkspaceView({
   layoutMode,
   coupleBranchesEnabled,
   familySuggestions,
+  ambiguousRelations,
+  homonymLabelsById,
   activeSource,
   sourceLabel,
   pendingDiffsCount,
@@ -162,6 +169,8 @@ export function MobileWorkspaceView({
   onAcceptFamilySuggestion,
   onAcceptAllFamilySuggestions,
   onDismissFamilySuggestion,
+  onResolveAmbiguousRelation,
+  onDismissAmbiguousRelation,
   onCreateEdge,
   onUpdateEdge,
   onInvertEdge,
@@ -220,10 +229,14 @@ export function MobileWorkspaceView({
         datasetNonce={datasetNonce}
         totalContactCount={contacts.length}
         familySuggestions={familySuggestions}
+        ambiguousRelations={ambiguousRelations}
+        homonymLabelsById={homonymLabelsById}
         isMobileLayout
         onAcceptFamilySuggestion={onAcceptFamilySuggestion}
         onAcceptAllFamilySuggestions={onAcceptAllFamilySuggestions}
         onDismissFamilySuggestion={onDismissFamilySuggestion}
+        onResolveAmbiguousRelation={onResolveAmbiguousRelation}
+        onDismissAmbiguousRelation={onDismissAmbiguousRelation}
         onOpenSelectedInspector={onOpenSelectedInspector}
         onOpenQuickConnect={contacts.length > 1 ? handleOpenQuickConnect : undefined}
         onSelectContact={onSelectContact}
@@ -256,6 +269,7 @@ export function MobileWorkspaceView({
           selectedContactId={selectedContactId}
           visibleOnCanvasIds={visibleOnCanvasIds}
           pendingContactIds={pendingContactIds}
+          homonymLabelsById={homonymLabelsById}
           isCollapsed={false}
           embeddedInSheet
           onToggleCollapse={onCloseMobileSheet}
@@ -281,6 +295,8 @@ export function MobileWorkspaceView({
           socialLinks={selectedContactSocialLinks}
           pendingDiff={selectedContactPendingDiff}
           candidatePhotos={selectedContactCandidatePhotos}
+          ambiguousRelations={ambiguousRelations}
+          homonymLabelsById={homonymLabelsById}
           isGoogleConnected={activeSource === 'google'}
           isUploadingPhoto={isUploadingPhoto}
           embeddedInSheet
@@ -356,6 +372,7 @@ export function MobileWorkspaceView({
         sourceContact={selectedContact}
         allContacts={contacts}
         edges={edges}
+        homonymLabelsById={homonymLabelsById}
         onCreateEdge={onCreateEdge}
         onClose={() => setIsQuickConnectOpen(false)}
       />

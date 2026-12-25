@@ -5,9 +5,10 @@ import {
 } from '../adapters';
 import { computeInitialGraphPositions } from '../components/layoutHelpers';
 import {
-  inferEdgesFromRelations,
+  inferEdgesFromRelationsWithAmbiguities,
   reconcileInferredFamilyEdges,
   syncRelationsFromEdges,
+  type AmbiguousRelationItem,
   type Contact,
   type ContactGender,
   type NodePositionMap,
@@ -18,6 +19,7 @@ export interface HydratedGraphDataset {
   sanitizedRawContacts: Contact[];
   contacts: Contact[];
   edges: RelationshipEdge[];
+  ambiguousRelations: AmbiguousRelationItem[];
   positions: NodePositionMap;
   initialSelectedContactId: string;
 }
@@ -51,10 +53,12 @@ export function hydrateGraphDataset(
     return sanitized;
   });
 
-  const baseEdges =
-    existingEdges && existingEdges.length > 0
-      ? existingEdges
-      : inferEdgesFromRelations(sanitizedRawContacts);
+  const hasExistingEdges = Boolean(existingEdges && existingEdges.length > 0);
+  const inferred = inferEdgesFromRelationsWithAmbiguities(
+    sanitizedRawContacts,
+    hasExistingEdges ? existingEdges : [],
+  );
+  const baseEdges = hasExistingEdges ? (existingEdges as RelationshipEdge[]) : inferred.edges;
   const edges = reconcileInferredFamilyEdges(sanitizedRawContacts, baseEdges);
   const contacts = syncRelationsFromEdges(sanitizedRawContacts, edges);
 
@@ -71,6 +75,7 @@ export function hydrateGraphDataset(
     sanitizedRawContacts,
     contacts,
     edges,
+    ambiguousRelations: inferred.ambiguousRelations,
     positions,
     initialSelectedContactId,
   };

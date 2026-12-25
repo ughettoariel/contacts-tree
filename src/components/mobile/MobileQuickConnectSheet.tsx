@@ -18,6 +18,7 @@ interface MobileQuickConnectSheetProps {
   sourceContact: Contact | null;
   allContacts: readonly Contact[];
   edges: readonly RelationshipEdge[];
+  homonymLabelsById?: ReadonlyMap<string, string>;
   onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
   onClose: () => void;
 }
@@ -27,6 +28,7 @@ export function MobileQuickConnectSheet({
   sourceContact,
   allContacts,
   edges,
+  homonymLabelsById,
   onCreateEdge,
   onClose,
 }: MobileQuickConnectSheetProps) {
@@ -81,6 +83,7 @@ export function MobileQuickConnectSheet({
           contact.nickname,
           contact.organizationName,
           contact.jobTitle,
+          ...contact.phones.map((phone) => phone.value),
         ].some((field) => field.toLowerCase().includes(normalizedQuery));
       })
       .sort((left, right) => {
@@ -160,6 +163,7 @@ export function MobileQuickConnectSheet({
               <ul className="quick-connect-list" role="list">
                 {candidates.map((candidate) => {
                   const candidateName = getContactFullName(candidate);
+                  const homonymLabel = homonymLabelsById?.get(candidate.id);
                   const alreadyConnected = connectedTargetIds.has(candidate.id);
                   return (
                     <li key={candidate.id} className="quick-connect-item">
@@ -170,7 +174,12 @@ export function MobileQuickConnectSheet({
                       >
                         <ContactAvatar contact={candidate} size="sm" />
                         <span className="quick-connect-row-copy">
-                          <span className="quick-connect-row-name">{candidateName}</span>
+                          <span className="quick-connect-row-name">
+                            {candidateName}
+                            {homonymLabel ? (
+                              <span className="homonym-tag">{homonymLabel}</span>
+                            ) : null}
+                          </span>
                           <span className="quick-connect-row-sub">
                             {candidate.jobTitle || candidate.organizationName || 'Sin organización'}
                           </span>
@@ -199,6 +208,11 @@ export function MobileQuickConnectSheet({
                 <div className="quick-connect-row-copy">
                   <span className="quick-connect-row-name">
                     {getContactFullName(selectedTarget)}
+                    {homonymLabelsById?.get(selectedTarget.id) ? (
+                      <span className="homonym-tag">
+                        {homonymLabelsById.get(selectedTarget.id)}
+                      </span>
+                    ) : null}
                   </span>
                   <span className="quick-connect-row-sub">
                     Elegí cómo se vincula con {sourceGivenName}
