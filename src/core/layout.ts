@@ -46,6 +46,16 @@ interface HorizontalUnit {
   leftX: number;
 }
 
+function getOwnPosition(positions: NodePositionMap, contactId: string): NodePosition | undefined {
+  return Object.prototype.hasOwnProperty.call(positions, contactId)
+    ? positions[contactId]
+    : undefined;
+}
+
+function hasOwnPosition(positions: NodePositionMap, contactId: string): boolean {
+  return Object.prototype.hasOwnProperty.call(positions, contactId) && Boolean(positions[contactId]);
+}
+
 function extractParentChildRelation(edge: RelationshipEdge): ParentChildLink | null {
   const fromPointsToChild =
     isChildFromParentLabel(edge.fromLabel) || isParentFromChildLabel(edge.toLabel);
@@ -208,11 +218,15 @@ function assignGenerationLevels(
   dagLinks: readonly ParentChildLink[],
 ): Map<string, number> {
   const parentUnion = new Map<string, string>(contactIds.map((id) => [id, id]));
-  const findGroup = (id: string): string => {
+  const peekGroup = (id: string): string => {
     let root = id;
     while (parentUnion.get(root) !== root) {
       root = parentUnion.get(root) ?? root;
     }
+    return root;
+  };
+  const findGroup = (id: string): string => {
+    const root = peekGroup(id);
     let current = id;
     while (current !== root) {
       const next = parentUnion.get(current) ?? root;
@@ -233,7 +247,8 @@ function assignGenerationLevels(
       continue;
     }
     parentUnion.set(groupB, groupA);
-    if (!isContractedGraphAcyclic(contactIds, dagLinks, findGroup)) {
+    // Use read-only peekGroup during the tentative acyclicity check so rollback cannot leave compressed pointers behind.
+    if (!isContractedGraphAcyclic(contactIds, dagLinks, peekGroup)) {
       parentUnion.set(groupB, groupB);
     }
   }
@@ -1016,7 +1031,7 @@ export function computeAutoPositions(
     return positions;
   }
 
-  const unpositionedContacts = contacts.filter((contact) => !positions[contact.id]);
+  const unpositionedContacts = contacts.filter((contact) => !hasOwnPosition(positions, contact.id));
   if (unpositionedContacts.length === 0) {
     return positions;
   }
@@ -1047,7 +1062,7 @@ export function computeAutoPositions(
       : AUTO_ORIGIN_Y;
 
   for (const componentIds of multiNodeComponents) {
-    const unplacedInComponent = componentIds.filter((id) => !positions[id]);
+    const unplacedInComponent = componentIds.filter((id) => !hasOwnPosition(positions, id));
     if (unplacedInComponent.length === 0) {
       continue;
     }
@@ -1069,7 +1084,7 @@ export function computeAutoPositions(
       const shiftY = baseTopY - minLocalY;
 
       for (const id of componentIds) {
-        const localPoint = localLayout[id];
+        const localPoint = getOwnPosition(localLayout, id);
         if (!localPoint) {
           continue;
         }
@@ -1102,21 +1117,17 @@ export function computeAutoPositions(
     }
 
     const remaining = new Set(unplacedInComponent);
-    let progressed = true;
-    while (remaining.size > 0 && progressed) {
-      progressed = false;
+    const tryPlaceFamilyAnchored = (): boolean => {
+      let placedAny = false;
       for (const contactId of Array.from(remaining)) {
         const placedParents = (parentsByChild.get(contactId) ?? [])
-          .map((parentId) => positions[parentId])
+          .map((parentId) => getOwnPosition(positions, parentId))
           .filter((point): point is NodePosition => Boolean(point));
         const placedChildren = (childrenByParent.get(contactId) ?? [])
-          .map((childId) => positions[childId])
+          .map((childId) => getOwnPosition(positions, childId))
           .filter((point): point is NodePosition => Boolean(point));
         const placedPartners = (partnersByContact.get(contactId) ?? [])
-          .map((partnerId) => positions[partnerId])
-          .filter((point): point is NodePosition => Boolean(point));
-        const placedNeighbors = (neighborsByContact.get(contactId) ?? [])
-          .map((neighborId) => positions[neighborId])
+          .map((partnerId) => getOwnPosition(positions, partnerId))
           .filter((point): point is NodePosition => Boolean(point));
 
         let targetX: number;
@@ -1142,9 +1153,6 @@ export function computeAutoPositions(
         } else if (placedPartners.length > 0) {
           targetY = placedPartners[0].y;
           targetX = placedPartners[0].x + PARTNER_HORIZONTAL_GAP;
-        } else if (placedNeighbors.length > 0) {
-          targetY = placedNeighbors[0].y;
-          targetX = placedNeighbors[0].x + SIBLING_HORIZONTAL_GAP;
         } else {
           continue;
         }
@@ -1153,8 +1161,41 @@ export function computeAutoPositions(
         positions[contactId] = spot;
         placedPoints.push(spot);
         remaining.delete(contactId);
-        progressed = true;
+        placedAny = true;
       }
+      return placedAny;
+    };
+
+    const tryPlaceGenericNeighbor = (): boolean => {
+      for (const contactId of Array.from(remaining)) {
+        const placedNeighbors = (neighborsByContact.get(contactId) ?? [])
+          .map((neighborId) => getOwnPosition(positions, neighborId))
+          .filter((point): point is NodePosition => Boolean(point));
+        if (placedNeighbors.length === 0) {
+          continue;
+        }
+        const spot = findClearSlotOnRow(
+          placedNeighbors[0].x + SIBLING_HORIZONTAL_GAP,
+          placedNeighbors[0].y,
+          placedPoints,
+        );
+        positions[contactId] = spot;
+        placedPoints.push(spot);
+        remaining.delete(contactId);
+        return true;
+      }
+      return false;
+    };
+
+    // Exhaust parent/child/partner placements before falling back to generic non-family neighbors.
+    while (remaining.size > 0) {
+      if (tryPlaceFamilyAnchored()) {
+        continue;
+      }
+      if (tryPlaceGenericNeighbor()) {
+        continue;
+      }
+      break;
     }
 
     for (const contactId of remaining) {
@@ -1166,7 +1207,7 @@ export function computeAutoPositions(
   }
 
   // Lay out isolated unpositioned contacts cleanly in rows without overlapping existing cards.
-  const unplacedIsolated = isolatedContactIds.filter((id) => !positions[id]);
+  const unplacedIsolated = isolatedContactIds.filter((id) => !hasOwnPosition(positions, id));
   if (unplacedIsolated.length > 0) {
     const startX =
       placedPoints.length > 0
@@ -1237,7 +1278,7 @@ export function computeTreeLayout(
   );
 
   const localLayout = layoutConnectedComponent(componentIds, componentEdges, rootContact.id);
-  const rootPosition = localLayout[rootContact.id] ?? { x: 0, y: 0 };
+  const rootPosition = getOwnPosition(localLayout, rootContact.id) ?? { x: 0, y: 0 };
   const shiftX = TREE_ROOT_CENTER_X - rootPosition.x;
   const shiftY = TREE_ROOT_CENTER_Y - rootPosition.y;
 
@@ -1449,10 +1490,10 @@ export function computeCoupleBranchGeometry(
   positions: NodePositionMap,
   selectedContactId?: string | null,
 ): CoupleBranchGeometry | null {
-  const positionA = positions[branch.partnerA];
-  const positionB = positions[branch.partnerB];
+  const positionA = getOwnPosition(positions, branch.partnerA);
+  const positionB = getOwnPosition(positions, branch.partnerB);
   const childPositions = branch.childIds
-    .map((childId) => positions[childId])
+    .map((childId) => getOwnPosition(positions, childId))
     .filter((position): position is NodePosition => Boolean(position));
 
   if (!positionA || !positionB || childPositions.length === 0) {
