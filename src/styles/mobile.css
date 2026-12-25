@@ -480,9 +480,13 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .toast-region {
+    inset: calc(64px + env(safe-area-inset-top, 0px)) 0 auto 0;
+  }
+
   [popover].undo-toast {
-    inset: auto 12px calc(72px + env(safe-area-inset-bottom, 0px)) 12px;
-    max-width: none;
+    inset: calc(64px + env(safe-area-inset-top, 0px)) 0 auto 0;
+    max-width: min(400px, calc(100vw - 24px));
   }
 
   .social-dialog {

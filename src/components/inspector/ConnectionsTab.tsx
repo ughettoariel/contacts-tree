@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import type { VerifiedSocialLink } from '../../adapters';
 import {
   formatContactDisplayName,
@@ -59,6 +59,7 @@ export function ConnectionsTab({
   const [newRelationKey, setNewRelationKey] = useState('friend');
   const [customFromLabel, setCustomFromLabel] = useState('');
   const [customToLabel, setCustomToLabel] = useState('');
+  const relationTypeSelectRef = useRef<HTMLSelectElement | null>(null);
 
   if (trackedContactId !== selectedContact.id) {
     setTrackedContactId(selectedContact.id);
@@ -127,7 +128,119 @@ export function ConnectionsTab({
 
   return (
     <div className="inspector-panel-body">
-      <section className="inspector-section" aria-labelledby={`${fieldIdPrefix}-links-heading`}>
+      {availableTargets.length > 0 ? (
+        <section
+          className="inspector-section"
+          aria-labelledby={`${fieldIdPrefix}-add-link-heading`}
+        >
+          <div className="tray-header">
+            <h3 id={`${fieldIdPrefix}-add-link-heading`} className="subsection-heading">
+              Agregar vínculo
+            </h3>
+            <button
+              type="button"
+              className="btn btn-compact"
+              aria-expanded={isAddLinkOpen}
+              onClick={() => setIsAddLinkOpen((open) => !open)}
+            >
+              {isAddLinkOpen ? 'Ocultar' : '+ Nuevo'}
+            </button>
+          </div>
+
+          {isAddLinkOpen ? (
+            <form className="inspector-form" onSubmit={handleAddRelationSubmit}>
+              <div className="form-field">
+                <label htmlFor={`${fieldIdPrefix}-target`} className="field-label">
+                  Contacto
+                </label>
+                <select
+                  id={`${fieldIdPrefix}-target`}
+                  className="field-input"
+                  value={newTargetId}
+                  onChange={(event) => {
+                    const nextTargetId = event.target.value;
+                    setNewTargetId(nextTargetId);
+                    if (nextTargetId) {
+                      relationTypeSelectRef.current?.focus();
+                    }
+                  }}
+                  required
+                >
+                  <option value="">Elegí un contacto</option>
+                  {availableTargets.map((candidate) => (
+                    <option key={candidate.id} value={candidate.id}>
+                      {formatContactDisplayName(candidate, homonymLabelsById)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-field">
+                <label htmlFor={`${fieldIdPrefix}-relation-type`} className="field-label">
+                  Tipo de vínculo
+                </label>
+                <select
+                  ref={relationTypeSelectRef}
+                  id={`${fieldIdPrefix}-relation-type`}
+                  className="field-input"
+                  value={newRelationKey}
+                  onChange={(event) => setNewRelationKey(event.target.value)}
+                >
+                  {RELATION_CATALOG.map((entry) => (
+                    <option key={entry.key} value={entry.key}>
+                      {entry.label}
+                    </option>
+                  ))}
+                  <option value="__custom__">Etiqueta personalizada</option>
+                </select>
+              </div>
+
+              {newRelationKey === '__custom__' ? (
+                <>
+                  <div className="form-field">
+                    <label htmlFor={`${fieldIdPrefix}-custom-from`} className="field-label">
+                      Etiqueta en {selectedContact.givenName || fullName}
+                    </label>
+                    <input
+                      id={`${fieldIdPrefix}-custom-from`}
+                      type="text"
+                      className="field-input"
+                      value={customFromLabel}
+                      onChange={(event) => setCustomFromLabel(event.target.value)}
+                      placeholder="Ej. Socio, Vecino, Padrino"
+                      required
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor={`${fieldIdPrefix}-custom-to`} className="field-label">
+                      Etiqueta inversa (opcional)
+                    </label>
+                    <input
+                      id={`${fieldIdPrefix}-custom-to`}
+                      type="text"
+                      className="field-input"
+                      value={customToLabel}
+                      onChange={(event) => setCustomToLabel(event.target.value)}
+                      placeholder="Ej. Socio, Vecino, Ahijado"
+                    />
+                  </div>
+                </>
+              ) : null}
+
+              <button type="submit" className="btn btn-primary btn-full">
+                Crear vínculo
+              </button>
+            </form>
+          ) : null}
+        </section>
+      ) : null}
+
+      <section
+        className={
+          availableTargets.length > 0 ? 'inspector-section inspector-divider' : 'inspector-section'
+        }
+        aria-labelledby={`${fieldIdPrefix}-links-heading`}
+      >
         <div className="inspector-section-head">
           <h3 id={`${fieldIdPrefix}-links-heading`} className="subsection-heading">
             Vínculos bidireccionales ({selectedBidirectionalLinks.length})
@@ -249,106 +362,6 @@ export function ConnectionsTab({
         onRemoveSocialLink={onRemoveSocialLink}
         onOpenSocialImporter={onOpenSocialImporter}
       />
-
-      {availableTargets.length > 0 ? (
-        <section
-          className="inspector-section inspector-divider"
-          aria-labelledby={`${fieldIdPrefix}-add-link-heading`}
-        >
-          <div className="tray-header">
-            <h3 id={`${fieldIdPrefix}-add-link-heading`} className="subsection-heading">
-              Agregar vínculo
-            </h3>
-            <button
-              type="button"
-              className="btn btn-compact"
-              aria-expanded={isAddLinkOpen}
-              onClick={() => setIsAddLinkOpen((open) => !open)}
-            >
-              {isAddLinkOpen ? 'Ocultar' : '+ Nuevo'}
-            </button>
-          </div>
-
-          {isAddLinkOpen ? (
-            <form className="inspector-form" onSubmit={handleAddRelationSubmit}>
-              <div className="form-field">
-                <label htmlFor={`${fieldIdPrefix}-target`} className="field-label">
-                  Contacto
-                </label>
-                <select
-                  id={`${fieldIdPrefix}-target`}
-                  className="field-input"
-                  value={newTargetId}
-                  onChange={(event) => setNewTargetId(event.target.value)}
-                  required
-                >
-                  <option value="">Elegí un contacto</option>
-                  {availableTargets.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {formatContactDisplayName(candidate, homonymLabelsById)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="form-field">
-                <label htmlFor={`${fieldIdPrefix}-relation-type`} className="field-label">
-                  Tipo de vínculo
-                </label>
-                <select
-                  id={`${fieldIdPrefix}-relation-type`}
-                  className="field-input"
-                  value={newRelationKey}
-                  onChange={(event) => setNewRelationKey(event.target.value)}
-                >
-                  {RELATION_CATALOG.map((entry) => (
-                    <option key={entry.key} value={entry.key}>
-                      {entry.label}
-                    </option>
-                  ))}
-                  <option value="__custom__">Etiqueta personalizada</option>
-                </select>
-              </div>
-
-              {newRelationKey === '__custom__' ? (
-                <>
-                  <div className="form-field">
-                    <label htmlFor={`${fieldIdPrefix}-custom-from`} className="field-label">
-                      Etiqueta en {selectedContact.givenName || fullName}
-                    </label>
-                    <input
-                      id={`${fieldIdPrefix}-custom-from`}
-                      type="text"
-                      className="field-input"
-                      value={customFromLabel}
-                      onChange={(event) => setCustomFromLabel(event.target.value)}
-                      placeholder="Ej. Socio, Vecino, Padrino"
-                      required
-                    />
-                  </div>
-                  <div className="form-field">
-                    <label htmlFor={`${fieldIdPrefix}-custom-to`} className="field-label">
-                      Etiqueta inversa (opcional)
-                    </label>
-                    <input
-                      id={`${fieldIdPrefix}-custom-to`}
-                      type="text"
-                      className="field-input"
-                      value={customToLabel}
-                      onChange={(event) => setCustomToLabel(event.target.value)}
-                      placeholder="Ej. Socio, Vecino, Ahijado"
-                    />
-                  </div>
-                </>
-              ) : null}
-
-              <button type="submit" className="btn btn-primary btn-full">
-                Crear vínculo
-              </button>
-            </form>
-          ) : null}
-        </section>
-      ) : null}
     </div>
   );
 }

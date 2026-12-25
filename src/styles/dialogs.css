@@ -1,25 +1,29 @@
 /* Undo Toast (Top Layer popover="manual" with graceful fallback) */
 .toast-region {
   position: fixed;
-  inset: auto 16px 16px auto;
+  inset: 64px 0 auto 0;
   z-index: 60;
+  display: flex;
+  justify-content: center;
+  padding-inline: 12px;
   pointer-events: none;
 }
 
 [popover].undo-toast {
   position: fixed;
-  inset: auto 16px 16px auto;
-  margin: 0;
-  padding: 10px 14px;
-  border-radius: 12px;
+  inset: 64px 0 auto 0;
+  margin: 0 auto;
+  width: fit-content;
+  max-width: min(400px, calc(100vw - 24px));
+  padding: 7px 12px;
+  border-radius: 10px;
   border: 1px solid #334155;
   background: #0f172a;
   color: #ffffff;
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
-  max-width: min(440px, calc(100vw - 32px));
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.24);
   pointer-events: auto;
   opacity: 0;
-  transform: translateY(8px);
+  transform: translateY(-6px);
   transition: opacity 180ms var(--ease), transform 180ms var(--ease), display 180ms var(--ease), overlay 180ms var(--ease);
   transition-behavior: allow-discrete;
 }
@@ -28,26 +32,27 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px 14px;
+  justify-content: center;
+  gap: 6px 10px;
   opacity: 1;
   transform: translateY(0);
 }
 
 .undo-toast-message {
-  font-size: 0.84rem;
-  line-height: 1.4;
+  font-size: 0.8125rem;
+  line-height: 1.35;
 }
 
 .undo-toast-actions {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .btn-toast-undo {
-  min-block-size: 32px;
-  padding: 4px 11px;
+  min-block-size: 28px;
+  padding: 3px 10px;
+  font-size: 0.78rem;
   border-color: #93c5fd;
   background: #1e3a8a;
   color: #ffffff;
@@ -57,10 +62,10 @@
   border: 0;
   background: transparent;
   color: #cbd5e1;
-  font-size: 0.8125rem;
+  font-size: 0.78rem;
   font-weight: 600;
-  min-block-size: 32px;
-  padding: 4px 8px;
+  min-block-size: 28px;
+  padding: 3px 6px;
   cursor: pointer;
 }
 
