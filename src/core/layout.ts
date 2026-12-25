@@ -2,6 +2,7 @@ import { buildRoundedOrthogonalPath } from './orthogonalPath';
 import {
   getRelationInfo,
   isChildFromParentLabel,
+  isContradictoryFamilyEdge,
   isInLawLabel,
   isParentFromChildLabel,
   isPartnerLabel,
@@ -58,6 +59,9 @@ function hasOwnPosition(positions: NodePositionMap, contactId: string): boolean 
 }
 
 function extractParentChildRelation(edge: RelationshipEdge): ParentChildLink | null {
+  if (isContradictoryFamilyEdge(edge)) {
+    return null;
+  }
   const fromPointsToChild =
     isChildFromParentLabel(edge.fromLabel) || isParentFromChildLabel(edge.toLabel);
   const toPointsToChild =
@@ -239,7 +243,10 @@ function assignGenerationLevels(
 
   // Unify partners onto the same generation row whenever doing so preserves the parent-child DAG.
   for (const edge of componentEdges) {
-    if (!isPartnerLabel(edge.fromLabel) && !isPartnerLabel(edge.toLabel)) {
+    if (
+      isContradictoryFamilyEdge(edge) ||
+      (!isPartnerLabel(edge.fromLabel) && !isPartnerLabel(edge.toLabel))
+    ) {
       continue;
     }
     const groupA = findGroup(edge.fromId);
@@ -523,6 +530,7 @@ function layoutConnectedComponent(
     addToMapList(allNeighbors, edge.fromId, edge.toId);
     addToMapList(allNeighbors, edge.toId, edge.fromId);
     if (
+      !isContradictoryFamilyEdge(edge) &&
       (isPartnerLabel(edge.fromLabel) || isPartnerLabel(edge.toLabel)) &&
       levelById.get(edge.fromId) === levelById.get(edge.toId)
     ) {
@@ -1111,7 +1119,10 @@ export function computeAutoPositions(
     for (const edge of componentEdges) {
       addToMapList(neighborsByContact, edge.fromId, edge.toId);
       addToMapList(neighborsByContact, edge.toId, edge.fromId);
-      if (isPartnerLabel(edge.fromLabel) || isPartnerLabel(edge.toLabel)) {
+      if (
+        !isContradictoryFamilyEdge(edge) &&
+        (isPartnerLabel(edge.fromLabel) || isPartnerLabel(edge.toLabel))
+      ) {
         addToMapList(partnersByContact, edge.fromId, edge.toId);
         addToMapList(partnersByContact, edge.toId, edge.fromId);
       }
@@ -1303,7 +1314,12 @@ export function getHiddenRedundantInferredEdgeIds(
   const visibleManualSiblingsByContact = new Map<string, Set<string>>();
 
   for (const edge of visibleEdges) {
-    if (!visibleIds.has(edge.fromId) || !visibleIds.has(edge.toId) || edge.fromId === edge.toId) {
+    if (
+      !visibleIds.has(edge.fromId) ||
+      !visibleIds.has(edge.toId) ||
+      edge.fromId === edge.toId ||
+      isContradictoryFamilyEdge(edge)
+    ) {
       continue;
     }
 
@@ -1414,7 +1430,9 @@ export function findCoupleBranches(
     (edge) =>
       visibleIds.has(edge.fromId) &&
       visibleIds.has(edge.toId) &&
-      (isPartnerLabel(edge.fromLabel) || isPartnerLabel(edge.toLabel)),
+      !isContradictoryFamilyEdge(edge) &&
+      isPartnerLabel(edge.fromLabel) &&
+      isPartnerLabel(edge.toLabel),
   );
 
   const childrenByParentId = new Map<string, Map<string, RelationshipEdge>>();

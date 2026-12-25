@@ -42,6 +42,7 @@ export interface DirectEdgeGeometry {
   fromName: string;
   toName: string;
   touchesSelected: boolean;
+  isContradictory: boolean;
 }
 
 export const MIN_SCALE = 0.32;

@@ -179,4 +179,23 @@ describe('computeFamilyLinkSuggestions', () => {
       computeFamilyLinkSuggestions([carlos, elena, martin], edgesWithoutFriend, dismissed),
     ).toHaveLength(0);
   });
+
+  it('excludes contradictory family edges from generating implied family suggestions', () => {
+    const carlos = makeContact('c-carlos', 'Carlos', 'Ríos', 'male');
+    const elena = makeContact('c-elena', 'Elena', 'Gómez', 'female');
+    const martin = makeContact('c-martin', 'Martín', 'Ríos', 'male');
+    const clara = makeContact('c-clara', 'Clara', 'Ríos', 'female');
+
+    const edges: RelationshipEdge[] = [
+      // Contradictory partner + parent edge between Carlos and Elena must not trigger co-parent suggestions
+      { id: 'e-conflict-1', fromId: 'c-carlos', toId: 'c-elena', fromLabel: 'Madre', toLabel: 'Cónyuge' },
+      // Valid parent -> child
+      { id: 'e-valid-child', fromId: 'c-carlos', toId: 'c-martin', fromLabel: 'Hijo', toLabel: 'father' },
+      // Contradictory sibling + parent edge between Martín and Clara must not trigger shared-parent suggestions
+      { id: 'e-conflict-2', fromId: 'c-martin', toId: 'c-clara', fromLabel: 'brother', toLabel: 'mother' },
+    ];
+
+    const suggestions = computeFamilyLinkSuggestions([carlos, elena, martin, clara], edges);
+    expect(suggestions).toHaveLength(0);
+  });
 });

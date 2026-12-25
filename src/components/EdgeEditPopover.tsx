@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   getContactFullName,
+  getContradictoryEdgeConflict,
   getInverseRelationKey,
   getRelationInfo,
   RELATION_CATALOG,
@@ -72,11 +73,28 @@ export function EdgeEditPopover({
   const toName = getContactFullName(toContact);
   const fromRoleInTo = getRelationInfo(toLabel).label;
   const toRoleInFrom = getRelationInfo(fromLabel).label;
+  const conflict = getContradictoryEdgeConflict({ fromLabel, toLabel });
   const resolvedToKey = getRelationInfo(toLabel).key;
   const matchedCatalogKey =
     RELATION_CATALOG.find(
       (entry) => entry.key.toLowerCase() === resolvedToKey.toLowerCase(),
     )?.key ?? '__custom__';
+
+  function handleAdoptFromSide() {
+    const keptFrom = fromLabel.trim() || edge.fromLabel;
+    const recomputedTo = getInverseRelationKey(keptFrom);
+    setFromLabel(keptFrom);
+    setToLabel(recomputedTo);
+    onUpdateEdge(edge.id, keptFrom, recomputedTo, { resolveGender: true });
+  }
+
+  function handleAdoptToSide() {
+    const keptTo = toLabel.trim() || edge.toLabel;
+    const recomputedFrom = getInverseRelationKey(keptTo);
+    setFromLabel(recomputedFrom);
+    setToLabel(keptTo);
+    onUpdateEdge(edge.id, recomputedFrom, keptTo, { resolveGender: true });
+  }
 
   function handlePresetChange(selectedKey: string) {
     if (selectedKey === '__custom__') {
@@ -132,6 +150,40 @@ export function EdgeEditPopover({
           Inverso: {toName} es {toRoleInFrom} de {fromName}
         </span>
       </div>
+
+      {conflict ? (
+        <div className="popover-conflict-banner" role="alert">
+          <p className="popover-conflict-title">Vínculo contradictorio</p>
+          <p className="popover-conflict-copy">
+            Un lado indica que {toName} es {toRoleInFrom} de {fromName}, pero el otro indica que{' '}
+            {fromName} es {fromRoleInTo} de {toName}. Elegí qué lado querés dejar o eliminá el
+            vínculo.
+          </p>
+          <div className="popover-conflict-actions">
+            <button
+              type="button"
+              className="btn btn-compact popover-conflict-btn"
+              onClick={handleAdoptFromSide}
+            >
+              Dejar: {toName} es {toRoleInFrom} de {fromName}
+            </button>
+            <button
+              type="button"
+              className="btn btn-compact popover-conflict-btn"
+              onClick={handleAdoptToSide}
+            >
+              Dejar: {fromName} es {fromRoleInTo} de {toName}
+            </button>
+            <button
+              type="button"
+              className="btn btn-compact btn-danger popover-conflict-btn"
+              onClick={() => onDeleteEdge(edge.id)}
+            >
+              Eliminar vínculo
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {edge.origin === 'inferred' ? (
         <p className="popover-inferred-note">

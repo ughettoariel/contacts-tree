@@ -2,6 +2,7 @@ import { getContactFullName } from './graph';
 import {
   getRelationInfo,
   isChildFromParentLabel,
+  isContradictoryFamilyEdge,
   isParentFromChildLabel,
   isPartnerLabel,
   isSiblingLabel,
@@ -98,6 +99,9 @@ export function computeFamilyLinkSuggestions(
 
   for (const edge of validEdges) {
     blockedPairKeys.add(makeFamilySuggestionPairKey(edge.fromId, edge.toId));
+    if (isContradictoryFamilyEdge(edge)) {
+      continue;
+    }
 
     const parentChild = extractParentChild(edge);
     if (parentChild) {

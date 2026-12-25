@@ -2,6 +2,19 @@ import type { ContactGender, EdgeOrigin, RelationCatalogEntry, RelationshipEdge 
 
 export type GenderedFamilyRole = 'parent' | 'child' | 'sibling' | 'inLaw';
 
+export type ContradictoryFamilyEdgeKind =
+  | 'partner-parent-child'
+  | 'partner-sibling'
+  | 'parent-parent'
+  | 'child-child'
+  | 'parent-child-sibling';
+
+export interface ContradictoryEdgeConflict {
+  kind: ContradictoryFamilyEdgeKind;
+  fromLabel: string;
+  toLabel: string;
+}
+
 export const RELATION_CATALOG: readonly RelationCatalogEntry[] = [
   { key: 'spouse', label: 'Cónyuge', defaultInverse: 'spouse', category: 'partner' },
   { key: 'partner', label: 'Pareja', defaultInverse: 'partner', category: 'partner' },
@@ -88,9 +101,10 @@ const RELATION_KEY_ALIASES = new Map<string, string>([
 export function getRelationInfo(key: string | null | undefined): RelationCatalogEntry {
   const normalizedKey = String(key ?? '').trim();
   const lookupKey = RELATION_KEY_ALIASES.get(normalizedKey.toLowerCase()) ?? normalizedKey;
-  const match = RELATION_CATALOG.find(
-    (entry) => entry.key.toLowerCase() === lookupKey.toLowerCase(),
-  );
+  const loweredLookup = lookupKey.toLowerCase();
+  const match =
+    RELATION_CATALOG.find((entry) => entry.key.toLowerCase() === loweredLookup) ??
+    RELATION_CATALOG.find((entry) => entry.label.toLowerCase() === loweredLookup);
   if (match) {
     return match;
   }
@@ -191,6 +205,73 @@ export function getGenderedFamilyRole(key: string | null | undefined): GenderedF
 
 export function isFamilyInferenceRelationLabel(key: string | null | undefined): boolean {
   return getGenderedFamilyRole(key) !== null || isPartnerLabel(key);
+}
+
+type ConflictFamilyRole = 'partner' | 'parent' | 'child' | 'sibling';
+
+function getConflictFamilyRole(key: string | null | undefined): ConflictFamilyRole | null {
+  if (isPartnerLabel(key)) {
+    return 'partner';
+  }
+  if (isParentFromChildLabel(key)) {
+    return 'parent';
+  }
+  if (isChildFromParentLabel(key)) {
+    return 'child';
+  }
+  if (isSiblingLabel(key)) {
+    return 'sibling';
+  }
+  return null;
+}
+
+export function getContradictoryEdgeConflict(
+  edge: Pick<RelationshipEdge, 'fromLabel' | 'toLabel'>,
+): ContradictoryEdgeConflict | null {
+  const fromRole = getConflictFamilyRole(edge.fromLabel);
+  const toRole = getConflictFamilyRole(edge.toLabel);
+
+  if (fromRole === null || toRole === null) {
+    return null;
+  }
+
+  let kind: ContradictoryFamilyEdgeKind | null = null;
+  if (
+    (fromRole === 'partner' && (toRole === 'parent' || toRole === 'child')) ||
+    (toRole === 'partner' && (fromRole === 'parent' || fromRole === 'child'))
+  ) {
+    kind = 'partner-parent-child';
+  } else if (
+    (fromRole === 'partner' && toRole === 'sibling') ||
+    (toRole === 'partner' && fromRole === 'sibling')
+  ) {
+    kind = 'partner-sibling';
+  } else if (fromRole === 'parent' && toRole === 'parent') {
+    kind = 'parent-parent';
+  } else if (fromRole === 'child' && toRole === 'child') {
+    kind = 'child-child';
+  } else if (
+    (fromRole === 'sibling' && (toRole === 'parent' || toRole === 'child')) ||
+    (toRole === 'sibling' && (fromRole === 'parent' || fromRole === 'child'))
+  ) {
+    kind = 'parent-child-sibling';
+  }
+
+  if (!kind) {
+    return null;
+  }
+
+  return {
+    kind,
+    fromLabel: edge.fromLabel,
+    toLabel: edge.toLabel,
+  };
+}
+
+export function isContradictoryFamilyEdge(
+  edge: Pick<RelationshipEdge, 'fromLabel' | 'toLabel'>,
+): boolean {
+  return getContradictoryEdgeConflict(edge) !== null;
 }
 
 export function resolveGenderedFamilyLabel(

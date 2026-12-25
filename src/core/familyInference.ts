@@ -1,6 +1,7 @@
 import {
   getGenderedFamilyRole,
   isChildFromParentLabel,
+  isContradictoryFamilyEdge,
   isParentFromChildLabel,
   isPartnerLabel,
   isSiblingLabel,
@@ -104,6 +105,9 @@ export function reconcileInferredFamilyEdges(
   };
 
   for (const edge of manualEdges) {
+    if (isContradictoryFamilyEdge(edge)) {
+      continue;
+    }
     const parentChild = extractParentChildRelation(edge);
     if (parentChild) {
       let children = childrenByParent.get(parentChild.parentId);

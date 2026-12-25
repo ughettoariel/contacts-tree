@@ -2,6 +2,7 @@ import {
   buildRoundedOrthogonalPath,
   getContactFullName,
   getRelationInfo,
+  isContradictoryFamilyEdge,
   samplePolylineAtFraction,
   simplifyOrthogonalPolyline,
   type Contact,
@@ -447,9 +448,13 @@ export function routeDirectEdges({
       continue;
     }
 
+    const isContradictory = isContradictoryFamilyEdge(edge);
     const activeLabel = selectedContactId === edge.toId ? edge.toLabel : edge.fromLabel;
     const relationInfo = getRelationInfo(activeLabel);
-    const pillHalfWidth = estimatePillHalfWidth(relationInfo.label);
+    const relationLabel = isContradictory
+      ? `${getRelationInfo(edge.fromLabel).label} / ${getRelationInfo(edge.toLabel).label}`
+      : relationInfo.label;
+    const pillHalfWidth = estimatePillHalfWidth(relationLabel) + (isContradictory ? 10 : 0);
 
     const obstacleRects = allCardRects.filter(
       (rect) => rect !== cardRectsById.get(edge.fromId) && rect !== cardRectsById.get(edge.toId),
@@ -516,12 +521,13 @@ export function routeDirectEdges({
       edge,
       pathData: chosen.pathData,
       labelPoint: finalLabelPoint,
-      relationLabel: relationInfo.label,
+      relationLabel,
       relationCategory: relationInfo.category,
-      strokeColor: EDGE_COLORS[relationInfo.category],
+      strokeColor: isContradictory ? '#b91c1c' : EDGE_COLORS[relationInfo.category],
       fromName: getContactFullName(allContactsById.get(edge.fromId)),
       toName: getContactFullName(allContactsById.get(edge.toId)),
       touchesSelected,
+      isContradictory,
     });
   }
 
