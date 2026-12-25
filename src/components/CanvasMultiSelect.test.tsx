@@ -360,11 +360,25 @@ describe('Canvas multi-card selection and group drag', () => {
     const viewport = canvas.querySelector<HTMLDivElement>('.canvas-viewport')!;
     const initialZoom = Number(viewport.getAttribute('data-zoom-percent'));
 
-    dispatchPointer(viewport, 'pointerdown', { pointerId: 21, clientX: 200, clientY: 200 });
+    dispatchPointer(viewport, 'pointerdown', {
+      pointerId: 21,
+      shiftKey: true,
+      clientX: 200,
+      clientY: 200,
+    });
+    dispatchPointer(viewport, 'pointermove', {
+      pointerId: 21,
+      shiftKey: true,
+      clientX: 240,
+      clientY: 230,
+    });
+    expect(screen.getByTestId('canvas-marquee-box')).toBeInTheDocument();
+
     dispatchPointer(viewport, 'pointerdown', { pointerId: 22, clientX: 300, clientY: 200 });
+    expect(screen.queryByTestId('canvas-marquee-box')).not.toBeInTheDocument();
     dispatchPointer(viewport, 'pointermove', { pointerId: 22, clientX: 420, clientY: 200 });
     dispatchPointer(viewport, 'pointerup', { pointerId: 22, clientX: 420, clientY: 200 });
-    dispatchPointer(viewport, 'pointerup', { pointerId: 21, clientX: 200, clientY: 200 });
+    dispatchPointer(viewport, 'pointerup', { pointerId: 21, clientX: 240, clientY: 230 });
 
     const zoomedPercent = Number(viewport.getAttribute('data-zoom-percent'));
     expect(zoomedPercent).toBeGreaterThan(initialZoom);

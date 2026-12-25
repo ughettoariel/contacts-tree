@@ -111,6 +111,7 @@ export function useCanvasInteraction({
   const [draggingNodeIds, setDraggingNodeIds] = useState<ReadonlySet<string>>(EMPTY_ID_SET);
   const [wireDrag, setWireDrag] = useState<WireDragState | null>(null);
   const [rawMultiSelectedIds, setRawMultiSelectedIds] = useState<ReadonlySet<string>>(EMPTY_ID_SET);
+  const [marqueePreviewIds, setMarqueePreviewIds] = useState<ReadonlySet<string>>(EMPTY_ID_SET);
   const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
 
   const visibleContactIdSet = useMemo(
@@ -119,7 +120,7 @@ export function useCanvasInteraction({
   );
 
   const multiSelectedIds = useMemo<ReadonlySet<string>>(() => {
-    if (rawMultiSelectedIds.size === 0) {
+    if (rawMultiSelectedIds.size < 2) {
       return EMPTY_ID_SET;
     }
     const pruned = new Set<string>();
@@ -128,7 +129,7 @@ export function useCanvasInteraction({
         pruned.add(id);
       }
     }
-    return pruned.size > 0 ? pruned : EMPTY_ID_SET;
+    return pruned.size >= 2 ? pruned : EMPTY_ID_SET;
   }, [rawMultiSelectedIds, visibleContactIdSet]);
 
   const panGestureRef = useRef<{
@@ -191,6 +192,7 @@ export function useCanvasInteraction({
 
   useEffect(() => {
     setRawMultiSelectedIds(EMPTY_ID_SET);
+    setMarqueePreviewIds(EMPTY_ID_SET);
     setMarqueeRect(null);
   }, [datasetNonce, layoutMode]);
 
@@ -224,6 +226,7 @@ export function useCanvasInteraction({
       }
       if (marqueeGestureRef.current && marqueeGestureRef.current.pointerId === event.pointerId) {
         marqueeGestureRef.current = null;
+        setMarqueePreviewIds(EMPTY_ID_SET);
         setMarqueeRect(null);
       }
       if (nodeDragRef.current && nodeDragRef.current.pointerId === event.pointerId) {
@@ -244,6 +247,7 @@ export function useCanvasInteraction({
       nodeDragRef.current = null;
       wireGestureRef.current = null;
       setIsPanning(false);
+      setMarqueePreviewIds(EMPTY_ID_SET);
       setMarqueeRect(null);
       setDraggingNodeIds(EMPTY_ID_SET);
       setWireDrag(null);
@@ -363,6 +367,7 @@ export function useCanvasInteraction({
       nodeDragRef.current = null;
       wireGestureRef.current = null;
       setIsPanning(false);
+      setMarqueePreviewIds(EMPTY_ID_SET);
       setMarqueeRect(null);
       setDraggingNodeIds(EMPTY_ID_SET);
       setWireDrag(null);
@@ -449,7 +454,7 @@ export function useCanvasInteraction({
           event.clientX,
           event.clientY,
         );
-        setRawMultiSelectedIds(matchedIds.length > 0 ? new Set(matchedIds) : EMPTY_ID_SET);
+        setMarqueePreviewIds(matchedIds.length > 0 ? new Set(matchedIds) : EMPTY_ID_SET);
       }
       return;
     }
@@ -564,6 +569,7 @@ export function useCanvasInteraction({
     if (marqueeGestureRef.current && marqueeGestureRef.current.pointerId === event.pointerId) {
       const marquee = marqueeGestureRef.current;
       marqueeGestureRef.current = null;
+      setMarqueePreviewIds(EMPTY_ID_SET);
       setMarqueeRect(null);
       if (!isCancelled && marquee.hasMoved) {
         const matchedIds = findCardIdsInClientMarquee(
@@ -781,6 +787,7 @@ export function useCanvasInteraction({
     isPanning,
     draggingNodeIds,
     multiSelectedIds,
+    marqueePreviewIds,
     marqueeRect,
     clearMultiSelection,
     trayDropTargetId: trayAndPopovers.trayDropTargetId,

@@ -154,6 +154,10 @@ export const TreeCanvas = memo(function TreeCanvas({
     [coupleTopology.consumedEdgeIds, edges, hiddenInferredEdgeIds],
   );
 
+  const activeMultiSelectedIds = interaction.marqueeRect
+    ? interaction.marqueePreviewIds
+    : interaction.multiSelectedIds;
+
   const directEdgeGeometries = useMemo<DirectEdgeGeometry[]>(() => {
     const items: DirectEdgeGeometry[] = [];
     for (const edge of directEdges) {
@@ -178,8 +182,8 @@ export const TreeCanvas = memo(function TreeCanvas({
       const touchesSelected = Boolean(
         (selectedContactId &&
           (edge.fromId === selectedContactId || edge.toId === selectedContactId)) ||
-          interaction.multiSelectedIds.has(edge.fromId) ||
-          interaction.multiSelectedIds.has(edge.toId),
+          activeMultiSelectedIds.has(edge.fromId) ||
+          activeMultiSelectedIds.has(edge.toId),
       );
 
       items.push({
@@ -195,7 +199,7 @@ export const TreeCanvas = memo(function TreeCanvas({
       });
     }
     return items;
-  }, [allContactsById, directEdges, interaction.multiSelectedIds, positions, selectedContactId]);
+  }, [activeMultiSelectedIds, allContactsById, directEdges, positions, selectedContactId]);
 
   const selectedContact = allContactsById.get(selectedContactId) ?? null;
   const activeEditEdge = interaction.activeEdgeEdit
@@ -294,7 +298,7 @@ export const TreeCanvas = memo(function TreeCanvas({
               allContactsById={allContactsById}
               positions={positions}
               selectedContactId={selectedContactId}
-              multiSelectedIds={interaction.multiSelectedIds}
+              multiSelectedIds={activeMultiSelectedIds}
               activeEdgeEditId={activeEdgeEditId}
               wireDrag={interaction.wireDrag}
               coupleGeometries={coupleGeometries}
@@ -305,7 +309,7 @@ export const TreeCanvas = memo(function TreeCanvas({
               visibleContacts={visibleContacts}
               positions={positions}
               selectedContactId={selectedContactId}
-              multiSelectedIds={interaction.multiSelectedIds}
+              multiSelectedIds={activeMultiSelectedIds}
               matchingIds={matchingIds}
               pendingContactIds={pendingContactIds}
               trayDropTargetId={interaction.trayDropTargetId}
