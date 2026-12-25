@@ -5,6 +5,7 @@ import type { PendingGenderPrompt } from '../hooks/useGraphUndoHistory';
 import type { CapturedBulkListPayload, CapturedProfilePayload } from '../integrations';
 import type { ParsedSocialProfile, SocialMatchSuggestion } from '../social/types';
 import type { BulkCaptureApplySelection } from './ExtensionCapturePanel';
+import { DisconnectConfirmDialog } from './DisconnectConfirmDialog';
 import { GenderPromptDialog } from './GenderPromptDialog';
 import { LazyExtensionCapturePanel, LazySocialImportDialog } from './modalLoaders';
 import { ResyncConfirmDialog } from './ResyncConfirmDialog';
@@ -28,11 +29,14 @@ interface WorkspaceModalsProps {
   pendingSocialSuggestions: readonly SocialMatchSuggestion[];
   pendingGenderPrompt: PendingGenderPrompt | null;
   isResyncConfirmOpen: boolean;
+  isDisconnectConfirmOpen: boolean;
   pendingDiffsCount: number;
   isResyncBusy: boolean;
   toast: ToastNotice | null;
   statusMessage: string;
   onCancelResyncConfirm: () => void;
+  onCancelDisconnectConfirm: () => void;
+  onConfirmDisconnect: () => void;
   onConfirmPushThenResync: () => void;
   onConfirmResyncAnyway: () => void;
   onApplyGenderSelections: (
@@ -76,11 +80,14 @@ export function WorkspaceModals({
   pendingSocialSuggestions,
   pendingGenderPrompt,
   isResyncConfirmOpen,
+  isDisconnectConfirmOpen,
   pendingDiffsCount,
   isResyncBusy,
   toast,
   statusMessage,
   onCancelResyncConfirm,
+  onCancelDisconnectConfirm,
+  onConfirmDisconnect,
   onConfirmPushThenResync,
   onConfirmResyncAnyway,
   onApplyGenderSelections,
@@ -163,6 +170,13 @@ export function WorkspaceModals({
         onCancel={onCancelResyncConfirm}
         onPushFirst={onConfirmPushThenResync}
         onResyncAnyway={onConfirmResyncAnyway}
+      />
+
+      <DisconnectConfirmDialog
+        isOpen={isDisconnectConfirmOpen}
+        pendingDiffsCount={pendingDiffsCount}
+        onCancel={onCancelDisconnectConfirm}
+        onConfirmDisconnect={onConfirmDisconnect}
       />
 
       <UndoToast toast={toast} onDismiss={onDismissToast} />
