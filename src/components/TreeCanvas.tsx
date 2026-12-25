@@ -7,6 +7,7 @@ import {
   isContradictoryFamilyEdge,
   type AmbiguousRelationItem,
   type Contact,
+  type CreateEdgeOptions,
   type FamilyLinkSuggestion,
   type NodePosition,
   type NodePositionMap,
@@ -55,7 +56,13 @@ interface TreeCanvasProps {
   onMoveNodeEnd?: (contactId: string, position: NodePosition) => void;
   onMoveNodes?: (positions: NodePositionMap) => void;
   onMoveNodesEnd?: (positions: NodePositionMap, previousPositions: NodePositionMap) => void;
-  onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
+  onCreateEdge: (
+    fromId: string,
+    toId: string,
+    fromLabel: string,
+    toLabel: string,
+    options?: CreateEdgeOptions,
+  ) => void;
   onUpdateEdge: (
     edgeId: string,
     fromLabel: string,
@@ -344,11 +351,13 @@ export const TreeCanvas = memo(function TreeCanvas({
         <RelationshipPopover
           fromContact={pendingFromContact}
           toContact={pendingToContact}
+          allContactsById={allContactsById}
+          edges={edges}
           homonymLabelsById={homonymLabelsById}
           anchorX={interaction.worldToStageClamped(interaction.pendingConnection.anchorWorld).x}
           anchorY={interaction.worldToStageClamped(interaction.pendingConnection.anchorWorld).y}
-          onCreateRelation={(fromLabel, toLabel) => {
-            onCreateEdge(pendingFromContact.id, pendingToContact.id, fromLabel, toLabel);
+          onCreateRelation={(fromLabel, toLabel, options) => {
+            onCreateEdge(pendingFromContact.id, pendingToContact.id, fromLabel, toLabel, options);
             interaction.setPendingConnection(null);
           }}
           onClose={() => interaction.setPendingConnection(null)}

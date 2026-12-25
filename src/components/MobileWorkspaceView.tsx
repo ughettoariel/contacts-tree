@@ -3,6 +3,7 @@ import type { VerifiedSocialLink } from '../adapters';
 import type {
   AmbiguousRelationItem,
   Contact,
+  CreateEdgeOptions,
   FamilyLinkSuggestion,
   NodePosition,
   NodePositionMap,
@@ -79,7 +80,13 @@ interface MobileWorkspaceViewProps {
   onDismissFamilySuggestion: (pairKey: string) => void;
   onResolveAmbiguousRelation: (item: AmbiguousRelationItem, candidateContactId: string) => void;
   onDismissAmbiguousRelation: (itemId: string) => void;
-  onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
+  onCreateEdge: (
+    fromId: string,
+    toId: string,
+    fromLabel: string,
+    toLabel: string,
+    options?: CreateEdgeOptions,
+  ) => void;
   onUpdateEdge: (
     edgeId: string,
     fromLabel: string,

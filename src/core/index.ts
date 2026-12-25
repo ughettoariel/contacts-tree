@@ -4,7 +4,9 @@ export {
 } from './familyInference';
 export {
   computeFamilyLinkSuggestions,
+  findEligibleCoParentPartners,
   makeFamilySuggestionPairKey,
+  type CoParentPartnerCandidate,
   type FamilyLinkSuggestion,
   type FamilySuggestionRule,
 } from './familySuggestions';
@@ -73,6 +75,7 @@ export {
   type GenderedFamilyRole,
 } from './relations';
 export type {
+  AdditionalEdgeInput,
   AmbiguousRelationItem,
   Contact,
   ContactFieldValue,
@@ -82,6 +85,7 @@ export type {
   CoupleBranch,
   CoupleBranchesResult,
   CoupleBranchGeometry,
+  CreateEdgeOptions,
   EdgeOrigin,
   NodePosition,
   NodePositionMap,

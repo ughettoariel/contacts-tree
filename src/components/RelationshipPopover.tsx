@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
+  findEligibleCoParentPartners,
   formatContactDisplayName,
   getContactFullName,
   getInverseRelationKey,
@@ -7,15 +8,20 @@ import {
   RELATION_CATALOG,
   resolveGenderedEdgeLabels,
   type Contact,
+  type CreateEdgeOptions,
+  type RelationshipEdge,
 } from '../core';
+import { CoParentCheckboxList } from './CoParentCheckboxList';
 
 interface RelationshipPopoverProps {
   fromContact: Contact;
   toContact: Contact;
+  allContactsById?: ReadonlyMap<string, Contact>;
+  edges?: readonly RelationshipEdge[];
   homonymLabelsById?: ReadonlyMap<string, string>;
   anchorX: number;
   anchorY: number;
-  onCreateRelation: (fromLabel: string, toLabel: string) => void;
+  onCreateRelation: (fromLabel: string, toLabel: string, options?: CreateEdgeOptions) => void;
   onClose: () => void;
 }
 
@@ -26,6 +32,8 @@ const QUICK_PRESETS = RELATION_CATALOG.filter(
 export function RelationshipPopover({
   fromContact,
   toContact,
+  allContactsById,
+  edges,
   homonymLabelsById,
   anchorX,
   anchorY,
@@ -34,6 +42,13 @@ export function RelationshipPopover({
 }: RelationshipPopoverProps) {
   const [isInverted, setIsInverted] = useState(false);
   const [hoveredPresetKey, setHoveredPresetKey] = useState<string | null>(null);
+  const [selectedPreset, setSelectedPreset] = useState<{
+    key: string;
+    defaultInverse: string;
+  } | null>(null);
+  const [uncheckedPartnerIds, setUncheckedPartnerIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [customFromLabel, setCustomFromLabel] = useState('');
   const [customToLabel, setCustomToLabel] = useState('');
@@ -70,8 +85,9 @@ export function RelationshipPopover({
   const subjectShortName = subjectContact.givenName || getContactFullName(subjectContact);
   const objectShortName = objectContact.givenName || getContactFullName(objectContact);
 
-  const previewPreset = hoveredPresetKey
-    ? QUICK_PRESETS.find((entry) => entry.key === hoveredPresetKey) ?? null
+  const activePreviewKey = hoveredPresetKey ?? selectedPreset?.key ?? null;
+  const previewPreset = activePreviewKey
+    ? QUICK_PRESETS.find((entry) => entry.key === activePreviewKey) ?? null
     : null;
 
   const previewSummary = (() => {
@@ -101,12 +117,89 @@ export function RelationshipPopover({
     };
   })();
 
+  const selectedPresetCandidates = useMemo(() => {
+    if (!selectedPreset || !allContactsById || !edges) {
+      return [];
+    }
+    const rawFromLabel = isInverted ? selectedPreset.key : selectedPreset.defaultInverse;
+    return findEligibleCoParentPartners(
+      fromContact.id,
+      toContact.id,
+      rawFromLabel,
+      allContactsById,
+      edges,
+    );
+  }, [allContactsById, edges, fromContact.id, isInverted, selectedPreset, toContact.id]);
+
+  const customCandidates = useMemo(() => {
+    const trimmedFrom = customFromLabel.trim();
+    if (!showCustomForm || !trimmedFrom || !allContactsById || !edges) {
+      return [];
+    }
+    return findEligibleCoParentPartners(
+      fromContact.id,
+      toContact.id,
+      trimmedFrom,
+      allContactsById,
+      edges,
+    );
+  }, [allContactsById, customFromLabel, edges, fromContact.id, showCustomForm, toContact.id]);
+
+  function handleToggleCoParent(partnerId: string) {
+    setUncheckedPartnerIds((current) => {
+      const next = new Set(current);
+      if (next.has(partnerId)) {
+        next.delete(partnerId);
+      } else {
+        next.add(partnerId);
+      }
+      return next;
+    });
+  }
+
   function handleSelectPreset(entryKey: string, defaultInverse: string) {
     // fromLabel is stored on fromContact (describing toContact); toLabel is stored on toContact (describing fromContact).
-    if (isInverted) {
-      onCreateRelation(entryKey, defaultInverse);
+    const rawFromLabel = isInverted ? entryKey : defaultInverse;
+    const rawToLabel = isInverted ? defaultInverse : entryKey;
+    const candidates =
+      allContactsById && edges
+        ? findEligibleCoParentPartners(
+            fromContact.id,
+            toContact.id,
+            rawFromLabel,
+            allContactsById,
+            edges,
+          )
+        : [];
+
+    if (candidates.length > 0) {
+      setSelectedPreset({ key: entryKey, defaultInverse });
+      setUncheckedPartnerIds(new Set());
+      setShowCustomForm(false);
+      return;
+    }
+
+    onCreateRelation(rawFromLabel, rawToLabel);
+  }
+
+  function handleConfirmSelectedPreset() {
+    if (!selectedPreset) {
+      return;
+    }
+    const rawFromLabel = isInverted ? selectedPreset.key : selectedPreset.defaultInverse;
+    const rawToLabel = isInverted ? selectedPreset.defaultInverse : selectedPreset.key;
+    const additionalEdges = selectedPresetCandidates
+      .filter((candidate) => !uncheckedPartnerIds.has(candidate.partnerId))
+      .map((candidate) => ({
+        fromId: candidate.fromId,
+        toId: candidate.toId,
+        fromLabel: candidate.fromLabel,
+        toLabel: candidate.toLabel,
+      }));
+    if (additionalEdges.length > 0) {
+      onCreateRelation(rawFromLabel, rawToLabel, { additionalEdges });
     } else {
-      onCreateRelation(defaultInverse, entryKey);
+      onCreateRelation(rawFromLabel, rawToLabel);
     }
   }
 
@@ -117,7 +210,19 @@ export function RelationshipPopover({
       return;
     }
     const trimmedTo = customToLabel.trim() || getInverseRelationKey(trimmedFrom);
-    onCreateRelation(trimmedFrom, trimmedTo);
+    const additionalEdges = customCandidates
+      .filter((candidate) => !uncheckedPartnerIds.has(candidate.partnerId))
+      .map((candidate) => ({
+        fromId: candidate.fromId,
+        toId: candidate.toId,
+        fromLabel: candidate.fromLabel,
+        toLabel: candidate.toLabel,
+      }));
+    if (additionalEdges.length > 0) {
+      onCreateRelation(trimmedFrom, trimmedTo, { additionalEdges });
+    } else {
+      onCreateRelation(trimmedFrom, trimmedTo);
+    }
   }
 
   return (
@@ -144,7 +249,10 @@ export function RelationshipPopover({
               type="button"
               className="btn btn-compact"
               aria-pressed={isInverted}
-              onClick={() => setIsInverted((current) => !current)}
+              onClick={() => {
+                setIsInverted((current) => !current);
+                setUncheckedPartnerIds(new Set());
+              }}
             >
               Invertir
             </button>
@@ -166,26 +274,52 @@ export function RelationshipPopover({
       </div>
 
       <div className="preset-grid" onMouseLeave={() => setHoveredPresetKey(null)}>
-        {QUICK_PRESETS.map((entry) => (
-          <button
-            key={entry.key}
-            type="button"
-            className="preset-btn"
-            onMouseEnter={() => setHoveredPresetKey(entry.key)}
-            onFocus={() => setHoveredPresetKey(entry.key)}
-            onClick={() => handleSelectPreset(entry.key, entry.defaultInverse)}
-          >
-            {entry.label}
-          </button>
-        ))}
+        {QUICK_PRESETS.map((entry) => {
+          const isSelected = selectedPreset?.key === entry.key;
+          return (
+            <button
+              key={entry.key}
+              type="button"
+              className={isSelected ? 'preset-btn is-selected' : 'preset-btn'}
+              aria-pressed={selectedPreset ? isSelected : undefined}
+              onMouseEnter={() => setHoveredPresetKey(entry.key)}
+              onFocus={() => setHoveredPresetKey(entry.key)}
+              onClick={() => handleSelectPreset(entry.key, entry.defaultInverse)}
+            >
+              {entry.label}
+            </button>
+          );
+        })}
       </div>
+
+      {selectedPreset ? (
+        <div className="coparent-confirm-box">
+          <CoParentCheckboxList
+            candidates={selectedPresetCandidates}
+            uncheckedPartnerIds={uncheckedPartnerIds}
+            homonymLabelsById={homonymLabelsById}
+            onTogglePartner={handleToggleCoParent}
+          />
+          <button
+            type="button"
+            className="btn btn-primary btn-full"
+            onClick={handleConfirmSelectedPreset}
+          >
+            Crear vínculo
+          </button>
+        </div>
+      ) : null}
 
       <div className="popover-footer-toggle">
         <button
           type="button"
           className="btn btn-compact btn-full"
           aria-expanded={showCustomForm}
-          onClick={() => setShowCustomForm((previous) => !previous)}
+          onClick={() => {
+            setShowCustomForm((previous) => !previous);
+            setSelectedPreset(null);
+            setUncheckedPartnerIds(new Set());
+          }}
         >
           {showCustomForm ? 'Ocultar etiqueta personalizada' : 'Etiqueta personalizada'}
         </button>
@@ -220,6 +354,12 @@ export function RelationshipPopover({
               placeholder="Ej. Ahijado, Socio, Vecino"
             />
           </div>
+          <CoParentCheckboxList
+            candidates={customCandidates}
+            uncheckedPartnerIds={uncheckedPartnerIds}
+            homonymLabelsById={homonymLabelsById}
+            onTogglePartner={handleToggleCoParent}
+          />
           <button type="submit" className="btn btn-primary btn-full">
             Crear vínculo
           </button>

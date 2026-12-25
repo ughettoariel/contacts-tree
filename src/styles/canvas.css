@@ -584,10 +584,50 @@
   transition: border-color 140ms var(--ease), background-color 140ms var(--ease), transform 100ms var(--ease-press);
 }
 
-.preset-btn:active {
-  transform: scale(0.97);
+.preset-btn:active,
+.preset-btn.is-selected {
   background: var(--accent-tint);
   border-color: var(--accent);
+  color: var(--accent);
+}
+
+.preset-btn:active {
+  transform: scale(0.97);
+}
+
+.coparent-confirm-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.coparent-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+}
+
+.coparent-checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.coparent-checkbox-row input[type='checkbox'] {
+  margin-top: 2px;
+  inline-size: 16px;
+  block-size: 16px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .popover-custom-form {

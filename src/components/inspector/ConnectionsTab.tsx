@@ -1,15 +1,18 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import type { VerifiedSocialLink } from '../../adapters';
 import {
+  findEligibleCoParentPartners,
   formatContactDisplayName,
   getContactFullName,
   getInverseRelationKey,
   getRelationInfo,
   RELATION_CATALOG,
   type Contact,
+  type CreateEdgeOptions,
   type RelationshipEdge,
 } from '../../core';
 import { ContactAvatar } from '../ContactAvatar';
+import { CoParentCheckboxList } from '../CoParentCheckboxList';
 import { SwipeActionCard } from '../mobile/SwipeActionCard';
 import { SwipeActionGroup } from '../mobile/SwipeActionGroup';
 import { useIsMobileViewport } from '../useIsMobileViewport';
@@ -26,7 +29,13 @@ interface ConnectionsTabProps {
   socialLinks: readonly VerifiedSocialLink[];
   isMobileLayout?: boolean;
   onSelectContact: (contactId: string) => void;
-  onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
+  onCreateEdge: (
+    fromId: string,
+    toId: string,
+    fromLabel: string,
+    toLabel: string,
+    options?: CreateEdgeOptions,
+  ) => void;
   onDeleteEdge: (edgeId: string) => void;
   onEditEdge: (edgeId: string) => void;
   onRemoveSocialLink: (contactId: string, link: VerifiedSocialLink) => void;
@@ -59,12 +68,16 @@ export function ConnectionsTab({
   const [newRelationKey, setNewRelationKey] = useState('friend');
   const [customFromLabel, setCustomFromLabel] = useState('');
   const [customToLabel, setCustomToLabel] = useState('');
+  const [uncheckedPartnerIds, setUncheckedPartnerIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const relationTypeSelectRef = useRef<HTMLSelectElement | null>(null);
 
   if (trackedContactId !== selectedContact.id) {
     setTrackedContactId(selectedContact.id);
     setNewTargetId('');
     setIsAddLinkOpen(false);
+    setUncheckedPartnerIds(new Set());
   }
 
   const selectedBidirectionalLinks = useMemo(() => {
@@ -100,20 +113,68 @@ export function ConnectionsTab({
     [allContacts, selectedContact.id],
   );
 
+  const effectiveRelationKey =
+    newRelationKey === '__custom__' ? customFromLabel.trim() : newRelationKey;
+
+  const coParentCandidates = useMemo(() => {
+    if (!newTargetId || !effectiveRelationKey) {
+      return [];
+    }
+    return findEligibleCoParentPartners(
+      selectedContact.id,
+      newTargetId,
+      effectiveRelationKey,
+      allContactsById,
+      edges,
+    );
+  }, [allContactsById, edges, effectiveRelationKey, newTargetId, selectedContact.id]);
+
+  function handleToggleCoParent(partnerId: string) {
+    setUncheckedPartnerIds((current) => {
+      const next = new Set(current);
+      if (next.has(partnerId)) {
+        next.delete(partnerId);
+      } else {
+        next.add(partnerId);
+      }
+      return next;
+    });
+  }
+
   function handleAddRelationSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!newTargetId) {
       return;
     }
+    const additionalEdges = coParentCandidates
+      .filter((candidate) => !uncheckedPartnerIds.has(candidate.partnerId))
+      .map((candidate) => ({
+        fromId: candidate.fromId,
+        toId: candidate.toId,
+        fromLabel: candidate.fromLabel,
+        toLabel: candidate.toLabel,
+      }));
     if (newRelationKey === '__custom__') {
       const cleanedFrom = customFromLabel.trim();
       if (!cleanedFrom) {
         return;
       }
       const cleanedTo = customToLabel.trim() || getInverseRelationKey(cleanedFrom);
-      onCreateEdge(selectedContact.id, newTargetId, cleanedFrom, cleanedTo);
+      if (additionalEdges.length > 0) {
+        onCreateEdge(selectedContact.id, newTargetId, cleanedFrom, cleanedTo, { additionalEdges });
+      } else {
+        onCreateEdge(selectedContact.id, newTargetId, cleanedFrom, cleanedTo);
+      }
       setCustomFromLabel('');
       setCustomToLabel('');
+    } else if (additionalEdges.length > 0) {
+      onCreateEdge(
+        selectedContact.id,
+        newTargetId,
+        newRelationKey,
+        getInverseRelationKey(newRelationKey),
+        { additionalEdges },
+      );
     } else {
       onCreateEdge(
         selectedContact.id,
@@ -123,6 +184,7 @@ export function ConnectionsTab({
       );
     }
     setNewTargetId('');
+    setUncheckedPartnerIds(new Set());
     setIsAddLinkOpen(false);
   }
 
@@ -160,6 +222,7 @@ export function ConnectionsTab({
                   onChange={(event) => {
                     const nextTargetId = event.target.value;
                     setNewTargetId(nextTargetId);
+                    setUncheckedPartnerIds(new Set());
                     if (nextTargetId) {
                       relationTypeSelectRef.current?.focus();
                     }
@@ -184,7 +247,10 @@ export function ConnectionsTab({
                   id={`${fieldIdPrefix}-relation-type`}
                   className="field-input"
                   value={newRelationKey}
-                  onChange={(event) => setNewRelationKey(event.target.value)}
+                  onChange={(event) => {
+                    setNewRelationKey(event.target.value);
+                    setUncheckedPartnerIds(new Set());
+                  }}
                 >
                   {RELATION_CATALOG.map((entry) => (
                     <option key={entry.key} value={entry.key}>
@@ -226,6 +292,13 @@ export function ConnectionsTab({
                   </div>
                 </>
               ) : null}
+
+              <CoParentCheckboxList
+                candidates={coParentCandidates}
+                uncheckedPartnerIds={uncheckedPartnerIds}
+                homonymLabelsById={homonymLabelsById}
+                onTogglePartner={handleToggleCoParent}
+              />
 
               <button type="submit" className="btn btn-primary btn-full">
                 Crear vínculo

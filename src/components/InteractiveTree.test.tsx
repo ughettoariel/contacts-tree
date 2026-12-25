@@ -110,15 +110,15 @@ describe('Interactive contact tree canvas, tray, couple branches, and inspector'
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cónyuge' }));
     expect(screen.getByText(/3 en mapa · 1 vínculos · 0 ramas de pareja/)).toBeInTheDocument();
 
-    // Connect Ana -> Lucas as Madre ("Ana es Madre de Lucas")
+    // Connect Ana -> Lucas as Madre ("Ana es Madre de Lucas"); Bruno is offered as co-parent by default
     fireEvent.click(screen.getByRole('button', { name: 'Conectar a Ana Pérez con otro contacto' }));
     fireEvent.click(within(canvas).getByRole('button', { name: /^Lucas Díaz/i }));
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Nuevo vínculo' })).getByRole('button', { name: 'Madre' }));
-
-    // Connect Bruno -> Lucas as Padre (completing shared child -> automatic couple branch!)
-    fireEvent.click(screen.getByRole('button', { name: 'Conectar a Bruno Díaz con otro contacto' }));
-    fireEvent.click(within(canvas).getByRole('button', { name: /^Lucas Díaz/i }));
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Nuevo vínculo' })).getByRole('button', { name: 'Padre' }));
+    const parentDialog = screen.getByRole('dialog', { name: 'Nuevo vínculo' });
+    fireEvent.click(within(parentDialog).getByRole('button', { name: 'Madre' }));
+    expect(
+      within(parentDialog).getByRole('checkbox', { name: 'También vincular con Bruno Díaz' }),
+    ).toBeChecked();
+    fireEvent.click(within(parentDialog).getByRole('button', { name: 'Crear vínculo' }));
 
     expect(screen.getByText(/3 en mapa · 3 vínculos · 1 ramas de pareja/)).toBeInTheDocument();
   });

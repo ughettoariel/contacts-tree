@@ -158,4 +158,73 @@ describe('useGraphUndoHistory', () => {
     expect(hook.result.current.state.positions['contact-2']).toEqual(initialTwo);
     expect(persistGraphToCloud).toHaveBeenCalledTimes(2);
   });
+
+  it('creates a parent-child edge and co-parent partner edge atomically and reverts both in one Undo step', () => {
+    const { fixture, hook, persistGraphToCloud } = setupHook();
+    // Set explicit genders on contact-1 (female), contact-2 (male), and contact-13 (male) to verify gendered labels.
+    act(() => {
+      hook.result.current.state.setContacts(
+        fixture.contacts.map((contact) => {
+          if (contact.id === 'contact-1') {
+            return { ...contact, gender: 'female' as const };
+          }
+          if (contact.id === 'contact-2' || contact.id === 'contact-13') {
+            return { ...contact, gender: 'male' as const };
+          }
+          return contact;
+        }),
+      );
+    });
+
+    const initialEdgeIds = new Set(fixture.edges.map((edge) => edge.id));
+    const initialEdgeCount = fixture.edges.length;
+
+    act(() => {
+      hook.result.current.history.handleCreateEdge('contact-1', 'contact-13', 'child', 'parent', {
+        additionalEdges: [
+          {
+            fromId: 'contact-2',
+            toId: 'contact-13',
+            fromLabel: 'child',
+            toLabel: 'parent',
+          },
+        ],
+      });
+    });
+
+    const addedManualEdges = hook.result.current.state.edges.filter(
+      (edge) => !initialEdgeIds.has(edge.id) && edge.origin !== 'inferred',
+    );
+    expect(addedManualEdges).toHaveLength(2);
+    expect(
+      addedManualEdges.find(
+        (edge) => edge.fromId === 'contact-1' && edge.toId === 'contact-13',
+      ),
+    ).toMatchObject({
+      fromLabel: 'Hijo',
+      toLabel: 'mother',
+    });
+    expect(
+      addedManualEdges.find(
+        (edge) => edge.fromId === 'contact-2' && edge.toId === 'contact-13',
+      ),
+    ).toMatchObject({
+      fromLabel: 'Hijo',
+      toLabel: 'father',
+    });
+    expect(hook.result.current.history.toast?.undoLabel).toBe('Deshacer');
+    expect(persistGraphToCloud).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      hook.result.current.history.toast?.onUndo?.();
+    });
+
+    expect(hook.result.current.state.edges).toHaveLength(initialEdgeCount);
+    expect(
+      hook.result.current.state.edges.some(
+        (edge) => edge.fromId === 'contact-13' || edge.toId === 'contact-13',
+      ),
+    ).toBe(false);
+    expect(persistGraphToCloud).toHaveBeenCalledTimes(2);
+  });
 });
