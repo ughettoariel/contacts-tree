@@ -13,17 +13,18 @@ interface CanvasNodesLayerProps {
   visibleContacts: readonly Contact[];
   positions: NodePositionMap;
   selectedContactId: string;
+  multiSelectedIds: ReadonlySet<string>;
   matchingIds: ReadonlySet<string> | null;
   pendingContactIds?: ReadonlySet<string>;
   trayDropTargetId: string | null;
   connectingFromId: string | null;
-  draggingNodeId: string | null;
+  draggingNodeIds: ReadonlySet<string>;
   wireDrag: WireDragState | null;
   onCardDragOver: (event: DragEvent<HTMLDivElement>, targetContactId: string) => void;
   onCardDragLeave: (targetContactId: string) => void;
   onCardDrop: (event: DragEvent<HTMLDivElement>, targetContactId: string) => void;
   onNodePointerDown: (event: ReactPointerEvent<HTMLButtonElement>, contactId: string) => void;
-  onNodeClick: (contactId: string) => void;
+  onNodeClick: (event: MouseEvent<HTMLButtonElement>, contactId: string) => void;
   onPortPointerDown: (event: ReactPointerEvent<HTMLButtonElement>, contactId: string) => void;
   onPortClick: (event: MouseEvent<HTMLButtonElement>, contactId: string) => void;
 }
@@ -32,11 +33,12 @@ export const CanvasNodesLayer = memo(function CanvasNodesLayer({
   visibleContacts,
   positions,
   selectedContactId,
+  multiSelectedIds,
   matchingIds,
   pendingContactIds,
   trayDropTargetId,
   connectingFromId,
-  draggingNodeId,
+  draggingNodeIds,
   wireDrag,
   onCardDragOver,
   onCardDragLeave,
@@ -53,14 +55,15 @@ export const CanvasNodesLayer = memo(function CanvasNodesLayer({
         if (!position) {
           return null;
         }
-        const isSelected = contact.id === selectedContactId;
+        const isMultiSelected = multiSelectedIds.has(contact.id);
+        const isSelected = contact.id === selectedContactId || isMultiSelected;
         const isDimmed = Boolean(matchingIds && !matchingIds.has(contact.id));
         const hasPending = Boolean(pendingContactIds?.has(contact.id));
         const isDropTarget =
           trayDropTargetId === contact.id || wireDrag?.hoverTargetId === contact.id;
         const isConnectingSource =
           connectingFromId === contact.id || wireDrag?.fromId === contact.id;
-        const isDragging = draggingNodeId === contact.id;
+        const isDragging = draggingNodeIds.has(contact.id);
         const contactName = getContactFullName(contact);
 
         return (
@@ -68,10 +71,12 @@ export const CanvasNodesLayer = memo(function CanvasNodesLayer({
             key={contact.id}
             data-contact-id={contact.id}
             className={`contact-node-shell ${isSelected ? 'is-selected' : ''} ${
-              isDimmed ? 'is-dimmed' : ''
-            } ${hasPending ? 'is-pending' : ''} ${isDropTarget ? 'is-drop-target' : ''} ${
-              isConnectingSource ? 'is-connecting-source' : ''
-            } ${isDragging ? 'is-dragging' : ''}`}
+              isMultiSelected ? 'is-multi-selected' : ''
+            } ${isDimmed ? 'is-dimmed' : ''} ${hasPending ? 'is-pending' : ''} ${
+              isDropTarget ? 'is-drop-target' : ''
+            } ${isConnectingSource ? 'is-connecting-source' : ''} ${
+              isDragging ? 'is-dragging' : ''
+            }`}
             style={
               {
                 '--node-x': `${position.x}px`,
@@ -87,7 +92,7 @@ export const CanvasNodesLayer = memo(function CanvasNodesLayer({
               className="contact-node"
               aria-pressed={isSelected}
               onPointerDown={(event) => onNodePointerDown(event, contact.id)}
-              onClick={() => onNodeClick(contact.id)}
+              onClick={(event) => onNodeClick(event, contact.id)}
             >
               <ContactAvatar contact={contact} size="sm" />
               <span className="contact-node-text">

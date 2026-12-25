@@ -16,6 +16,7 @@ interface CanvasEdgesLayerProps {
   allContactsById: ReadonlyMap<string, Contact>;
   positions: NodePositionMap;
   selectedContactId: string;
+  multiSelectedIds?: ReadonlySet<string>;
   activeEdgeEditId: string | null;
   wireDrag: WireDragState | null;
   coupleGeometries: readonly CoupleBranchGeometry[];
@@ -29,13 +30,19 @@ export const CanvasEdgesLayer = memo(function CanvasEdgesLayer({
   allContactsById,
   positions,
   selectedContactId,
+  multiSelectedIds,
   activeEdgeEditId,
   wireDrag,
   coupleGeometries,
   directEdgeGeometries,
   onOpenEdgePopover,
 }: CanvasEdgesLayerProps) {
-  const hasSelectedContact = Boolean(selectedContactId && allContactsById.has(selectedContactId));
+  const hasSelectedContact = Boolean(
+    (selectedContactId && allContactsById.has(selectedContactId)) ||
+      (multiSelectedIds && multiSelectedIds.size > 0),
+  );
+  const isContactHighlighted = (contactId: string) =>
+    contactId === selectedContactId || Boolean(multiSelectedIds?.has(contactId));
   const wireOriginPoint = wireDrag ? (positions[wireDrag.fromId] ?? null) : null;
   const wireTargetPoint =
     wireDrag?.hoverTargetId && positions[wireDrag.hoverTargetId]
@@ -54,9 +61,9 @@ export const CanvasEdgesLayer = memo(function CanvasEdgesLayer({
         {coupleGeometries.map((geometry) => {
           const isHighlighted = Boolean(
             hasSelectedContact &&
-              (geometry.branch.partnerA === selectedContactId ||
-                geometry.branch.partnerB === selectedContactId ||
-                geometry.branch.childIds.includes(selectedContactId)),
+              (isContactHighlighted(geometry.branch.partnerA) ||
+                isContactHighlighted(geometry.branch.partnerB) ||
+                geometry.branch.childIds.some(isContactHighlighted)),
           );
           const stateClass = isHighlighted
             ? 'is-highlighted'
@@ -133,9 +140,9 @@ export const CanvasEdgesLayer = memo(function CanvasEdgesLayer({
           const partnerBName = getContactFullName(allContactsById.get(geometry.branch.partnerB));
           const isHighlighted = Boolean(
             hasSelectedContact &&
-              (geometry.branch.partnerA === selectedContactId ||
-                geometry.branch.partnerB === selectedContactId ||
-                geometry.branch.childIds.includes(selectedContactId)),
+              (isContactHighlighted(geometry.branch.partnerA) ||
+                isContactHighlighted(geometry.branch.partnerB) ||
+                geometry.branch.childIds.some(isContactHighlighted)),
           );
           const isDimmed = Boolean(hasSelectedContact && !isHighlighted);
 

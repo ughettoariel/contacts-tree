@@ -50,6 +50,8 @@ interface DesktopWorkspaceViewProps {
   onTrayDragEnd: () => void;
   onMoveNode: (contactId: string, position: NodePosition) => void;
   onMoveNodeEnd: (contactId: string, position: NodePosition) => void;
+  onMoveNodes: (positions: NodePositionMap) => void;
+  onMoveNodesEnd: (positions: NodePositionMap, previousPositions: NodePositionMap) => void;
   onAutoArrange: () => void;
   onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
   onUpdateEdge: (
@@ -113,6 +115,8 @@ export function DesktopWorkspaceView({
   onTrayDragEnd,
   onMoveNode,
   onMoveNodeEnd,
+  onMoveNodes,
+  onMoveNodesEnd,
   onAutoArrange,
   onCreateEdge,
   onUpdateEdge,
@@ -174,6 +178,8 @@ export function DesktopWorkspaceView({
         onSelectContact={onSelectContact}
         onMoveNode={onMoveNode}
         onMoveNodeEnd={onMoveNodeEnd}
+        onMoveNodes={onMoveNodes}
+        onMoveNodesEnd={onMoveNodesEnd}
         onAutoArrange={onAutoArrange}
         onCreateEdge={onCreateEdge}
         onUpdateEdge={onUpdateEdge}
