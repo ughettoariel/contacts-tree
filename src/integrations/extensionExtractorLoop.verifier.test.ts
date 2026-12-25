@@ -217,4 +217,242 @@ describe('extension/content/extractor.js bulk capture loop verification', () => 
 
     expect(scrollCalls).toBe(3);
   });
+
+  it('reports detected listRoute in BULK_STATUS and harvests Instagram Seguidores modal on a profile URL', async () => {
+    const listeners: RuntimeMessageListener[] = [];
+    setMockChrome({
+      runtime: {
+        id: 'ext-contacts-tree-id',
+        sendMessage: vi.fn(() => Promise.resolve()),
+        onMessage: {
+          addListener: (listener) => {
+            listeners.push(listener);
+          },
+        },
+      },
+    });
+
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: new URL('https://www.instagram.com/ariel.owner/'),
+    });
+
+    document.body.innerHTML = `
+      <div role="dialog">
+        <h1>Seguidores</h1>
+        <div role="listitem">
+          <img src="https://scontent.cdninstagram.com/v/sofia.jpg" alt="Avatar" />
+          <a href="/sofia.mendez/">sofia.mendez</a>
+          <span dir="auto">Sofía Méndez</span>
+          <button>Siguiendo</button>
+        </div>
+      </div>
+    `;
+
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('CORS blocked'));
+
+    new Function(extractorsSource)();
+    new Function(imageCropSource)();
+    new Function(extractorSource)();
+
+    const listener = listeners[0]!;
+
+    const statusResp = vi.fn();
+    listener({ type: 'CONTACTS_TREE_BULK_STATUS' }, { id: 'ext-contacts-tree-id' }, statusResp);
+    expect(statusResp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        listRoute: {
+          platform: 'instagram',
+          listKind: 'followers',
+          listLabel: 'Seguidores',
+          ownerHandle: 'ariel.owner',
+          sourceUrl: 'https://www.instagram.com/ariel.owner/followers/',
+        },
+      }),
+    );
+
+    const startResp = vi.fn();
+    listener(
+      { type: 'CONTACTS_TREE_BULK_START', stepDelayMs: 100 },
+      { id: 'ext-contacts-tree-id' },
+      startResp,
+    );
+    expect(startResp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        state: expect.objectContaining({
+          status: 'running',
+          platform: 'instagram',
+          listKind: 'followers',
+          listLabel: 'Seguidores',
+        }),
+      }),
+    );
+
+    await vi.advanceTimersByTimeAsync(10);
+
+    listener({ type: 'CONTACTS_TREE_BULK_STOP' }, { id: 'ext-contacts-tree-id' }, vi.fn());
+
+    const payloadResp = vi.fn();
+    listener(
+      { type: 'CONTACTS_TREE_BULK_GET_PAYLOAD' },
+      { id: 'ext-contacts-tree-id' },
+      payloadResp,
+    );
+    expect(payloadResp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        payload: expect.objectContaining({
+          type: 'CONTACTS_TREE_BULK_PROFILE_CAPTURE',
+          platform: 'instagram',
+          listKind: 'followers',
+          sourceUrl: 'https://www.instagram.com/ariel.owner/followers/',
+          profiles: [
+            expect.objectContaining({
+              handle: 'sofia.mendez',
+              displayName: 'Sofía Méndez',
+              profileUrl: 'https://www.instagram.com/sofia.mendez/',
+              photo: null,
+            }),
+          ],
+        }),
+      }),
+    );
+    expect(JSON.stringify(payloadResp.mock.calls[0]?.[0])).not.toContain('cdninstagram.com');
+  });
+
+  it('does not falsely detect unrelated Instagram dialogs using div[role="button"] Following as a list modal', () => {
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: new URL('https://www.instagram.com/ariel.owner/'),
+    });
+
+    document.body.innerHTML = `
+      <div role="dialog">
+        <h1>Me gusta</h1>
+        <div>
+          <a href="/sofia.mendez/">sofia.mendez</a>
+          <div role="button"><span>Following</span></div>
+        </div>
+      </div>
+    `;
+
+    new Function(extractorsSource)();
+    const extractors = (
+      globalThis as unknown as {
+        ContactsTreeExtractors: {
+          detectListRouteFromDocument: (doc: Document, pageUrl: string) => unknown;
+        };
+      }
+    ).ContactsTreeExtractors;
+
+    expect(
+      extractors.detectListRouteFromDocument(document, 'https://www.instagram.com/ariel.owner/'),
+    ).toBeNull();
+  });
+
+  it('clears stale bulk listRoute/state when Instagram modal closes, switches kind, or navigates to another profile', async () => {
+    const listeners: RuntimeMessageListener[] = [];
+    setMockChrome({
+      runtime: {
+        id: 'ext-contacts-tree-id',
+        sendMessage: vi.fn(() => Promise.resolve()),
+        onMessage: {
+          addListener: (listener) => {
+            listeners.push(listener);
+          },
+        },
+      },
+    });
+
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: new URL('https://www.instagram.com/ariel.owner/'),
+    });
+
+    document.body.innerHTML = `
+      <div role="dialog">
+        <h1>Seguidores</h1>
+        <div role="listitem">
+          <a href="/sofia.mendez/">sofia.mendez</a>
+          <span dir="auto">Sofía Méndez</span>
+        </div>
+      </div>
+    `;
+
+    new Function(extractorsSource)();
+    new Function(imageCropSource)();
+    new Function(extractorSource)();
+
+    const listener = listeners[0]!;
+
+    listener(
+      { type: 'CONTACTS_TREE_BULK_START', stepDelayMs: 100 },
+      { id: 'ext-contacts-tree-id' },
+      vi.fn(),
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    listener({ type: 'CONTACTS_TREE_BULK_STOP' }, { id: 'ext-contacts-tree-id' }, vi.fn());
+
+    // Closing the modal after stopping must allow single-profile capture again (listRoute: null).
+    document.body.innerHTML = '<header><h1>ariel.owner</h1></header>';
+    const closedStatusResp = vi.fn();
+    listener({ type: 'CONTACTS_TREE_BULK_STATUS' }, { id: 'ext-contacts-tree-id' }, closedStatusResp);
+    expect(closedStatusResp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        listRoute: null,
+      }),
+    );
+
+    // Opening the Seguidos modal must not report stale Seguidores counts/listKind in state.
+    document.body.innerHTML = `
+      <div role="dialog">
+        <h1>Seguidos</h1>
+        <div role="listitem">
+          <a href="/martin.rios/">martin.rios</a>
+          <span dir="auto">Martín Ríos</span>
+        </div>
+      </div>
+    `;
+    const switchedStatusResp = vi.fn();
+    listener(
+      { type: 'CONTACTS_TREE_BULK_STATUS' },
+      { id: 'ext-contacts-tree-id' },
+      switchedStatusResp,
+    );
+    expect(switchedStatusResp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        listRoute: expect.objectContaining({
+          listKind: 'following',
+          listLabel: 'Seguidos',
+        }),
+        state: expect.objectContaining({
+          status: 'idle',
+          capturedCount: 0,
+        }),
+      }),
+    );
+
+    // SPA navigation to another profile must not leak the previous profile's bulk listRoute.
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: new URL('https://www.instagram.com/sofia.mendez/'),
+    });
+    document.body.innerHTML = '<header><h1>sofia.mendez</h1></header>';
+    const navigatedStatusResp = vi.fn();
+    listener(
+      { type: 'CONTACTS_TREE_BULK_STATUS' },
+      { id: 'ext-contacts-tree-id' },
+      navigatedStatusResp,
+    );
+    expect(navigatedStatusResp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        listRoute: null,
+      }),
+    );
+  });
 });

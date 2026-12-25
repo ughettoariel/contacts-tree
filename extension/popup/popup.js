@@ -148,6 +148,34 @@
     syncDestinationCardVisibility();
   }
 
+  function renderBulkListHeader(listRoute, initialState) {
+    activeListRoute = listRoute;
+    const platformLabel =
+      extractors.PLATFORM_LABELS[listRoute.platform] || listRoute.platform;
+    platformBadge.textContent = `${platformLabel} · ${listRoute.listLabel}`;
+    platformBadge.className = 'badge badge-accent';
+    tabHint.textContent =
+      'Lista detectada. Iniciá la captura masiva para desplazar la lista con pausas controladas y recortar los avatares localmente a 512×512 JPEG.';
+    captureButton.hidden = true;
+    captureButton.disabled = true;
+    bulkCard.hidden = false;
+    renderBulkState(initialState || bulkState);
+  }
+
+  async function queryBulkStatus(tabId) {
+    if (typeof tabId !== 'number') {
+      return { reachable: false, response: null };
+    }
+    try {
+      const response = await chrome.tabs.sendMessage(tabId, {
+        type: 'CONTACTS_TREE_BULK_STATUS',
+      });
+      return { reachable: true, response: response || null };
+    } catch {
+      return { reachable: false, response: null };
+    }
+  }
+
   async function detectActiveTab() {
     if (!extractors || typeof chrome === 'undefined' || !chrome.tabs) {
       showFeedback('Esta vista funciona únicamente dentro de la extensión del navegador.', 'error');
@@ -160,28 +188,10 @@
 
     activeListRoute = activeUrl ? extractors.parseListRoute(activeUrl) : null;
     if (activeListRoute) {
-      const platformLabel =
-        extractors.PLATFORM_LABELS[activeListRoute.platform] || activeListRoute.platform;
-      platformBadge.textContent = `${platformLabel} · ${activeListRoute.listLabel}`;
-      platformBadge.className = 'badge badge-accent';
-      tabHint.textContent =
-        'Lista detectada. Iniciá la captura masiva para desplazar la lista con pausas controladas y recortar los avatares localmente a 512×512 JPEG.';
-      captureButton.hidden = true;
-      captureButton.disabled = true;
-      bulkCard.hidden = false;
-      renderBulkState(bulkState);
-
-      if (typeof activeTab.id === 'number') {
-        try {
-          const statusResponse = await chrome.tabs.sendMessage(activeTab.id, {
-            type: 'CONTACTS_TREE_BULK_STATUS',
-          });
-          if (statusResponse && statusResponse.ok && statusResponse.state) {
-            renderBulkState(statusResponse.state);
-          }
-        } catch {
-          // Content script might not be loaded until the tab is reloaded.
-        }
+      renderBulkListHeader(activeListRoute, bulkState);
+      const statusResult = await queryBulkStatus(activeTab?.id);
+      if (statusResult.response && statusResult.response.ok && statusResult.response.state) {
+        renderBulkState(statusResult.response.state);
       }
       return;
     }
@@ -200,10 +210,28 @@
       return;
     }
 
+    const statusResult = await queryBulkStatus(activeTab?.id);
+    if (
+      statusResult.response &&
+      statusResult.response.ok &&
+      statusResult.response.listRoute &&
+      statusResult.response.listRoute.platform &&
+      statusResult.response.listRoute.listLabel
+    ) {
+      renderBulkListHeader(statusResult.response.listRoute, statusResult.response.state);
+      return;
+    }
+
     const platformLabel = extractors.PLATFORM_LABELS[route.platform] || route.platform;
     platformBadge.textContent = platformLabel;
     platformBadge.className = 'badge badge-accent';
-    tabHint.textContent = `Perfil detectado: @${route.handle}. Hacé clic para capturar los datos visibles y recortar el avatar a 512×512 JPEG.`;
+    const reloadHint =
+      route.platform === 'instagram'
+        ? `Perfil detectado: @${route.handle}. Si recargaste la extensión o abriste Seguidores/Seguidos, recargá la pestaña para activar el extractor.`
+        : `Perfil detectado: @${route.handle}. Si recargaste la extensión, recargá la pestaña para activar el extractor.`;
+    tabHint.textContent = statusResult.reachable
+      ? `Perfil detectado: @${route.handle}. Hacé clic para capturar los datos visibles y recortar el avatar a 512×512 JPEG.`
+      : reloadHint;
     captureButton.disabled = false;
     syncDestinationCardVisibility();
   }

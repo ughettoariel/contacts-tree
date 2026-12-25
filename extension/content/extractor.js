@@ -93,6 +93,17 @@
     };
   }
 
+  function isSameListRoute(routeA, routeB) {
+    if (!routeA || !routeB) {
+      return false;
+    }
+    return (
+      routeA.platform === routeB.platform &&
+      routeA.listKind === routeB.listKind &&
+      routeA.sourceUrl === routeB.sourceUrl
+    );
+  }
+
   function buildBulkStateSnapshot() {
     if (!bulkSession) {
       return {
@@ -237,6 +248,14 @@
       session.status === 'running' &&
       session.loopGeneration === generation
     ) {
+      const liveListRoute = extractors.detectListRouteFromDocument(document, window.location.href);
+      if (!isSameListRoute(session.listRoute, liveListRoute)) {
+        session.loopGeneration += 1;
+        session.status = 'stopped';
+        emitBulkProgress();
+        break;
+      }
+
       const addedCount = await harvestVisibleListItems(session, generation, extractors, imageCrop);
       if (
         session !== bulkSession ||
@@ -284,7 +303,7 @@
       };
     }
 
-    const listRoute = extractors.parseListRoute(window.location.href);
+    const listRoute = extractors.detectListRouteFromDocument(document, window.location.href);
     if (!listRoute) {
       return {
         ok: false,
@@ -433,7 +452,19 @@
         return false;
       }
       if (message.type === BULK_STATUS_MESSAGE_TYPE) {
-        sendResponse({ ok: true, state: buildBulkStateSnapshot() });
+        const extractors = globalThis.ContactsTreeExtractors;
+        const detectedListRoute = extractors
+          ? extractors.detectListRouteFromDocument(document, window.location.href)
+          : null;
+        if (bulkSession && !isSameListRoute(bulkSession.listRoute, detectedListRoute)) {
+          bulkSession.loopGeneration += 1;
+          bulkSession = null;
+        }
+        sendResponse({
+          ok: true,
+          state: buildBulkStateSnapshot(),
+          listRoute: detectedListRoute,
+        });
         return false;
       }
       if (message.type === BULK_GET_PAYLOAD_MESSAGE_TYPE) {

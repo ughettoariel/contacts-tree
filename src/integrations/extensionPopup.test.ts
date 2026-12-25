@@ -586,4 +586,123 @@ describe('extension app-bridge and popup delivery lifecycle', () => {
       }),
     );
   });
+
+  it('popup shows bulk controls when Instagram profile URL has an open Seguidores modal detected by the content script', async () => {
+    loadExtensionHelpers();
+    mountPopupDom();
+
+    const sendMessageMock = vi.fn(async (tabId: number, message: { type?: string }) => {
+      if (tabId === 31 && message.type === 'CONTACTS_TREE_BULK_STATUS') {
+        return {
+          ok: true,
+          state: {
+            status: 'idle',
+            platform: null,
+            listKind: null,
+            listLabel: null,
+            capturedCount: 0,
+            photosCount: 0,
+          },
+          listRoute: {
+            platform: 'instagram',
+            listKind: 'followers',
+            listLabel: 'Seguidores',
+            ownerHandle: 'ariel.owner',
+            sourceUrl: 'https://www.instagram.com/ariel.owner/followers/',
+          },
+        };
+      }
+      if (tabId === 31 && message.type === 'CONTACTS_TREE_BULK_START') {
+        return {
+          ok: true,
+          state: {
+            status: 'running',
+            platform: 'instagram',
+            listKind: 'followers',
+            listLabel: 'Seguidores',
+            capturedCount: 0,
+            photosCount: 0,
+          },
+        };
+      }
+      return { ok: false };
+    });
+
+    setMockChrome({
+      runtime: {
+        id: 'ext-contacts-tree-id',
+        onMessage: { addListener: vi.fn() },
+      },
+      tabs: {
+        query: vi.fn(async (queryInfo: { active?: boolean }) => {
+          if (queryInfo.active) {
+            return [{ id: 31, windowId: 1, url: 'https://www.instagram.com/ariel.owner/' }];
+          }
+          return [];
+        }),
+        sendMessage: sendMessageMock,
+        update: vi.fn(async (tabId: number) => ({ id: tabId })),
+        create: vi.fn(),
+        onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
+      },
+    });
+
+    new Function(popupSource)();
+    await flushMicrotasks();
+
+    const platformBadge = document.getElementById('platform-badge') as HTMLElement;
+    const bulkCard = document.getElementById('bulk-card') as HTMLElement;
+    const captureButton = document.getElementById('capture-button') as HTMLButtonElement;
+    const bulkStartButton = document.getElementById('bulk-start-button') as HTMLButtonElement;
+    const bulkPauseButton = document.getElementById('bulk-pause-button') as HTMLButtonElement;
+
+    expect(platformBadge.textContent).toBe('Instagram · Seguidores');
+    expect(bulkCard.hidden).toBe(false);
+    expect(captureButton.hidden).toBe(true);
+
+    bulkStartButton.click();
+    await flushMicrotasks();
+    expect(sendMessageMock).toHaveBeenCalledWith(31, { type: 'CONTACTS_TREE_BULK_START' });
+    expect(bulkPauseButton.hidden).toBe(false);
+  });
+
+  it('popup keeps single-profile capture available and hints to reload the tab when the content script is not loaded yet', async () => {
+    loadExtensionHelpers();
+    mountPopupDom();
+
+    setMockChrome({
+      runtime: {
+        id: 'ext-contacts-tree-id',
+        onMessage: { addListener: vi.fn() },
+      },
+      tabs: {
+        query: vi.fn(async (queryInfo: { active?: boolean }) => {
+          if (queryInfo.active) {
+            return [{ id: 32, windowId: 1, url: 'https://www.instagram.com/ariel.owner/' }];
+          }
+          return [];
+        }),
+        sendMessage: vi.fn(async () => {
+          throw new Error('Could not establish connection. Receiving end does not exist.');
+        }),
+        update: vi.fn(async (tabId: number) => ({ id: tabId })),
+        create: vi.fn(),
+        onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
+      },
+    });
+
+    new Function(popupSource)();
+    await flushMicrotasks();
+
+    const platformBadge = document.getElementById('platform-badge') as HTMLElement;
+    const tabHint = document.getElementById('tab-hint') as HTMLElement;
+    const bulkCard = document.getElementById('bulk-card') as HTMLElement;
+    const captureButton = document.getElementById('capture-button') as HTMLButtonElement;
+
+    expect(platformBadge.textContent).toBe('Instagram');
+    expect(bulkCard.hidden).toBe(true);
+    expect(captureButton.hidden).toBe(false);
+    expect(captureButton.disabled).toBe(false);
+    expect(tabHint.textContent).toContain('recargá la pestaña');
+  });
 });
