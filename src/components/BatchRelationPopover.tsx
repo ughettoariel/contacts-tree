@@ -40,6 +40,8 @@ export function BatchRelationPopover({
     () => new Set(),
   );
 
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const targetSelectRef = useRef<HTMLSelectElement | null>(null);
   const relationSelectRef = useRef<HTMLSelectElement | null>(null);
 
@@ -50,7 +52,14 @@ export function BatchRelationPopover({
   const customToFieldId = useId();
 
   useEffect(() => {
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     targetSelectRef.current?.focus();
+    return () => {
+      if (previousFocusRef.current?.isConnected) {
+        previousFocusRef.current.focus();
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -61,8 +70,20 @@ export function BatchRelationPopover({
       }
     }
 
+    function handlePointerDown(event: PointerEvent) {
+      const target = event.target as Node | null;
+      if (target && popoverRef.current?.contains(target)) {
+        return;
+      }
+      onClose();
+    }
+
     document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
+    };
   }, [onClose]);
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -269,6 +290,7 @@ export function BatchRelationPopover({
 
   return (
     <div
+      ref={popoverRef}
       role="dialog"
       aria-labelledby={headingId}
       className="canvas-popover batch-relation-popover"

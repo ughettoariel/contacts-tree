@@ -53,15 +53,23 @@ export function RelationshipPopover({
   const [customFromLabel, setCustomFromLabel] = useState('');
   const [customToLabel, setCustomToLabel] = useState('');
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const customFromId = useId();
   const customToId = useId();
   const headingId = useId();
 
   useEffect(() => {
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const firstFocusable = popoverRef.current?.querySelector<HTMLElement>(
       'button, input, select',
     );
     firstFocusable?.focus();
+    return () => {
+      if (previousFocusRef.current?.isConnected) {
+        previousFocusRef.current.focus();
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -72,8 +80,20 @@ export function RelationshipPopover({
       }
     }
 
+    function handlePointerDown(event: PointerEvent) {
+      const target = event.target as Node | null;
+      if (target && popoverRef.current?.contains(target)) {
+        return;
+      }
+      onClose();
+    }
+
     document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
+    };
   }, [onClose]);
 
   const fromName = formatContactDisplayName(fromContact, homonymLabelsById);

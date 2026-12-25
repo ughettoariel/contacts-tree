@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { VerifiedSocialLinksMap } from '../adapters';
 import { getContactFullName, type Contact } from '../core';
 import {
@@ -59,6 +59,7 @@ export function ExtensionCapturePanel({
   const headingId = useId();
   const contactSelectId = useId();
   const manualJsonId = useId();
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
 
   const activeCapture = captures[0] ?? null;
 
@@ -103,22 +104,111 @@ export function ExtensionCapturePanel({
   }, [bulkBatch?.id]);
 
   useEffect(() => {
-    if (!isOpen) {
+    const dialog = dialogRef.current;
+    if (!dialog) {
       return;
     }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        onClose();
+
+    if (isOpen) {
+      if (!dialog.open) {
+        if (typeof dialog.showModal === 'function') {
+          dialog.showModal();
+        } else {
+          dialog.setAttribute('open', '');
+        }
+      }
+    } else if (dialog.open || dialog.hasAttribute('open')) {
+      if (typeof dialog.close === 'function') {
+        dialog.close();
+      } else {
+        dialog.removeAttribute('open');
       }
     }
-    window.addEventListener('keydown', handleKeyDown);
+  }, [isOpen]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || !isOpen) {
+      return;
+    }
+
+    const handleNativeClose = () => {
+      dialog.returnValue = '';
+      onClose();
+    };
+    dialog.addEventListener('close', handleNativeClose);
+
+    // Fallback for browsers without native <dialog closedby="any"> support (e.g. Safari).
+    const supportsClosedBy =
+      typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype;
+    let pressedOutside = false;
+
+    const isOutsideDialog = (event: PointerEvent) => {
+      const rect = dialog.getBoundingClientRect();
+      return (
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom
+      );
+    };
+
+    const handlePointerDown = (event: PointerEvent) => {
+      pressedOutside = isOutsideDialog(event);
+    };
+    const handlePointerUp = (event: PointerEvent) => {
+      if (pressedOutside && isOutsideDialog(event)) {
+        if (typeof dialog.close === 'function') {
+          dialog.close();
+        } else {
+          dialog.removeAttribute('open');
+          onClose();
+        }
+      }
+      pressedOutside = false;
+    };
+
+    if (!supportsClosedBy) {
+      dialog.addEventListener('pointerdown', handlePointerDown);
+      dialog.addEventListener('pointerup', handlePointerUp);
+    }
+
+    // Fallback Escape handler only when showModal() is unavailable (such as jsdom).
+    const hasNativeModal = typeof dialog.showModal === 'function';
+    const handleFallbackEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        dialog.removeAttribute('open');
+        onClose();
+      }
+    };
+    if (!hasNativeModal) {
+      document.addEventListener('keydown', handleFallbackEscape);
+    }
+
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
+      dialog.removeEventListener('close', handleNativeClose);
+      if (!supportsClosedBy) {
+        dialog.removeEventListener('pointerdown', handlePointerDown);
+        dialog.removeEventListener('pointerup', handlePointerUp);
+      }
+      if (!hasNativeModal) {
+        document.removeEventListener('keydown', handleFallbackEscape);
+      }
     };
   }, [isOpen, onClose]);
 
   if (!isOpen) {
     return null;
+  }
+
+  function handleRequestClose() {
+    const dialog = dialogRef.current;
+    if (dialog && typeof dialog.close === 'function' && dialog.open) {
+      dialog.close();
+      return;
+    }
+    dialog?.removeAttribute('open');
+    onClose();
   }
 
   function handleImportManualJson(event: FormEvent<HTMLFormElement>) {
@@ -159,14 +249,13 @@ export function ExtensionCapturePanel({
   const hasPhoto = Boolean(activeCapture?.photo);
 
   return (
-    <div className="capture-modal-backdrop" role="presentation" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={headingId}
-        className="capture-modal"
-        onClick={(event) => event.stopPropagation()}
-      >
+    <dialog
+      ref={dialogRef}
+      className="capture-dialog"
+      aria-labelledby={headingId}
+      {...({ closedby: 'any' } as Record<string, string>)}
+    >
+      <div className="capture-dialog-shell">
         <div className="capture-modal-header">
           <div>
             <h2 id={headingId} className="capture-modal-title">
@@ -181,9 +270,9 @@ export function ExtensionCapturePanel({
             type="button"
             className="btn-icon-close"
             aria-label="Cerrar panel de extensión"
-            onClick={onClose}
+            onClick={handleRequestClose}
           >
-            ✕
+            ×
           </button>
         </div>
 
@@ -524,6 +613,6 @@ export function ExtensionCapturePanel({
           </button>
         </form>
       </div>
-    </div>
+    </dialog>
   );
 }

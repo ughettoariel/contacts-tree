@@ -42,6 +42,7 @@ export function EdgeEditPopover({
   const [fromLabel, setFromLabel] = useState(edge.fromLabel);
   const [toLabel, setToLabel] = useState(edge.toLabel);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const headingId = useId();
   const presetSelectId = useId();
   const fromInputId = useId();
@@ -51,6 +52,16 @@ export function EdgeEditPopover({
     setFromLabel(edge.fromLabel);
     setToLabel(edge.toLabel);
   }, [edge.id, edge.fromLabel, edge.toLabel]);
+
+  useEffect(() => {
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      if (previousFocusRef.current?.isConnected) {
+        previousFocusRef.current.focus();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const firstFocusable = popoverRef.current?.querySelector<HTMLElement>(
@@ -67,8 +78,20 @@ export function EdgeEditPopover({
       }
     }
 
+    function handlePointerDown(event: PointerEvent) {
+      const target = event.target as Node | null;
+      if (target && popoverRef.current?.contains(target)) {
+        return;
+      }
+      onClose();
+    }
+
     document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
+    };
   }, [onClose]);
 
   const fromName = formatContactDisplayName(fromContact, homonymLabelsById);
