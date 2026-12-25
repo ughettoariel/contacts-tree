@@ -70,19 +70,22 @@ export function EdgeEditPopover({
 
   const fromName = getContactFullName(fromContact);
   const toName = getContactFullName(toContact);
+  const fromRoleInTo = getRelationInfo(toLabel).label;
+  const toRoleInFrom = getRelationInfo(fromLabel).label;
   const matchedCatalogKey =
     RELATION_CATALOG.find(
-      (entry) => entry.key.toLowerCase() === fromLabel.trim().toLowerCase(),
+      (entry) => entry.key.toLowerCase() === toLabel.trim().toLowerCase(),
     )?.key ?? '__custom__';
 
   function handlePresetChange(selectedKey: string) {
     if (selectedKey === '__custom__') {
       return;
     }
+    // toLabel describes fromContact as seen from toContact ("fromContact es [selectedKey] de toContact").
     const nextInverse = getInverseRelationKey(selectedKey);
-    setFromLabel(selectedKey);
-    setToLabel(nextInverse);
-    onUpdateEdge(edge.id, selectedKey, nextInverse, { resolveGender: true });
+    setFromLabel(nextInverse);
+    setToLabel(selectedKey);
+    onUpdateEdge(edge.id, nextInverse, selectedKey, { resolveGender: true });
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -105,12 +108,12 @@ export function EdgeEditPopover({
       }}
     >
       <div className="popover-header">
-        <div>
+        <div className="popover-header-copy">
           <h3 id={headingId} className="popover-title">
             Editar vínculo
           </h3>
-          <p className="popover-subtitle">
-            {fromName} y {toName}
+          <p className="popover-subtitle popover-direction-statement">
+            {fromName} es {fromRoleInTo} de {toName}
           </p>
         </div>
         <button
@@ -121,6 +124,12 @@ export function EdgeEditPopover({
         >
           ×
         </button>
+      </div>
+
+      <div className="popover-direction-preview">
+        <span className="popover-direction-preview-meta">
+          Inverso: {toName} es {toRoleInFrom} de {fromName}
+        </span>
       </div>
 
       {edge.origin === 'inferred' ? (
@@ -151,7 +160,7 @@ export function EdgeEditPopover({
 
         <div className="form-field">
           <label htmlFor={fromInputId} className="field-label">
-            En {fromContact.givenName || fromName} ({getRelationInfo(fromLabel).label})
+            En {fromContact.givenName || fromName} ({toRoleInFrom})
           </label>
           <input
             id={fromInputId}
@@ -165,7 +174,7 @@ export function EdgeEditPopover({
 
         <div className="form-field">
           <label htmlFor={toInputId} className="field-label">
-            En {toContact.givenName || toName} ({getRelationInfo(toLabel).label})
+            En {toContact.givenName || toName} ({fromRoleInTo})
           </label>
           <input
             id={toInputId}

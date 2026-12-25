@@ -525,7 +525,7 @@ describe('App account connection flows without demo data', () => {
     const tray = screen.getByRole('complementary', { name: 'Bandeja de agenda' });
     expect(within(tray).getAllByText('Pendiente')).toHaveLength(2);
     const canvas = screen.getByRole('main');
-    expect(within(canvas).getAllByText('Pendiente de sincronizar')).toHaveLength(2);
+    expect(within(canvas).getAllByText('Sin sincronizar')).toHaveLength(2);
 
     fireEvent.click(screen.getByRole('button', { name: 'Guardar en Google (2)' }));
 
@@ -896,9 +896,9 @@ describe('App account connection flows without demo data', () => {
       relations: Array<{ type: string; person: string }>;
     };
     expect(firstPatch.etag).toBe('etag-ana-1');
-    expect(firstPatch.relations).toEqual([{ type: 'mother', person: 'Bruno Díaz' }]);
+    expect(firstPatch.relations).toEqual([{ type: 'child', person: 'Bruno Díaz' }]);
     expect(secondPatch.etag).toBe('etag-bruno-1');
-    expect(secondPatch.relations).toEqual([{ type: 'child', person: 'Ana Pérez' }]);
+    expect(secondPatch.relations).toEqual([{ type: 'mother', person: 'Ana Pérez' }]);
 
     // Switch to Fotos tab and upload a photo without an injected PhotoStore so the default GoogleDrivePhotoStore runs.
     fireEvent.click(screen.getByRole('tab', { name: 'Fotos' }));
@@ -951,7 +951,7 @@ describe('App account connection flows without demo data', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Crear vínculo' }));
 
     expect(screen.queryByText('Pendiente de guardar en Google')).not.toBeInTheDocument();
-    expect(screen.queryByText('Pendiente de sincronizar')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sin sincronizar')).not.toBeInTheDocument();
     expect(screen.queryByText('Cambios sin sincronizar')).not.toBeInTheDocument();
     unmount();
 

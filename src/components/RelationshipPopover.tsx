@@ -2,7 +2,9 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   getContactFullName,
   getInverseRelationKey,
+  getRelationInfo,
   RELATION_CATALOG,
+  resolveGenderedEdgeLabels,
   type Contact,
 } from '../core';
 
@@ -27,6 +29,8 @@ export function RelationshipPopover({
   onCreateRelation,
   onClose,
 }: RelationshipPopoverProps) {
+  const [isInverted, setIsInverted] = useState(false);
+  const [hoveredPresetKey, setHoveredPresetKey] = useState<string | null>(null);
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [customFromLabel, setCustomFromLabel] = useState('');
   const [customToLabel, setCustomToLabel] = useState('');
@@ -56,6 +60,52 @@ export function RelationshipPopover({
 
   const fromName = getContactFullName(fromContact);
   const toName = getContactFullName(toContact);
+  const subjectContact = isInverted ? toContact : fromContact;
+  const objectContact = isInverted ? fromContact : toContact;
+  const subjectName = getContactFullName(subjectContact);
+  const objectName = getContactFullName(objectContact);
+  const subjectShortName = subjectContact.givenName || subjectName;
+  const objectShortName = objectContact.givenName || objectName;
+
+  const previewPreset = hoveredPresetKey
+    ? QUICK_PRESETS.find((entry) => entry.key === hoveredPresetKey) ?? null
+    : null;
+
+  const previewSummary = (() => {
+    if (!previewPreset) {
+      return {
+        sentence: `Elegí un rol para definir cómo se vincula ${subjectShortName} con ${objectShortName}.`,
+        storageDetail: `Ej.: con Padre, ${subjectShortName} queda como Padre de ${objectShortName}.`,
+      };
+    }
+    const rawFromLabel = isInverted ? previewPreset.key : previewPreset.defaultInverse;
+    const rawToLabel = isInverted ? previewPreset.defaultInverse : previewPreset.key;
+    const resolved = resolveGenderedEdgeLabels(
+      rawFromLabel,
+      rawToLabel,
+      fromContact.gender,
+      toContact.gender,
+    );
+    const labelOnObject = getRelationInfo(
+      isInverted ? resolved.fromLabel : resolved.toLabel,
+    ).label;
+    const labelOnSubject = getRelationInfo(
+      isInverted ? resolved.toLabel : resolved.fromLabel,
+    ).label;
+    return {
+      sentence: `${subjectName} es ${labelOnObject} de ${objectName}`,
+      storageDetail: `En ${objectShortName}: ${labelOnObject} · En ${subjectShortName}: ${labelOnSubject}`,
+    };
+  })();
+
+  function handleSelectPreset(entryKey: string, defaultInverse: string) {
+    // fromLabel is stored on fromContact (describing toContact); toLabel is stored on toContact (describing fromContact).
+    if (isInverted) {
+      onCreateRelation(entryKey, defaultInverse);
+    } else {
+      onCreateRelation(defaultInverse, entryKey);
+    }
+  }
 
   function handleCustomSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -79,13 +129,23 @@ export function RelationshipPopover({
       }}
     >
       <div className="popover-header">
-        <div>
+        <div className="popover-header-copy">
           <h3 id={headingId} className="popover-title">
             Nuevo vínculo
           </h3>
-          <p className="popover-subtitle">
-            {fromName} con {toName}
-          </p>
+          <div className="popover-direction-row">
+            <p className="popover-subtitle popover-direction-statement">
+              {subjectName} es … de {objectName}
+            </p>
+            <button
+              type="button"
+              className="btn btn-compact"
+              aria-pressed={isInverted}
+              onClick={() => setIsInverted((current) => !current)}
+            >
+              Invertir
+            </button>
+          </div>
         </div>
         <button
           type="button"
@@ -97,13 +157,20 @@ export function RelationshipPopover({
         </button>
       </div>
 
-      <div className="preset-grid">
+      <div className="popover-direction-preview" aria-live="polite">
+        <span className="popover-direction-preview-main">{previewSummary.sentence}</span>
+        <span className="popover-direction-preview-meta">{previewSummary.storageDetail}</span>
+      </div>
+
+      <div className="preset-grid" onMouseLeave={() => setHoveredPresetKey(null)}>
         {QUICK_PRESETS.map((entry) => (
           <button
             key={entry.key}
             type="button"
             className="preset-btn"
-            onClick={() => onCreateRelation(entry.key, entry.defaultInverse)}
+            onMouseEnter={() => setHoveredPresetKey(entry.key)}
+            onFocus={() => setHoveredPresetKey(entry.key)}
+            onClick={() => handleSelectPreset(entry.key, entry.defaultInverse)}
           >
             {entry.label}
           </button>
