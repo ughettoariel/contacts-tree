@@ -15,7 +15,11 @@ import type {
   RelationshipEdge,
 } from '../core';
 import { isValidGoogleResourceName } from '../integrations';
-import { hydrateGraphDataset } from './graphHydration';
+import {
+  hydrateGraphDataset,
+  mergePulledGoogleContacts,
+  type MergedGoogleGraphResult,
+} from './graphHydration';
 import type { AccountSource, GraphStateRefs } from './types';
 
 export interface WorkspaceResetHooks {
@@ -228,6 +232,51 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
     [applyHydratedDataset, persistGraphToCloud],
   );
 
+  const mergeGoogleContactsIntoGraph = useCallback(
+    (
+      pulledContacts: Contact[],
+      overrideExisting?: {
+        contacts: Contact[];
+        edges: RelationshipEdge[];
+        positions: NodePositionMap;
+        socialLinks: VerifiedSocialLinksMap;
+      },
+    ): MergedGoogleGraphResult => {
+      const storedGenders = loadLocalContactGenders();
+      const merged = mergePulledGoogleContacts({
+        pulledContacts,
+        existingContacts: overrideExisting?.contacts ?? contactsRef.current,
+        existingEdges: overrideExisting?.edges ?? edgesRef.current,
+        existingPositions: overrideExisting?.positions ?? positionsRef.current,
+        existingSocialLinks: overrideExisting?.socialLinks ?? socialLinksRef.current,
+        storedGenders,
+        selectedContactId: selectedContactIdRef.current,
+      });
+
+      contactsRef.current = merged.contacts;
+      edgesRef.current = merged.edges;
+      positionsRef.current = merged.positions;
+      socialLinksRef.current = merged.socialLinks;
+      selectedContactIdRef.current = merged.selectedContactId;
+
+      setContacts(merged.contacts);
+      setBaselineContacts(merged.baselineContacts);
+      setEdges(merged.edges);
+      setAmbiguousRelations(merged.ambiguousRelations);
+      setPositions(merged.positions);
+      setSocialLinks(merged.socialLinks);
+      setActiveSource('google');
+      setSelectedContactId(merged.selectedContactId);
+      setActiveEdgeEditId(null);
+      setErrorMessage('');
+      setDatasetNonce((count) => count + 1);
+
+      persistGraphToCloud(merged.contacts, merged.edges, merged.positions, merged.socialLinks);
+      return merged;
+    },
+    [persistGraphToCloud],
+  );
+
   return {
     cloud,
     contacts,
@@ -264,6 +313,7 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
     workspaceResetRef,
     persistGraphToCloud,
     loadContactsIntoGraph,
+    mergeGoogleContactsIntoGraph,
     clearGraphDataset,
   };
 }

@@ -732,6 +732,89 @@
   padding-top: 4px;
 }
 
+/* Google resync pending-changes confirmation dialog */
+.resync-confirm-dialog {
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  width: min(480px, calc(100vw - 24px));
+  max-block-size: min(86dvh, 520px);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24);
+}
+
+.resync-confirm-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.resync-confirm-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.resync-confirm-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.resync-confirm-shell {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.resync-confirm-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.resync-confirm-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.resync-confirm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 20px 20px;
+}
+
+.resync-confirm-copy {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.resync-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.btn-danger-soft {
+  border-color: var(--danger-border);
+  background: var(--danger-tint);
+  color: var(--danger-hover);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-danger-soft:hover:not(:disabled) {
+    background: #fee2e2;
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   .btn-toast-undo:hover {
     background: #1d4ed8;

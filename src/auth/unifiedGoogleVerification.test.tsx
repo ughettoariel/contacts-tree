@@ -385,8 +385,8 @@ describe('Unified Google Sign-In verification edge cases', () => {
     // Simulate the 1-hour OAuth access token expiring while Firebase Auth remains signed in as Alice.
     resetGoogleSessionForTests();
 
-    // User clicks "Sincronizar" and selects Bob in the Google consent popup.
-    fireEvent.click(screen.getByRole('button', { name: 'Sincronizar' }));
+    // User clicks "Actualizar desde Google" and selects Bob in the Google consent popup.
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar desde Google' }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { level: 2, name: 'Beto Nuevo' })).toBeInTheDocument();
     });

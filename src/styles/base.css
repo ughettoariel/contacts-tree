@@ -246,6 +246,37 @@ textarea {
   white-space: nowrap;
 }
 
+.topbar-mobile-resync {
+  min-inline-size: 36px;
+  padding-inline: 9px;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.topbar-mobile-resync-label {
+  font-size: 0.78rem;
+}
+
+.topbar-resync-icon {
+  flex-shrink: 0;
+}
+
+.topbar-resync-icon.is-spinning {
+  animation: resync-spin 900ms linear infinite;
+}
+
+@keyframes resync-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar-resync-icon.is-spinning {
+    animation: none;
+  }
+}
+
 .topbar-count-pill,
 .tab-count-pill {
   display: inline-flex;
