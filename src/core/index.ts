@@ -31,6 +31,12 @@ export {
   SIBLING_HORIZONTAL_GAP,
 } from './layout';
 export {
+  buildRoundedOrthogonalPath,
+  DEFAULT_CORNER_RADIUS,
+  samplePolylineAtFraction,
+  simplifyOrthogonalPolyline,
+} from './orthogonalPath';
+export {
   createBidirectionalEdge,
   createRandomId,
   fromGoogleRelationType,

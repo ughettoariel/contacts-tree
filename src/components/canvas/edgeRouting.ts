@@ -1,6 +1,9 @@
 import {
+  buildRoundedOrthogonalPath,
   getContactFullName,
   getRelationInfo,
+  samplePolylineAtFraction,
+  simplifyOrthogonalPolyline,
   type Contact,
   type CoupleBranchGeometry,
   type NodePosition,
@@ -21,9 +24,9 @@ interface RectBox {
   halfHeight: number;
 }
 
-interface CurveCandidate {
+interface RouteCandidate {
+  waypoints: NodePosition[];
   pathData: string;
-  sample: (t: number) => NodePosition;
   detourCost: number;
 }
 
@@ -31,32 +34,25 @@ interface EvaluatedCandidate {
   pathData: string;
   labelPoint: NodePosition;
   pillHalfWidth: number;
-  curveObstacleHits: number;
+  obstacleHits: number;
   pillCardOverlaps: number;
   pillPillOverlaps: number;
   detourCost: number;
 }
 
-const CURVE_SAMPLE_STEPS = 32;
-const CURVE_OBSTACLE_PAD_X = 12;
-const CURVE_OBSTACLE_PAD_Y = 12;
+const OBSTACLE_PAD_X = 12;
+const OBSTACLE_PAD_Y = 12;
 const PILL_HALF_HEIGHT = 13;
 const PILL_CARD_MARGIN = 6;
 const PILL_PILL_MARGIN = 4;
-const SAME_ROW_THRESHOLD_Y = CARD_HALF_HEIGHT * 2.2;
-const BRIDGE_ARCH_HEIGHTS = [74, 102, 134, 170, 212, 260, 314] as const;
-const QUADRATIC_OFFSETS = [56, 88, 124, 164, 208, 256, 312, 376] as const;
+const ALIGNMENT_TOLERANCE = 0.01;
+const HORIZONTAL_BRIDGE_OFFSETS = [74, 102, 134, 170, 212, 260, 314, 380] as const;
+const VERTICAL_BRIDGE_OFFSETS = [130, 175, 225, 285, 355, 430] as const;
+const STEP_SPLIT_FRACTIONS = [0.35, 0.65, 0.25, 0.75] as const;
 const PILL_T_CANDIDATES = [0.5, 0.44, 0.56, 0.38, 0.62, 0.32, 0.68, 0.26, 0.74] as const;
 
 function estimatePillHalfWidth(label: string): number {
   return Math.max(28, Math.round(label.length * 4.2 + 14));
-}
-
-function pointInsideRect(point: NodePosition, rect: RectBox, padX = 0, padY = 0): boolean {
-  return (
-    Math.abs(point.x - rect.centerX) <= rect.halfWidth + padX &&
-    Math.abs(point.y - rect.centerY) <= rect.halfHeight + padY
-  );
 }
 
 function rectsOverlap(a: RectBox, b: RectBox, margin = 0): boolean {
@@ -66,81 +62,156 @@ function rectsOverlap(a: RectBox, b: RectBox, margin = 0): boolean {
   );
 }
 
-function makeQuadraticCandidate(
+function orthogonalSegmentIntersectsRect(
   start: NodePosition,
   end: NodePosition,
-  normalX: number,
-  normalY: number,
-  offset: number,
-): CurveCandidate {
-  const midX = (start.x + end.x) / 2;
-  const midY = (start.y + end.y) / 2;
-  const controlX = Math.round((midX + normalX * offset) * 10) / 10;
-  const controlY = Math.round((midY + normalY * offset) * 10) / 10;
+  rect: RectBox,
+  padX: number,
+  padY: number,
+): boolean {
+  const minX = Math.min(start.x, end.x);
+  const maxX = Math.max(start.x, end.x);
+  const minY = Math.min(start.y, end.y);
+  const maxY = Math.max(start.y, end.y);
 
-  return {
-    pathData: `M ${start.x} ${start.y} Q ${controlX} ${controlY} ${end.x} ${end.y}`,
-    sample: (t: number) => {
-      const u = 1 - t;
-      return {
-        x: u * u * start.x + 2 * u * t * controlX + t * t * end.x,
-        y: u * u * start.y + 2 * u * t * controlY + t * t * end.y,
-      };
-    },
-    detourCost: Math.abs(offset),
-  };
+  return (
+    maxX >= rect.centerX - rect.halfWidth - padX &&
+    minX <= rect.centerX + rect.halfWidth + padX &&
+    maxY >= rect.centerY - rect.halfHeight - padY &&
+    minY <= rect.centerY + rect.halfHeight + padY
+  );
 }
 
-function makeHorizontalBridgeCandidate(
-  start: NodePosition,
-  end: NodePosition,
-  archHeight: number,
-  direction: -1 | 1,
-): CurveCandidate {
-  const baseRowY = direction < 0 ? Math.min(start.y, end.y) : Math.max(start.y, end.y);
-  // Cubic midpoint reaches 0.25 * startY + 0.75 * controlY, so scale controlY by 4/3 to hit archHeight cleanly.
-  const controlY = Math.round((baseRowY + direction * (archHeight / 0.75)) * 10) / 10;
-
-  return {
-    pathData: `M ${start.x} ${start.y} C ${start.x} ${controlY} ${end.x} ${controlY} ${end.x} ${end.y}`,
-    sample: (t: number) => {
-      const u = 1 - t;
-      return {
-        x:
-          u * u * u * start.x +
-          3 * u * u * t * start.x +
-          3 * u * t * t * end.x +
-          t * t * t * end.x,
-        y:
-          u * u * u * start.y +
-          3 * u * u * t * controlY +
-          3 * u * t * t * controlY +
-          t * t * t * end.y,
-      };
-    },
-    detourCost: archHeight,
-  };
-}
-
-function countCurveObstacleHits(
-  sample: (t: number) => NodePosition,
+function countPolylineObstacleHits(
+  waypoints: readonly NodePosition[],
   obstacleRects: readonly RectBox[],
 ): number {
-  if (obstacleRects.length === 0) {
+  if (obstacleRects.length === 0 || waypoints.length < 2) {
     return 0;
   }
+
   let hits = 0;
-  for (let step = 1; step < CURVE_SAMPLE_STEPS; step += 1) {
-    const t = 0.04 + (step / CURVE_SAMPLE_STEPS) * 0.92;
-    const point = sample(t);
-    for (const rect of obstacleRects) {
-      if (pointInsideRect(point, rect, CURVE_OBSTACLE_PAD_X, CURVE_OBSTACLE_PAD_Y)) {
+  for (const rect of obstacleRects) {
+    for (let index = 1; index < waypoints.length; index += 1) {
+      if (
+        orthogonalSegmentIntersectsRect(
+          waypoints[index - 1],
+          waypoints[index],
+          rect,
+          OBSTACLE_PAD_X,
+          OBSTACLE_PAD_Y,
+        )
+      ) {
         hits += 1;
         break;
       }
     }
   }
   return hits;
+}
+
+function makeOrthogonalCandidate(
+  rawWaypoints: readonly NodePosition[],
+  detourCost: number,
+): RouteCandidate {
+  const waypoints = simplifyOrthogonalPolyline(rawWaypoints);
+  return {
+    waypoints,
+    pathData: buildRoundedOrthogonalPath(waypoints),
+    detourCost,
+  };
+}
+
+function buildOrthogonalCandidates(start: NodePosition, end: NodePosition): RouteCandidate[] {
+  const deltaX = end.x - start.x;
+  const deltaY = end.y - start.y;
+  const absDeltaX = Math.abs(deltaX);
+  const absDeltaY = Math.abs(deltaY);
+
+  const candidates: RouteCandidate[] = [];
+  const isHorizontallyAligned = absDeltaY <= ALIGNMENT_TOLERANCE;
+  const isVerticallyAligned = absDeltaX <= ALIGNMENT_TOLERANCE;
+
+  if (isHorizontallyAligned || isVerticallyAligned) {
+    candidates.push(makeOrthogonalCandidate([start, end], 0));
+  } else {
+    const midX = Math.round((start.x + end.x) / 2);
+    const midY = Math.round((start.y + end.y) / 2);
+    const verticalFirst = makeOrthogonalCandidate(
+      [start, { x: start.x, y: midY }, { x: end.x, y: midY }, end],
+      absDeltaY >= absDeltaX ? 0 : 4,
+    );
+    const horizontalFirst = makeOrthogonalCandidate(
+      [start, { x: midX, y: start.y }, { x: midX, y: end.y }, end],
+      absDeltaX > absDeltaY ? 0 : 4,
+    );
+
+    if (absDeltaY >= absDeltaX) {
+      candidates.push(verticalFirst, horizontalFirst);
+    } else {
+      candidates.push(horizontalFirst, verticalFirst);
+    }
+
+    // Single-bend L routes as low-cost alternatives when Z-steps hit a card.
+    candidates.push(
+      makeOrthogonalCandidate([start, { x: end.x, y: start.y }, end], 8),
+      makeOrthogonalCandidate([start, { x: start.x, y: end.y }, end], 8),
+    );
+
+    for (const fraction of STEP_SPLIT_FRACTIONS) {
+      const splitY = Math.round(start.y + deltaY * fraction);
+      const splitX = Math.round(start.x + deltaX * fraction);
+      const offsetCost = Math.round(Math.abs(fraction - 0.5) * 40) + 12;
+      candidates.push(
+        makeOrthogonalCandidate(
+          [start, { x: start.x, y: splitY }, { x: end.x, y: splitY }, end],
+          offsetCost,
+        ),
+        makeOrthogonalCandidate(
+          [start, { x: splitX, y: start.y }, { x: splitX, y: end.y }, end],
+          offsetCost,
+        ),
+      );
+    }
+  }
+
+  // Horizontal U-bridges route cleanly above or below intermediate cards on the same row or nearby rows.
+  const minY = Math.min(start.y, end.y);
+  const maxY = Math.max(start.y, end.y);
+  for (const clearance of HORIZONTAL_BRIDGE_OFFSETS) {
+    const topY = Math.round(minY - clearance);
+    const bottomY = Math.round(maxY + clearance);
+    candidates.push(
+      makeOrthogonalCandidate(
+        [start, { x: start.x, y: topY }, { x: end.x, y: topY }, end],
+        20 + clearance,
+      ),
+      makeOrthogonalCandidate(
+        [start, { x: start.x, y: bottomY }, { x: end.x, y: bottomY }, end],
+        20 + clearance,
+      ),
+    );
+  }
+
+  // Vertical C-bridges route cleanly left or right of intermediate cards in the same column.
+  const minX = Math.min(start.x, end.x);
+  const maxX = Math.max(start.x, end.x);
+  for (const clearance of VERTICAL_BRIDGE_OFFSETS) {
+    const leftX = Math.round(minX - clearance);
+    const rightX = Math.round(maxX + clearance);
+    candidates.push(
+      makeOrthogonalCandidate(
+        [start, { x: leftX, y: start.y }, { x: leftX, y: end.y }, end],
+        24 + clearance,
+      ),
+      makeOrthogonalCandidate(
+        [start, { x: rightX, y: start.y }, { x: rightX, y: end.y }, end],
+        24 + clearance,
+      ),
+    );
+  }
+
+  return candidates;
 }
 
 function countRectOverlaps(
@@ -157,19 +228,48 @@ function countRectOverlaps(
   return overlaps;
 }
 
-function findBestPillOnCurve(
-  sample: (t: number) => NodePosition,
+function getLongestSegmentMidpoint(waypoints: readonly NodePosition[]): NodePosition | null {
+  if (waypoints.length < 2) {
+    return null;
+  }
+  let bestLength = -1;
+  let bestMidpoint: NodePosition | null = null;
+  for (let index = 1; index < waypoints.length; index += 1) {
+    const start = waypoints[index - 1];
+    const end = waypoints[index];
+    const length = Math.hypot(end.x - start.x, end.y - start.y);
+    if (length > bestLength) {
+      bestLength = length;
+      bestMidpoint = {
+        x: Math.round((start.x + end.x) / 2),
+        y: Math.round((start.y + end.y) / 2),
+      };
+    }
+  }
+  return bestMidpoint;
+}
+
+function findBestPillOnPolyline(
+  waypoints: readonly NodePosition[],
   pillHalfWidth: number,
   allCardRects: readonly RectBox[],
   placedPillRects: readonly RectBox[],
 ): { labelPoint: NodePosition; pillCardOverlaps: number; pillPillOverlaps: number } {
+  const candidatePoints: NodePosition[] = [];
+  const longestMidpoint = getLongestSegmentMidpoint(waypoints);
+  if (longestMidpoint) {
+    candidatePoints.push(longestMidpoint);
+  }
+  for (const t of PILL_T_CANDIDATES) {
+    const rawPoint = samplePolylineAtFraction(waypoints, t);
+    candidatePoints.push({ x: Math.round(rawPoint.x), y: Math.round(rawPoint.y) });
+  }
+
   let bestPoint: NodePosition | null = null;
   let bestCardOverlaps = Number.POSITIVE_INFINITY;
   let bestPillOverlaps = Number.POSITIVE_INFINITY;
 
-  for (const t of PILL_T_CANDIDATES) {
-    const rawPoint = sample(t);
-    const point = { x: Math.round(rawPoint.x), y: Math.round(rawPoint.y) };
+  for (const point of candidatePoints) {
     const pillRect: RectBox = {
       centerX: point.x,
       centerY: point.y,
@@ -192,8 +292,9 @@ function findBestPillOnCurve(
     }
   }
 
+  const fallback = samplePolylineAtFraction(waypoints, 0.5);
   return {
-    labelPoint: bestPoint ?? { x: Math.round(sample(0.5).x), y: Math.round(sample(0.5).y) },
+    labelPoint: bestPoint ?? { x: Math.round(fallback.x), y: Math.round(fallback.y) },
     pillCardOverlaps: bestCardOverlaps,
     pillPillOverlaps: bestPillOverlaps,
   };
@@ -202,8 +303,6 @@ function findBestPillOnCurve(
 function nudgePillClearOfCards(
   initialPoint: NodePosition,
   pillHalfWidth: number,
-  normalX: number,
-  normalY: number,
   allCardRects: readonly RectBox[],
   placedPillRects: readonly RectBox[],
 ): NodePosition {
@@ -223,10 +322,10 @@ function nudgePillClearOfCards(
   }
 
   const directions: Array<[number, number]> = [
-    [normalX, normalY],
-    [-normalX, -normalY],
     [0, -1],
     [0, 1],
+    [-1, 0],
+    [1, 0],
   ];
 
   for (let step = 1; step <= 10; step += 1) {
@@ -272,8 +371,8 @@ function isBetterCandidate(
   if (!best) {
     return true;
   }
-  if (candidate.curveObstacleHits !== best.curveObstacleHits) {
-    return candidate.curveObstacleHits < best.curveObstacleHits;
+  if (candidate.obstacleHits !== best.obstacleHits) {
+    return candidate.obstacleHits < best.obstacleHits;
   }
   if (candidate.pillCardOverlaps !== best.pillCardOverlaps) {
     return candidate.pillCardOverlaps < best.pillCardOverlaps;
@@ -356,36 +455,13 @@ export function routeDirectEdges({
       (rect) => rect !== cardRectsById.get(edge.fromId) && rect !== cardRectsById.get(edge.toId),
     );
 
-    const deltaX = end.x - start.x;
-    const deltaY = end.y - start.y;
-    const distance = Math.hypot(deltaX, deltaY) || 1;
-    const normalX = -deltaY / distance;
-    const normalY = deltaX / distance;
-    const defaultCurveOffset = Math.min(34, distance * 0.12);
-
-    const candidates: CurveCandidate[] = [
-      makeQuadraticCandidate(start, end, normalX, normalY, defaultCurveOffset),
-      makeQuadraticCandidate(start, end, normalX, normalY, -defaultCurveOffset),
-    ];
-
-    const isSameRow = Math.abs(deltaY) <= SAME_ROW_THRESHOLD_Y && Math.abs(deltaX) > CARD_HALF_WIDTH;
-    if (isSameRow) {
-      for (const archHeight of BRIDGE_ARCH_HEIGHTS) {
-        candidates.push(makeHorizontalBridgeCandidate(start, end, archHeight, -1));
-        candidates.push(makeHorizontalBridgeCandidate(start, end, archHeight, 1));
-      }
-    }
-
-    for (const offset of QUADRATIC_OFFSETS) {
-      candidates.push(makeQuadraticCandidate(start, end, normalX, normalY, -offset));
-      candidates.push(makeQuadraticCandidate(start, end, normalX, normalY, offset));
-    }
+    const candidates = buildOrthogonalCandidates(start, end);
 
     let best: EvaluatedCandidate | null = null;
     for (const candidate of candidates) {
-      const curveObstacleHits = countCurveObstacleHits(candidate.sample, obstacleRects);
-      const pill = findBestPillOnCurve(
-        candidate.sample,
+      const obstacleHits = countPolylineObstacleHits(candidate.waypoints, obstacleRects);
+      const pill = findBestPillOnPolyline(
+        candidate.waypoints,
         pillHalfWidth,
         allCardRects,
         placedPillRects,
@@ -394,7 +470,7 @@ export function routeDirectEdges({
         pathData: candidate.pathData,
         labelPoint: pill.labelPoint,
         pillHalfWidth,
-        curveObstacleHits,
+        obstacleHits,
         pillCardOverlaps: pill.pillCardOverlaps,
         pillPillOverlaps: pill.pillPillOverlaps,
         detourCost: candidate.detourCost,
@@ -402,7 +478,7 @@ export function routeDirectEdges({
       if (isBetterCandidate(evaluated, best)) {
         best = evaluated;
         if (
-          evaluated.curveObstacleHits === 0 &&
+          evaluated.obstacleHits === 0 &&
           evaluated.pillCardOverlaps === 0 &&
           evaluated.pillPillOverlaps === 0
         ) {
@@ -417,8 +493,6 @@ export function routeDirectEdges({
         ? nudgePillClearOfCards(
             chosen.labelPoint,
             pillHalfWidth,
-            normalX,
-            normalY,
             allCardRects,
             placedPillRects,
           )

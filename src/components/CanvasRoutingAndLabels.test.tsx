@@ -30,43 +30,68 @@ interface Point {
   y: number;
 }
 
-function sampleSvgCurvePoints(pathData: string, steps = 40): Point[] {
+function sampleSvgCurvePoints(pathData: string, steps = 20): Point[] {
   const tokens = pathData.match(/[A-Za-z]|-?\d+(?:\.\d+)?/g) ?? [];
   const points: Point[] = [];
-  if (tokens[0] !== 'M') {
-    return points;
-  }
-  const x0 = Number(tokens[1]);
-  const y0 = Number(tokens[2]);
-  const command = tokens[3];
+  let index = 0;
+  let currentX = 0;
+  let currentY = 0;
 
-  if (command === 'Q') {
-    const cx = Number(tokens[4]);
-    const cy = Number(tokens[5]);
-    const x1 = Number(tokens[6]);
-    const y1 = Number(tokens[7]);
-    for (let index = 0; index <= steps; index += 1) {
-      const t = index / steps;
-      const u = 1 - t;
-      points.push({
-        x: u * u * x0 + 2 * u * t * cx + t * t * x1,
-        y: u * u * y0 + 2 * u * t * cy + t * t * y1,
-      });
-    }
-  } else if (command === 'C') {
-    const c1x = Number(tokens[4]);
-    const c1y = Number(tokens[5]);
-    const c2x = Number(tokens[6]);
-    const c2y = Number(tokens[7]);
-    const x1 = Number(tokens[8]);
-    const y1 = Number(tokens[9]);
-    for (let index = 0; index <= steps; index += 1) {
-      const t = index / steps;
-      const u = 1 - t;
-      points.push({
-        x: u * u * u * x0 + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * x1,
-        y: u * u * u * y0 + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * y1,
-      });
+  while (index < tokens.length) {
+    const command = tokens[index];
+    index += 1;
+    if (command === 'M') {
+      currentX = Number(tokens[index]);
+      currentY = Number(tokens[index + 1]);
+      index += 2;
+      points.push({ x: currentX, y: currentY });
+    } else if (command === 'L') {
+      const nextX = Number(tokens[index]);
+      const nextY = Number(tokens[index + 1]);
+      index += 2;
+      for (let step = 1; step <= steps; step += 1) {
+        const t = step / steps;
+        points.push({
+          x: currentX + (nextX - currentX) * t,
+          y: currentY + (nextY - currentY) * t,
+        });
+      }
+      currentX = nextX;
+      currentY = nextY;
+    } else if (command === 'Q') {
+      const cx = Number(tokens[index]);
+      const cy = Number(tokens[index + 1]);
+      const x1 = Number(tokens[index + 2]);
+      const y1 = Number(tokens[index + 3]);
+      index += 4;
+      for (let step = 1; step <= steps; step += 1) {
+        const t = step / steps;
+        const u = 1 - t;
+        points.push({
+          x: u * u * currentX + 2 * u * t * cx + t * t * x1,
+          y: u * u * currentY + 2 * u * t * cy + t * t * y1,
+        });
+      }
+      currentX = x1;
+      currentY = y1;
+    } else if (command === 'C') {
+      const c1x = Number(tokens[index]);
+      const c1y = Number(tokens[index + 1]);
+      const c2x = Number(tokens[index + 2]);
+      const c2y = Number(tokens[index + 3]);
+      const x1 = Number(tokens[index + 4]);
+      const y1 = Number(tokens[index + 5]);
+      index += 6;
+      for (let step = 1; step <= steps; step += 1) {
+        const t = step / steps;
+        const u = 1 - t;
+        points.push({
+          x: u * u * u * currentX + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * x1,
+          y: u * u * u * currentY + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * y1,
+        });
+      }
+      currentX = x1;
+      currentY = y1;
     }
   }
   return points;
