@@ -43,6 +43,8 @@ interface TreeCanvasProps {
   onSelectContact: (contactId: string) => void;
   onMoveNode: (contactId: string, position: NodePosition) => void;
   onMoveNodeEnd?: (contactId: string, position: NodePosition) => void;
+  onMoveNodes?: (positions: NodePositionMap) => void;
+  onMoveNodesEnd?: (positions: NodePositionMap, previousPositions: NodePositionMap) => void;
   onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
   onUpdateEdge: (
     edgeId: string,
@@ -84,6 +86,8 @@ export const TreeCanvas = memo(function TreeCanvas({
   onSelectContact,
   onMoveNode,
   onMoveNodeEnd,
+  onMoveNodes,
+  onMoveNodesEnd,
   onCreateEdge,
   onUpdateEdge,
   onInvertEdge,
@@ -104,6 +108,7 @@ export const TreeCanvas = memo(function TreeCanvas({
     edges,
     positions,
     layoutMode,
+    selectedContactId,
     draggingTrayContactId,
     activeEdgeEditId,
     focusRequest,
@@ -112,6 +117,8 @@ export const TreeCanvas = memo(function TreeCanvas({
     onSelectContact,
     onMoveNode,
     onMoveNodeEnd,
+    onMoveNodes,
+    onMoveNodesEnd,
     onDropTrayContactOnCanvas,
     onDropTrayContactOnCard,
     onRequestEdgeEdit,
@@ -169,7 +176,10 @@ export const TreeCanvas = memo(function TreeCanvas({
       const activeLabel = selectedContactId === edge.toId ? edge.toLabel : edge.fromLabel;
       const relationInfo = getRelationInfo(activeLabel);
       const touchesSelected = Boolean(
-        selectedContactId && (edge.fromId === selectedContactId || edge.toId === selectedContactId),
+        (selectedContactId &&
+          (edge.fromId === selectedContactId || edge.toId === selectedContactId)) ||
+          interaction.multiSelectedIds.has(edge.fromId) ||
+          interaction.multiSelectedIds.has(edge.toId),
       );
 
       items.push({
@@ -185,7 +195,7 @@ export const TreeCanvas = memo(function TreeCanvas({
       });
     }
     return items;
-  }, [allContactsById, directEdges, positions, selectedContactId]);
+  }, [allContactsById, directEdges, interaction.multiSelectedIds, positions, selectedContactId]);
 
   const selectedContact = allContactsById.get(selectedContactId) ?? null;
   const activeEditEdge = interaction.activeEdgeEdit
@@ -231,14 +241,28 @@ export const TreeCanvas = memo(function TreeCanvas({
             Cancelar
           </button>
         </div>
+      ) : interaction.multiSelectedIds.size >= 2 ? (
+        <div className="canvas-selection-bar" role="status" aria-live="polite">
+          <span className="canvas-selection-dot" aria-hidden="true" />
+          <span className="canvas-selection-count">
+            {interaction.multiSelectedIds.size} seleccionadas
+          </span>
+          <button
+            type="button"
+            className="btn btn-compact btn-quiet"
+            onClick={interaction.clearMultiSelection}
+          >
+            Limpiar
+          </button>
+        </div>
       ) : null}
 
       <div
         ref={viewportRef}
         data-zoom-percent={zoomPercent}
         className={`canvas-viewport ${interaction.isPanning ? 'is-panning' : ''} ${
-          interaction.isTrayOverCanvas ? 'is-tray-drop-active' : ''
-        }`}
+          interaction.marqueeRect ? 'is-marquee-selecting' : ''
+        } ${interaction.isTrayOverCanvas ? 'is-tray-drop-active' : ''}`}
         onPointerDown={interaction.handleCanvasPointerDown}
         onPointerMove={interaction.handleCanvasPointerMove}
         onPointerUp={interaction.handleCanvasPointerUp}
@@ -270,6 +294,7 @@ export const TreeCanvas = memo(function TreeCanvas({
               allContactsById={allContactsById}
               positions={positions}
               selectedContactId={selectedContactId}
+              multiSelectedIds={interaction.multiSelectedIds}
               activeEdgeEditId={activeEdgeEditId}
               wireDrag={interaction.wireDrag}
               coupleGeometries={coupleGeometries}
@@ -280,11 +305,12 @@ export const TreeCanvas = memo(function TreeCanvas({
               visibleContacts={visibleContacts}
               positions={positions}
               selectedContactId={selectedContactId}
+              multiSelectedIds={interaction.multiSelectedIds}
               matchingIds={matchingIds}
               pendingContactIds={pendingContactIds}
               trayDropTargetId={interaction.trayDropTargetId}
               connectingFromId={interaction.connectingFromId}
-              draggingNodeId={interaction.draggingNodeId}
+              draggingNodeIds={interaction.draggingNodeIds}
               wireDrag={interaction.wireDrag}
               onCardDragOver={interaction.handleCardDragOver}
               onCardDragLeave={interaction.handleCardDragLeave}
@@ -296,6 +322,20 @@ export const TreeCanvas = memo(function TreeCanvas({
             />
           </div>
         )}
+
+        {interaction.marqueeRect ? (
+          <div
+            className="canvas-marquee-box"
+            data-testid="canvas-marquee-box"
+            aria-hidden="true"
+            style={{
+              left: `${interaction.marqueeRect.left}px`,
+              top: `${interaction.marqueeRect.top}px`,
+              width: `${interaction.marqueeRect.width}px`,
+              height: `${interaction.marqueeRect.height}px`,
+            }}
+          />
+        ) : null}
       </div>
 
       {pendingFromContact && pendingToContact && interaction.pendingConnection ? (

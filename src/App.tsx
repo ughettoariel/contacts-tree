@@ -227,6 +227,8 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     onTrayDragEnd: workspace.handleTrayDragEnd,
     onMoveNode: graphHistory.handleMoveNode,
     onMoveNodeEnd: graphHistory.handleMoveNodeEnd,
+    onMoveNodes: graphHistory.handleMoveNodes,
+    onMoveNodesEnd: graphHistory.handleMoveNodesEnd,
     onAutoArrange: graphHistory.handleAutoArrange,
     onCreateEdge: graphHistory.handleCreateEdge,
     onUpdateEdge: graphHistory.handleUpdateEdge,

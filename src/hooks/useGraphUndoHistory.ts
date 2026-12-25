@@ -253,6 +253,74 @@ export function useGraphUndoHistory({
     [contactsRef, edgesRef, persistGraphToCloud, positionsRef, setPositions],
   );
 
+  const handleMoveNodes = useCallback(
+    (updates: NodePositionMap) => {
+      const entries = Object.entries(updates);
+      if (entries.length === 0) {
+        return;
+      }
+      setPositions((current) => {
+        let changed = false;
+        for (const [contactId, position] of entries) {
+          const existing = current[contactId];
+          if (!existing || existing.x !== position.x || existing.y !== position.y) {
+            changed = true;
+            break;
+          }
+        }
+        if (!changed) {
+          return current;
+        }
+        return {
+          ...current,
+          ...updates,
+        };
+      });
+    },
+    [setPositions],
+  );
+
+  const handleMoveNodesEnd = useCallback(
+    (updates: NodePositionMap, previousNodePositions: NodePositionMap) => {
+      const movedEntries = Object.entries(updates);
+      if (movedEntries.length === 0) {
+        return;
+      }
+      const hasAnyChange = movedEntries.some(([contactId, position]) => {
+        const previous = previousNodePositions[contactId];
+        return !previous || previous.x !== position.x || previous.y !== position.y;
+      });
+      if (!hasAnyChange) {
+        return;
+      }
+
+      const nextPositions: NodePositionMap = {
+        ...positionsRef.current,
+        ...updates,
+      };
+      const snapshotToRestore: NodePositionMap = { ...previousNodePositions };
+      setPositions(nextPositions);
+      persistGraphToCloud(contactsRef.current, edgesRef.current, nextPositions);
+
+      const movedCount = movedEntries.length;
+      const message =
+        movedCount === 1
+          ? 'Se movió 1 tarjeta.'
+          : `Se movieron ${movedCount} tarjetas.`;
+
+      showToast(message, () => {
+        const restoredPositions: NodePositionMap = {
+          ...positionsRef.current,
+          ...snapshotToRestore,
+        };
+        setPositions(restoredPositions);
+        persistGraphToCloud(contactsRef.current, edgesRef.current, restoredPositions);
+        setStatusMessage('Se restauraron las posiciones anteriores.');
+      });
+    },
+    [contactsRef, edgesRef, persistGraphToCloud, positionsRef, setPositions, setStatusMessage, showToast],
+  );
+
   const handleCreateEdge = useCallback(
     (fromId: string, toId: string, fromLabel: string, toLabel: string) => {
       if (fromId === toId) {
@@ -632,6 +700,8 @@ export function useGraphUndoHistory({
     handleDropTrayContactOnCard,
     handleMoveNode,
     handleMoveNodeEnd,
+    handleMoveNodes,
+    handleMoveNodesEnd,
     handleAutoArrange,
     handleCreateEdge,
     handleUpdateEdge,

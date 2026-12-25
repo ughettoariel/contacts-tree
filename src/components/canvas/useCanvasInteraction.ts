@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type MouseEvent,
@@ -20,10 +21,13 @@ import {
   MAX_SCALE,
   MIN_SCALE,
   type LayoutMode,
+  type MarqueeRect,
   type WireDragState,
 } from './types';
 import { useCanvasTrayAndPopovers } from './useCanvasTrayAndPopovers';
 import { useCanvasViewport } from './useCanvasViewport';
+
+const EMPTY_ID_SET: ReadonlySet<string> = new Set();
 
 interface UseCanvasInteractionOptions {
   stageRef: RefObject<HTMLDivElement | null>;
@@ -33,6 +37,7 @@ interface UseCanvasInteractionOptions {
   edges: readonly RelationshipEdge[];
   positions: NodePositionMap;
   layoutMode: LayoutMode;
+  selectedContactId: string;
   draggingTrayContactId: string | null;
   activeEdgeEditId: string | null;
   focusRequest: { contactId: string; nonce: number } | null;
@@ -41,6 +46,8 @@ interface UseCanvasInteractionOptions {
   onSelectContact: (contactId: string) => void;
   onMoveNode: (contactId: string, position: NodePosition) => void;
   onMoveNodeEnd?: (contactId: string, position: NodePosition) => void;
+  onMoveNodes?: (positions: NodePositionMap) => void;
+  onMoveNodesEnd?: (positions: NodePositionMap, previousPositions: NodePositionMap) => void;
   onDropTrayContactOnCanvas: (contactId: string, worldPosition: NodePosition) => void;
   onDropTrayContactOnCard: (draggedContactId: string, targetContactId: string) => void;
   onRequestEdgeEdit: (edgeId: string | null) => void;
@@ -54,6 +61,7 @@ export function useCanvasInteraction({
   edges,
   positions,
   layoutMode,
+  selectedContactId,
   draggingTrayContactId,
   activeEdgeEditId,
   focusRequest,
@@ -62,6 +70,8 @@ export function useCanvasInteraction({
   onSelectContact,
   onMoveNode,
   onMoveNodeEnd,
+  onMoveNodes,
+  onMoveNodesEnd,
   onDropTrayContactOnCanvas,
   onDropTrayContactOnCard,
   onRequestEdgeEdit,
@@ -98,8 +108,28 @@ export function useCanvasInteraction({
   } = trayAndPopovers;
 
   const [isPanning, setIsPanning] = useState(false);
-  const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
+  const [draggingNodeIds, setDraggingNodeIds] = useState<ReadonlySet<string>>(EMPTY_ID_SET);
   const [wireDrag, setWireDrag] = useState<WireDragState | null>(null);
+  const [rawMultiSelectedIds, setRawMultiSelectedIds] = useState<ReadonlySet<string>>(EMPTY_ID_SET);
+  const [marqueeRect, setMarqueeRect] = useState<MarqueeRect | null>(null);
+
+  const visibleContactIdSet = useMemo(
+    () => new Set(visibleContacts.map((contact) => contact.id)),
+    [visibleContacts],
+  );
+
+  const multiSelectedIds = useMemo<ReadonlySet<string>>(() => {
+    if (rawMultiSelectedIds.size === 0) {
+      return EMPTY_ID_SET;
+    }
+    const pruned = new Set<string>();
+    for (const id of rawMultiSelectedIds) {
+      if (visibleContactIdSet.has(id)) {
+        pruned.add(id);
+      }
+    }
+    return pruned.size > 0 ? pruned : EMPTY_ID_SET;
+  }, [rawMultiSelectedIds, visibleContactIdSet]);
 
   const panGestureRef = useRef<{
     pointerId: number;
@@ -107,6 +137,16 @@ export function useCanvasInteraction({
     startClientY: number;
     originX: number;
     originY: number;
+    hasMoved: boolean;
+  } | null>(null);
+
+  const marqueeGestureRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    currentClientX: number;
+    currentClientY: number;
+    hasMoved: boolean;
   } | null>(null);
 
   const nodeDragRef = useRef<{
@@ -114,8 +154,10 @@ export function useCanvasInteraction({
     pointerId: number;
     startClientX: number;
     startClientY: number;
-    originWorld: NodePosition;
-    lastWorld: NodePosition;
+    draggedIds: string[];
+    isGroupDrag: boolean;
+    originPositions: NodePositionMap;
+    lastPositions: NodePositionMap;
     hasMoved: boolean;
   } | null>(null);
 
@@ -136,6 +178,34 @@ export function useCanvasInteraction({
   positionsRef.current = positions;
   const layoutModeRef = useRef(layoutMode);
   layoutModeRef.current = layoutMode;
+  const selectedContactIdRef = useRef(selectedContactId);
+  selectedContactIdRef.current = selectedContactId;
+  const visibleContactIdSetRef = useRef(visibleContactIdSet);
+  visibleContactIdSetRef.current = visibleContactIdSet;
+  const multiSelectedIdsRef = useRef(multiSelectedIds);
+  multiSelectedIdsRef.current = multiSelectedIds;
+
+  const clearMultiSelection = useCallback(() => {
+    setRawMultiSelectedIds((current) => (current.size === 0 ? current : EMPTY_ID_SET));
+  }, []);
+
+  useEffect(() => {
+    setRawMultiSelectedIds(EMPTY_ID_SET);
+    setMarqueeRect(null);
+  }, [datasetNonce, layoutMode]);
+
+  useEffect(() => {
+    if (multiSelectedIds.size === 0) {
+      return;
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setRawMultiSelectedIds(EMPTY_ID_SET);
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [multiSelectedIds.size]);
 
   // Reclaim pointers released outside the canvas viewport so ghost pointers never trigger pinch zoom or stale drags.
   useEffect(() => {
@@ -152,9 +222,13 @@ export function useCanvasInteraction({
         panGestureRef.current = null;
         setIsPanning(false);
       }
+      if (marqueeGestureRef.current && marqueeGestureRef.current.pointerId === event.pointerId) {
+        marqueeGestureRef.current = null;
+        setMarqueeRect(null);
+      }
       if (nodeDragRef.current && nodeDragRef.current.pointerId === event.pointerId) {
         nodeDragRef.current = null;
-        setDraggingNodeId(null);
+        setDraggingNodeIds(EMPTY_ID_SET);
       }
       if (wireGestureRef.current && wireGestureRef.current.pointerId === event.pointerId) {
         wireGestureRef.current = null;
@@ -166,10 +240,12 @@ export function useCanvasInteraction({
       activePointersRef.current.clear();
       pinchOriginRef.current = null;
       panGestureRef.current = null;
+      marqueeGestureRef.current = null;
       nodeDragRef.current = null;
       wireGestureRef.current = null;
       setIsPanning(false);
-      setDraggingNodeId(null);
+      setMarqueeRect(null);
+      setDraggingNodeIds(EMPTY_ID_SET);
       setWireDrag(null);
     }
 
@@ -214,6 +290,52 @@ export function useCanvasInteraction({
     return closestId;
   }
 
+  function findCardIdsInClientMarquee(
+    startClientX: number,
+    startClientY: number,
+    endClientX: number,
+    endClientY: number,
+  ): string[] {
+    const startWorld = clientToWorld(startClientX, startClientY);
+    const endWorld = clientToWorld(endClientX, endClientY);
+    const minX = Math.min(startWorld.x, endWorld.x);
+    const maxX = Math.max(startWorld.x, endWorld.x);
+    const minY = Math.min(startWorld.y, endWorld.y);
+    const maxY = Math.max(startWorld.y, endWorld.y);
+
+    const matchedIds: string[] = [];
+    for (const contact of visibleContacts) {
+      const point = positions[contact.id];
+      if (!point) {
+        continue;
+      }
+      const cardMinX = point.x - CARD_HALF_WIDTH;
+      const cardMaxX = point.x + CARD_HALF_WIDTH;
+      const cardMinY = point.y - CARD_HALF_HEIGHT;
+      const cardMaxY = point.y + CARD_HALF_HEIGHT;
+      if (cardMaxX >= minX && cardMinX <= maxX && cardMaxY >= minY && cardMinY <= maxY) {
+        matchedIds.push(contact.id);
+      }
+    }
+
+    return matchedIds;
+  }
+
+  function computeMarqueeRect(
+    startClientX: number,
+    startClientY: number,
+    currentClientX: number,
+    currentClientY: number,
+  ): MarqueeRect {
+    const rect = viewportRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    return {
+      left: Math.min(startClientX, currentClientX) - rect.left,
+      top: Math.min(startClientY, currentClientY) - rect.top,
+      width: Math.abs(currentClientX - startClientX),
+      height: Math.abs(currentClientY - startClientY),
+    };
+  }
+
   function handleCanvasPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.button !== 0) {
       return;
@@ -222,6 +344,7 @@ export function useCanvasInteraction({
     if (
       targetElement?.closest('.canvas-popover') ||
       targetElement?.closest('.canvas-zoom-controls') ||
+      targetElement?.closest('.canvas-selection-bar') ||
       targetElement?.closest('.mobile-selection-pill')
     ) {
       return;
@@ -236,10 +359,12 @@ export function useCanvasInteraction({
       const [first, second] = Array.from(activePointersRef.current.values());
       const rect = viewportRef.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
       panGestureRef.current = null;
+      marqueeGestureRef.current = null;
       nodeDragRef.current = null;
       wireGestureRef.current = null;
       setIsPanning(false);
-      setDraggingNodeId(null);
+      setMarqueeRect(null);
+      setDraggingNodeIds(EMPTY_ID_SET);
       setWireDrag(null);
       pinchOriginRef.current = createPinchOrigin(first, second, rect, transformRef.current);
       event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -255,6 +380,20 @@ export function useCanvasInteraction({
 
     setPendingConnection(null);
     closeEdgePopover();
+
+    if (event.shiftKey) {
+      marqueeGestureRef.current = {
+        pointerId: event.pointerId,
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        currentClientX: event.clientX,
+        currentClientY: event.clientY,
+        hasMoved: false,
+      };
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      return;
+    }
+
     setIsPanning(true);
     panGestureRef.current = {
       pointerId: event.pointerId,
@@ -262,6 +401,7 @@ export function useCanvasInteraction({
       startClientY: event.clientY,
       originX: transformRef.current.x,
       originY: transformRef.current.y,
+      hasMoved: false,
     };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   }
@@ -280,6 +420,37 @@ export function useCanvasInteraction({
       setTransform(
         computePinchTransform(pinchOriginRef.current, first, second, rect, MIN_SCALE, MAX_SCALE),
       );
+      return;
+    }
+
+    if (marqueeGestureRef.current && marqueeGestureRef.current.pointerId === event.pointerId) {
+      const marquee = marqueeGestureRef.current;
+      marquee.currentClientX = event.clientX;
+      marquee.currentClientY = event.clientY;
+      const movedDistance = Math.hypot(
+        event.clientX - marquee.startClientX,
+        event.clientY - marquee.startClientY,
+      );
+      if (!marquee.hasMoved && movedDistance > 4) {
+        marquee.hasMoved = true;
+      }
+      if (marquee.hasMoved) {
+        setMarqueeRect(
+          computeMarqueeRect(
+            marquee.startClientX,
+            marquee.startClientY,
+            event.clientX,
+            event.clientY,
+          ),
+        );
+        const matchedIds = findCardIdsInClientMarquee(
+          marquee.startClientX,
+          marquee.startClientY,
+          event.clientX,
+          event.clientY,
+        );
+        setRawMultiSelectedIds(matchedIds.length > 0 ? new Set(matchedIds) : EMPTY_ID_SET);
+      }
       return;
     }
 
@@ -309,27 +480,57 @@ export function useCanvasInteraction({
       const dy = event.clientY - drag.startClientY;
       if (!drag.hasMoved && Math.hypot(dx, dy) > 5) {
         drag.hasMoved = true;
-        setDraggingNodeId(drag.contactId);
+        if (!drag.isGroupDrag && multiSelectedIdsRef.current.size > 0) {
+          setRawMultiSelectedIds(EMPTY_ID_SET);
+        }
+        setDraggingNodeIds(new Set(drag.draggedIds));
         viewportRef.current?.setPointerCapture?.(event.pointerId);
       }
       if (drag.hasMoved) {
         const currentScale = transformRef.current.scale;
-        const nextPosition = {
-          x: Math.round(drag.originWorld.x + dx / currentScale),
-          y: Math.round(drag.originWorld.y + dy / currentScale),
-        };
-        drag.lastWorld = nextPosition;
-        onMoveNode(drag.contactId, nextPosition);
+        const deltaWorldX = Math.round(dx / currentScale);
+        const deltaWorldY = Math.round(dy / currentScale);
+        const nextPositions: NodePositionMap = {};
+        for (const id of drag.draggedIds) {
+          const origin = drag.originPositions[id];
+          if (!origin) {
+            continue;
+          }
+          nextPositions[id] = {
+            x: origin.x + deltaWorldX,
+            y: origin.y + deltaWorldY,
+          };
+        }
+        drag.lastPositions = nextPositions;
+        if (drag.isGroupDrag) {
+          if (onMoveNodes) {
+            onMoveNodes(nextPositions);
+          } else {
+            for (const [id, position] of Object.entries(nextPositions)) {
+              onMoveNode(id, position);
+            }
+          }
+        } else {
+          const singlePosition = nextPositions[drag.contactId];
+          if (singlePosition) {
+            onMoveNode(drag.contactId, singlePosition);
+          }
+        }
       }
       return;
     }
 
     if (panGestureRef.current && panGestureRef.current.pointerId === event.pointerId) {
       const pan = panGestureRef.current;
+      const dx = event.clientX - pan.startClientX;
+      const dy = event.clientY - pan.startClientY;
+      if (!pan.hasMoved && Math.hypot(dx, dy) > 4) {
+        pan.hasMoved = true;
+      }
       setTransform((current) => ({
         ...current,
-        x: Math.round(pan.originX + (event.clientX - pan.startClientX)),
-        y: Math.round(pan.originY + (event.clientY - pan.startClientY)),
+        x: Math.round(pan.originX + dx),
+        y: Math.round(pan.originY + dy),
       }));
     }
   }
@@ -351,10 +552,39 @@ export function useCanvasInteraction({
           startClientY: remainingPoint.clientY,
           originX: transformRef.current.x,
           originY: transformRef.current.y,
+          hasMoved: true,
         };
       } else {
         setIsPanning(false);
         panGestureRef.current = null;
+      }
+      return;
+    }
+
+    if (marqueeGestureRef.current && marqueeGestureRef.current.pointerId === event.pointerId) {
+      const marquee = marqueeGestureRef.current;
+      marqueeGestureRef.current = null;
+      setMarqueeRect(null);
+      if (!isCancelled && marquee.hasMoved) {
+        const matchedIds = findCardIdsInClientMarquee(
+          marquee.startClientX,
+          marquee.startClientY,
+          event.clientX,
+          event.clientY,
+        );
+        if (matchedIds.length >= 2) {
+          setRawMultiSelectedIds(new Set(matchedIds));
+          if (!matchedIds.includes(selectedContactIdRef.current)) {
+            onSelectContact(matchedIds[0]);
+          }
+        } else if (matchedIds.length === 1) {
+          setRawMultiSelectedIds(EMPTY_ID_SET);
+          onSelectContact(matchedIds[0]);
+        } else {
+          setRawMultiSelectedIds(EMPTY_ID_SET);
+        }
+      } else if (!isCancelled) {
+        setRawMultiSelectedIds(EMPTY_ID_SET);
       }
       return;
     }
@@ -382,10 +612,23 @@ export function useCanvasInteraction({
     if (nodeDragRef.current && nodeDragRef.current.pointerId === event.pointerId) {
       const drag = nodeDragRef.current;
       nodeDragRef.current = null;
-      setDraggingNodeId(null);
+      setDraggingNodeIds(EMPTY_ID_SET);
       if (drag.hasMoved) {
         if (!isCancelled) {
-          onMoveNodeEnd?.(drag.contactId, drag.lastWorld);
+          if (drag.isGroupDrag) {
+            if (onMoveNodesEnd) {
+              onMoveNodesEnd(drag.lastPositions, drag.originPositions);
+            } else if (onMoveNodeEnd) {
+              for (const [id, position] of Object.entries(drag.lastPositions)) {
+                onMoveNodeEnd(id, position);
+              }
+            }
+          } else {
+            const singlePosition = drag.lastPositions[drag.contactId];
+            if (singlePosition) {
+              onMoveNodeEnd?.(drag.contactId, singlePosition);
+            }
+          }
         }
         suppressNextNodeClickRef.current = true;
         window.setTimeout(() => {
@@ -396,8 +639,12 @@ export function useCanvasInteraction({
     }
 
     if (panGestureRef.current && panGestureRef.current.pointerId === event.pointerId) {
+      const pan = panGestureRef.current;
       panGestureRef.current = null;
       setIsPanning(false);
+      if (!isCancelled && !pan.hasMoved && multiSelectedIdsRef.current.size > 0) {
+        setRawMultiSelectedIds(EMPTY_ID_SET);
+      }
     }
   }
 
@@ -406,17 +653,37 @@ export function useCanvasInteraction({
       if (event.button !== 0 || layoutModeRef.current === 'tree') {
         return;
       }
-      const originWorld = positionsRef.current[contactId];
+      if (event.metaKey || event.ctrlKey) {
+        return;
+      }
+      const currentPositions = positionsRef.current;
+      const originWorld = currentPositions[contactId];
       if (!originWorld) {
         return;
       }
+
+      const activeMultiSelection = multiSelectedIdsRef.current;
+      const isGroupDrag = activeMultiSelection.size >= 2 && activeMultiSelection.has(contactId);
+      const draggedIds = isGroupDrag
+        ? Array.from(activeMultiSelection).filter((id) => Boolean(currentPositions[id]))
+        : [contactId];
+      const originPositions: NodePositionMap = {};
+      for (const id of draggedIds) {
+        const position = currentPositions[id];
+        if (position) {
+          originPositions[id] = position;
+        }
+      }
+
       nodeDragRef.current = {
         contactId,
         pointerId: event.pointerId,
         startClientX: event.clientX,
         startClientY: event.clientY,
-        originWorld,
-        lastWorld: originWorld,
+        draggedIds,
+        isGroupDrag: draggedIds.length >= 2,
+        originPositions,
+        lastPositions: originPositions,
         hasMoved: false,
       };
     },
@@ -452,7 +719,7 @@ export function useCanvasInteraction({
   );
 
   const handleNodeClick = useCallback(
-    (contactId: string) => {
+    (event: MouseEvent<HTMLButtonElement>, contactId: string) => {
       if (suppressNextNodeClickRef.current) {
         return;
       }
@@ -460,6 +727,49 @@ export function useCanvasInteraction({
       if (currentConnectingFromId && currentConnectingFromId !== contactId) {
         openRelationPopover(currentConnectingFromId, contactId);
         return;
+      }
+
+      if (event.metaKey || event.ctrlKey) {
+        const next = new Set(multiSelectedIdsRef.current);
+        const currentSingleSelectedId = selectedContactIdRef.current;
+        if (
+          next.size === 0 &&
+          currentSingleSelectedId &&
+          currentSingleSelectedId !== contactId &&
+          visibleContactIdSetRef.current.has(currentSingleSelectedId)
+        ) {
+          next.add(currentSingleSelectedId);
+        }
+        if (next.has(contactId)) {
+          next.delete(contactId);
+        } else {
+          next.add(contactId);
+        }
+
+        if (next.size >= 2) {
+          setRawMultiSelectedIds(next);
+          if (next.has(contactId)) {
+            onSelectContact(contactId);
+          } else {
+            const remainingFirst = next.values().next().value;
+            if (remainingFirst && selectedContactIdRef.current === contactId) {
+              onSelectContact(remainingFirst);
+            }
+          }
+        } else if (next.size === 1) {
+          const remainingId = next.values().next().value;
+          setRawMultiSelectedIds(EMPTY_ID_SET);
+          if (remainingId) {
+            onSelectContact(remainingId);
+          }
+        } else {
+          setRawMultiSelectedIds(EMPTY_ID_SET);
+        }
+        return;
+      }
+
+      if (multiSelectedIdsRef.current.size > 0) {
+        setRawMultiSelectedIds(EMPTY_ID_SET);
       }
       onSelectContact(contactId);
     },
@@ -469,7 +779,10 @@ export function useCanvasInteraction({
   return {
     transform,
     isPanning,
-    draggingNodeId,
+    draggingNodeIds,
+    multiSelectedIds,
+    marqueeRect,
+    clearMultiSelection,
     trayDropTargetId: trayAndPopovers.trayDropTargetId,
     isTrayOverCanvas: trayAndPopovers.isTrayOverCanvas,
     connectingFromId: trayAndPopovers.connectingFromId,

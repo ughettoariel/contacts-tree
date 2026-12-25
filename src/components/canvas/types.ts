@@ -25,6 +25,13 @@ export interface WireDragState {
   hoverTargetId: string | null;
 }
 
+export interface MarqueeRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 export interface DirectEdgeGeometry {
   edge: RelationshipEdge;
   pathData: string;

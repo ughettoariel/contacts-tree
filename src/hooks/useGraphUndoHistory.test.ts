@@ -120,4 +120,42 @@ describe('useGraphUndoHistory', () => {
     expect(requestFocusOnContact).toHaveBeenCalledWith('contact-13');
     expect(persistGraphToCloud).toHaveBeenCalledTimes(1);
   });
+
+  it('batches multi-node movement and restores all moved cards in a single undo step', () => {
+    const { hook, persistGraphToCloud } = setupHook();
+    const initialOne = hook.result.current.state.positions['contact-1'];
+    const initialTwo = hook.result.current.state.positions['contact-2'];
+    expect(initialOne).toBeDefined();
+    expect(initialTwo).toBeDefined();
+
+    const movedPositions = {
+      'contact-1': { x: initialOne.x + 120, y: initialOne.y + 80 },
+      'contact-2': { x: initialTwo.x + 120, y: initialTwo.y + 80 },
+    };
+    const previousPositions = {
+      'contact-1': initialOne,
+      'contact-2': initialTwo,
+    };
+
+    act(() => {
+      hook.result.current.history.handleMoveNodes(movedPositions);
+    });
+    expect(hook.result.current.state.positions['contact-1']).toEqual(movedPositions['contact-1']);
+    expect(hook.result.current.state.positions['contact-2']).toEqual(movedPositions['contact-2']);
+    expect(persistGraphToCloud).not.toHaveBeenCalled();
+
+    act(() => {
+      hook.result.current.history.handleMoveNodesEnd(movedPositions, previousPositions);
+    });
+    expect(persistGraphToCloud).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.history.toast?.message).toBe('Se movieron 2 tarjetas.');
+    expect(hook.result.current.history.toast?.undoLabel).toBe('Deshacer');
+
+    act(() => {
+      hook.result.current.history.toast?.onUndo?.();
+    });
+    expect(hook.result.current.state.positions['contact-1']).toEqual(initialOne);
+    expect(hook.result.current.state.positions['contact-2']).toEqual(initialTwo);
+    expect(persistGraphToCloud).toHaveBeenCalledTimes(2);
+  });
 });
