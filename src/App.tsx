@@ -43,6 +43,11 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
 
   const activePhotoUserId = graph.cloud.user?.uid ?? 'google-session';
   const hasContacts = graph.contacts.length > 0;
+  const isHydratingCloudSession =
+    !hasContacts &&
+    (Boolean(graph.cloud.isResolvingConfig) ||
+      Boolean(graph.cloud.isInitializingAuth) ||
+      graph.cloud.syncState === 'loading');
   const selectedContact =
     graph.contactsById.get(graph.selectedContactId) ?? graph.contacts[0] ?? null;
 
@@ -308,7 +313,18 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         }}
       />
 
-      {!hasContacts ? (
+      {isHydratingCloudSession ? (
+        <main
+          id="contenido-principal"
+          tabIndex={-1}
+          className="connect-stage connect-stage-loading"
+        >
+          <div className="cloud-loading-state" role="status" aria-live="polite">
+            <span className="cloud-loading-spinner" aria-hidden="true" />
+            <p className="cloud-loading-label">Cargando tu mapa…</p>
+          </div>
+        </main>
+      ) : !hasContacts ? (
         <AccountConnectView
           cloud={graph.cloud}
           googleClientId={googleSync.googleClientId}

@@ -64,6 +64,7 @@ export interface SaveGraphOptions {
 export interface CloudGraphController {
   isConfigured: boolean;
   isResolvingConfig?: boolean;
+  isInitializingAuth?: boolean;
   missingEnvKeys: FirebaseEnvKey[];
   user: AuthUser | null;
   syncState: CloudSyncState;
@@ -142,6 +143,11 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
   const fallbackRepository = useMemo(() => new InMemoryGraphRepository(), []);
   const [hostingConfigResult, setHostingConfigResult] = useState<FirebaseConfigResult | null>(null);
   const [isResolvingConfig, setIsResolvingConfig] = useState<boolean>(shouldLoadHostingInit);
+  const [isInitializingAuth, setIsInitializingAuth] = useState<boolean>(() =>
+    injectedAuthService !== undefined
+      ? Boolean(injectedAuthService)
+      : envConfigResult.configured || shouldLoadHostingInit,
+  );
   const [runtimeServices, setRuntimeServices] = useState<FirebaseRuntimeServices | null>(null);
 
   const configResult = envConfigResult.configured
@@ -153,12 +159,16 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
       setHostingConfigResult(null);
       setIsResolvingConfig(false);
       setRuntimeServices(null);
+      if (!injectedAuthService) {
+        setIsInitializingAuth(false);
+      }
       return;
     }
 
     if (envConfigResult.configured && envConfigResult.config) {
       setHostingConfigResult(null);
       setIsResolvingConfig(false);
+      setIsInitializingAuth(true);
 
       let active = true;
       void getFirebaseRuntimeServices(envRef.current, {
@@ -168,11 +178,15 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
         .then((services) => {
           if (active) {
             setRuntimeServices(services);
+            if (!services) {
+              setIsInitializingAuth(false);
+            }
           }
         })
         .catch(() => {
           if (active) {
             setRuntimeServices(null);
+            setIsInitializingAuth(false);
             setSyncState('error');
             setCloudError('No se pudo inicializar Firebase en este navegador.');
           }
@@ -187,11 +201,13 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
       setHostingConfigResult(null);
       setIsResolvingConfig(false);
       setRuntimeServices(null);
+      setIsInitializingAuth(false);
       return;
     }
 
     let active = true;
     setIsResolvingConfig(true);
+    setIsInitializingAuth(true);
     void resolveFirebaseConfig({
       env: envRef.current,
       fetchImpl: fetchFirebaseInit,
@@ -206,6 +222,7 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
 
         if (!resolved.configured || !resolved.config) {
           setRuntimeServices(null);
+          setIsInitializingAuth(false);
           return;
         }
 
@@ -215,11 +232,15 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
         });
         if (active) {
           setRuntimeServices(services);
+          if (!services) {
+            setIsInitializingAuth(false);
+          }
         }
       })
       .catch(() => {
         if (active) {
           setIsResolvingConfig(false);
+          setIsInitializingAuth(false);
           setRuntimeServices(null);
           setSyncState('error');
           setCloudError('No se pudo inicializar Firebase en este navegador.');
@@ -373,7 +394,11 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
       return;
     }
 
+    setIsInitializingAuth(true);
+
     const unsubscribe = activeAuthService.onAuthStateChanged((nextUser) => {
+      setIsInitializingAuth(false);
+
       if (nextUser && nextUser.uid === activeUidRef.current) {
         setUser(nextUser);
         return;
@@ -688,6 +713,7 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
     () => ({
       isConfigured,
       isResolvingConfig,
+      isInitializingAuth,
       missingEnvKeys,
       user,
       syncState,
@@ -706,6 +732,7 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
       cloudRepository,
       fallbackRepository.kind,
       isConfigured,
+      isInitializingAuth,
       isResolvingConfig,
       lastSyncedAt,
       missingEnvKeys,
