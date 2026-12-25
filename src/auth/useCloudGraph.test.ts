@@ -388,4 +388,120 @@ describe('useCloudGraph security and race-condition guards', () => {
     });
     expect(hasActiveGoogleToken()).toBe(false);
   });
+
+  it('tracks isInitializingAuth through hosting config, runtime initialization, and first onAuthStateChanged callback', async () => {
+    let listener: ((user: AuthUser | null) => void) | null = null;
+    const authService: AuthService = {
+      signInWithGoogle: vi.fn(),
+      signOut: vi.fn(async () => {
+        listener?.(null);
+      }),
+      onAuthStateChanged(callback) {
+        listener = callback;
+        return () => {
+          listener = null;
+        };
+      },
+    };
+    const cloudRepository = createMockCloudRepository();
+    const deferredRuntimeServices = createDeferred<firebaseClient.FirebaseRuntimeServices>();
+    vi.spyOn(firebaseClient, 'getFirebaseRuntimeServices').mockReturnValueOnce(
+      deferredRuntimeServices.promise,
+    );
+
+    const deferredFetch = createDeferred<Response>();
+    const fetchFirebaseInit = vi.fn<typeof fetch>().mockReturnValueOnce(deferredFetch.promise);
+
+    const { result } = renderHook(() =>
+      useCloudGraph({
+        env: {},
+        fetchFirebaseInit,
+        allowHostingInitFallback: true,
+      }),
+    );
+
+    expect(result.current.isInitializingAuth).toBe(true);
+    expect(result.current.isResolvingConfig).toBe(true);
+
+    await act(async () => {
+      deferredFetch.resolve(
+        new Response(
+          JSON.stringify({
+            apiKey: 'hosting-key',
+            authDomain: 'contacts-tree-ughetto.firebaseapp.com',
+            projectId: 'contacts-tree-ughetto',
+            messagingSenderId: '123456',
+            appId: '1:123456:web:abc',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(result.current.isResolvingConfig).toBe(false);
+    });
+    // Still initializing while runtime services load.
+    expect(result.current.isInitializingAuth).toBe(true);
+
+    await act(async () => {
+      deferredRuntimeServices.resolve({
+        app: {} as firebaseClient.FirebaseRuntimeServices['app'],
+        auth: {} as firebaseClient.FirebaseRuntimeServices['auth'],
+        getFirestore: vi.fn(),
+        authService,
+        graphRepository: cloudRepository,
+      });
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(listener).not.toBeNull();
+    });
+    // Still initializing until first onAuthStateChanged fires.
+    expect(result.current.isInitializingAuth).toBe(true);
+
+    act(() => {
+      listener?.(null);
+    });
+
+    expect(result.current.isInitializingAuth).toBe(false);
+    expect(result.current.syncState).toBe('signed-out');
+  });
+
+  it('clears isInitializingAuth immediately in unconfigured local mode or when runtime initialization fails', async () => {
+    const { result: localResult } = renderHook(() =>
+      useCloudGraph({
+        env: {},
+        allowHostingInitFallback: false,
+      }),
+    );
+    expect(localResult.current.isInitializingAuth).toBe(false);
+    expect(localResult.current.syncState).toBe('unconfigured');
+
+    vi.spyOn(firebaseClient, 'getFirebaseRuntimeServices').mockRejectedValueOnce(
+      new Error('Failed to initialize'),
+    );
+
+    const { result: failedResult } = renderHook(() =>
+      useCloudGraph({
+        env: {
+          VITE_FIREBASE_API_KEY: 'key',
+          VITE_FIREBASE_AUTH_DOMAIN: 'example.firebaseapp.com',
+          VITE_FIREBASE_PROJECT_ID: 'example',
+          VITE_FIREBASE_STORAGE_BUCKET: 'example.appspot.com',
+          VITE_FIREBASE_MESSAGING_SENDER_ID: '123',
+          VITE_FIREBASE_APP_ID: '1:123:web:abc',
+        },
+      }),
+    );
+
+    expect(failedResult.current.isInitializingAuth).toBe(true);
+
+    await waitFor(() => {
+      expect(failedResult.current.isInitializingAuth).toBe(false);
+    });
+    expect(failedResult.current.syncState).toBe('error');
+  });
 });
