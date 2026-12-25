@@ -2,9 +2,19 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyStoredGraph, InMemoryGraphRepository, InMemoryPhotoStore } from './adapters';
 import { App } from './App';
-import { REQUIRED_FIREBASE_ENV_KEYS, type AuthService, type AuthUser } from './auth';
+import {
+  REQUIRED_FIREBASE_ENV_KEYS,
+  type AuthService,
+  type AuthUser,
+  type GoogleSignInOptions,
+  type GoogleSignInResult,
+} from './auth';
 import { exportContactsToVCard } from './core';
-import { resetGoogleSessionForTests, type CroppedContactPhoto } from './integrations';
+import {
+  hasActiveGoogleToken,
+  resetGoogleSessionForTests,
+  type CroppedContactPhoto,
+} from './integrations';
 import { createSampleGraphFixture } from './test/fixtures';
 
 const TEST_CROPPED_PHOTO: CroppedContactPhoto = {
@@ -16,15 +26,25 @@ const TEST_CROPPED_PHOTO: CroppedContactPhoto = {
   byteLength: 10,
 };
 
-function createFakeAuthService(signedInUser: AuthUser): {
+function createFakeAuthService(
+  signedInUser: AuthUser,
+  options: { accessToken?: string | null; refreshAccessToken?: string | null } = {},
+): {
   authService: AuthService;
-  signInWithGoogle: ReturnType<typeof vi.fn>;
-  signOut: ReturnType<typeof vi.fn>;
+  signInWithGoogle: ReturnType<typeof vi.fn<(opts?: GoogleSignInOptions) => Promise<GoogleSignInResult>>>;
+  signOut: ReturnType<typeof vi.fn<() => Promise<void>>>;
 } {
   let listener: ((user: AuthUser | null) => void) | null = null;
-  const signInWithGoogle = vi.fn(async () => {
+  let calls = 0;
+  const signInWithGoogle = vi.fn(async (optionsArg?: GoogleSignInOptions) => {
+    void optionsArg;
+    calls += 1;
+    const token =
+      calls === 1
+        ? (options.accessToken ?? null)
+        : (options.refreshAccessToken ?? options.accessToken ?? null);
     listener?.(signedInUser);
-    return signedInUser;
+    return { user: signedInUser, accessToken: token };
   });
   const signOut = vi.fn(async () => {
     listener?.(null);
@@ -62,8 +82,10 @@ describe('App account connection flows without demo data', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Contacts Tree' })).toBeInTheDocument();
     expect(screen.getByText('0 contactos')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Conectá tus cuentas' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Conectar Google Contacts' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continuar con Google' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Importar archivo .vcf' })).toBeInTheDocument();
+    expect(screen.queryByText(/Firebase Spark/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/users\/\{uid\}/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Modo demo/i)).not.toBeInTheDocument();
     expect(screen.queryByText('Martín Ríos')).not.toBeInTheDocument();
   });
@@ -151,7 +173,7 @@ describe('App account connection flows without demo data', () => {
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
       target: { value: 'my-real-client.apps.googleusercontent.com' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
 
     await waitFor(() => {
       expect(screen.getByText('2 contactos')).toBeInTheDocument();
@@ -162,14 +184,15 @@ describe('App account connection flows without demo data', () => {
     expect(document.querySelector('img[src*="licdn.com"]')).toBeNull();
   });
 
-  it('shows a clear Spanish Firebase configuration guide when VITE_FIREBASE_* env vars are missing', () => {
+  it('shows a clear Spanish local configuration guide when VITE_FIREBASE_* env vars are missing', () => {
     render(<App cloudOptions={{ env: {} }} />);
 
-    expect(screen.getByText('Configuración de Firebase pendiente')).toBeInTheDocument();
+    expect(screen.getByText('Modo local: respaldo en la nube desactivado')).toBeInTheDocument();
     for (const envKey of REQUIRED_FIREBASE_ENV_KEYS) {
       expect(screen.getByText(envKey)).toBeInTheDocument();
     }
     expect(screen.getByText('0 contactos')).toBeInTheDocument();
+    expect(screen.queryByText(/Firebase Spark/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Modo demo/i)).not.toBeInTheDocument();
   });
 
@@ -184,7 +207,7 @@ describe('App account connection flows without demo data', () => {
 
     render(<App cloudOptions={{ authService, graphRepository: repository }} />);
 
-    const signInButton = screen.getByRole('button', { name: 'Iniciar sesión con Google' });
+    const signInButton = screen.getByRole('button', { name: 'Continuar con Google' });
     expect(signInButton).toBeInTheDocument();
     expect(screen.getByText('0 contactos')).toBeInTheDocument();
 
@@ -242,14 +265,193 @@ describe('App account connection flows without demo data', () => {
 
     render(<App cloudOptions={{ authService, graphRepository: repository }} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión con Google' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
 
     await waitFor(() => {
       expect(screen.getByText('2 contactos')).toBeInTheDocument();
     });
-    expect(screen.getByText('Firebase Firestore')).toBeInTheDocument();
+    expect(screen.getByText('Cuenta en la nube')).toBeInTheDocument();
     expect(screen.getByText('Luciano Paredes')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Martín Ríos' })).toBeInTheDocument();
+  });
+
+  it('unifies Google Sign-In, pulls Google Contacts, archives Drive photos, renews expired tokens, and clears tokens on disconnect in one flow', async () => {
+    const repository = new InMemoryGraphRepository();
+    const { authService, signInWithGoogle, signOut } = createFakeAuthService(
+      {
+        uid: 'uid-unified-flow',
+        displayName: 'Ariel Ughetto',
+        email: 'ariel@example.com',
+        photoURL: null,
+      },
+      {
+        accessToken: 'unified-oauth-token-1',
+        refreshAccessToken: 'unified-oauth-token-2',
+      },
+    );
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      // 1. Initial pull after single-click unified Google sign-in
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            connections: [
+              {
+                resourceName: 'people/u1',
+                etag: 'etag-u1-1',
+                names: [{ givenName: 'Ana', familyName: 'Pérez' }],
+              },
+              {
+                resourceName: 'people/u2',
+                etag: 'etag-u2-1',
+                names: [{ givenName: 'Bruno', familyName: 'Díaz' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      )
+      // 2. First push fails with 401 (expired 1-hour OAuth access token while Firebase Auth stays signed in)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 401, message: 'Invalid Credentials' } }), {
+          status: 401,
+        }),
+      )
+      // 3-4. Push succeeds after clicking Reconectar con Google with refreshed in-memory token
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ resourceName: 'people/u1', etag: 'etag-u1-2' }), {
+          status: 200,
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ resourceName: 'people/u2', etag: 'etag-u2-2' }), {
+          status: 200,
+        }),
+      )
+      // 5-7. Google Drive photo archive (folder lookup, existing file lookup, multipart upload)
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ files: [{ id: 'drive_folder_unified' }] }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ files: [] }), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: 'drive_photo_unified',
+            modifiedTime: '2026-12-25T18:00:00.000Z',
+          }),
+          { status: 200 },
+        ),
+      )
+      // 8. People API updateContactPhoto
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            person: {
+              resourceName: 'people/u1',
+              etag: 'etag-u1-3',
+              photos: [
+                { url: 'https://lh3.googleusercontent.com/ana-unified.jpg', default: false },
+              ],
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const cropPhotoSpy = vi.fn(async () => TEST_CROPPED_PHOTO);
+    render(
+      <App
+        cropPhoto={cropPhotoSpy}
+        cloudOptions={{ authService, graphRepository: repository }}
+      />,
+    );
+
+    // Only one Google sign-in button and zero Client ID / Firebase Spark jargon.
+    expect(screen.queryByLabelText('Google OAuth Client ID')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Firebase Spark/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('2 contactos')).toBeInTheDocument();
+    });
+    expect(signInWithGoogle).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Google Contacts')).toBeInTheDocument();
+    expect(screen.getByText('Ariel Ughetto')).toBeInTheDocument();
+    expect(hasActiveGoogleToken()).toBe(true);
+
+    // Verify contacts persisted to Firestore AND no OAuth token leaked into web storage or Firestore.
+    await waitFor(async () => {
+      const savedDoc = await repository.load('uid-unified-flow');
+      expect(savedDoc?.contacts).toHaveLength(2);
+      expect(JSON.stringify(savedDoc)).not.toContain('unified-oauth-token-1');
+    });
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+
+    // Add a bidirectional relationship and push -> hits 401 token expiry.
+    fireEvent.click(screen.getByRole('button', { name: '+ Nuevo' }));
+    fireEvent.change(screen.getByLabelText('Contacto'), { target: { value: 'people/u2' } });
+    fireEvent.change(screen.getByLabelText('Tipo de vínculo'), { target: { value: 'friend' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear vínculo' }));
+    expect(screen.getByText('2 pendientes')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar en Google (2)' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/sesión de Google venció/i);
+    });
+    expect(hasActiveGoogleToken()).toBe(false);
+
+    // Reconnect refreshes the in-memory token cleanly via Firebase Auth with consent prompt.
+    fireEvent.click(screen.getByRole('button', { name: 'Reconectar con Google' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Reconectar con Google' })).not.toBeInTheDocument();
+    });
+    expect(signInWithGoogle).toHaveBeenLastCalledWith({
+      prompt: 'consent',
+      loginHint: 'ariel@example.com',
+    });
+    expect(hasActiveGoogleToken()).toBe(true);
+
+    // Push again now succeeds with the refreshed Bearer token.
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar en Google (2)' }));
+    await waitFor(() => {
+      expect(screen.queryByText('2 pendientes')).not.toBeInTheDocument();
+    });
+    expect((fetchSpy.mock.calls[2]?.[1]?.headers as Headers).get('Authorization')).toBe(
+      'Bearer unified-oauth-token-2',
+    );
+
+    // Upload a photo -> archives in Google Drive and updates Google Contacts using the unified in-memory token.
+    fireEvent.click(screen.getByRole('tab', { name: 'Fotos' }));
+    const photoFile = new File([new Uint8Array(TEST_CROPPED_PHOTO.bytes)], 'ana.jpg', {
+      type: 'image/jpeg',
+    });
+    fireEvent.change(screen.getByLabelText('Subir foto para Ana Pérez'), {
+      target: { files: [photoFile] },
+    });
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(8);
+    });
+    expect(String(fetchSpy.mock.calls[6]?.[0])).toContain(
+      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
+    );
+    expect((fetchSpy.mock.calls[6]?.[1]?.headers as Headers).get('Authorization')).toBe(
+      'Bearer unified-oauth-token-2',
+    );
+    expect(String(fetchSpy.mock.calls[7]?.[0])).toBe(
+      'https://people.googleapis.com/v1/people/u1:updateContactPhoto',
+    );
+
+    // Disconnecting clears both Firebase Auth and the in-memory Google OAuth token.
+    fireEvent.click(screen.getByRole('button', { name: 'Desconectar' }));
+    await waitFor(() => {
+      expect(signOut).toHaveBeenCalledTimes(1);
+    });
+    expect(hasActiveGoogleToken()).toBe(false);
+    expect(screen.getByRole('heading', { level: 2, name: 'Conectá tus cuentas' })).toBeInTheDocument();
   });
 
   it('queues bidirectional relationship edits across both Google contacts and pushes with etags', async () => {
@@ -303,7 +505,7 @@ describe('App account connection flows without demo data', () => {
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
       target: { value: 'real-client.apps.googleusercontent.com' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
 
     await waitFor(() => {
       expect(screen.getByText('2 contactos')).toBeInTheDocument();
@@ -409,7 +611,7 @@ describe('App account connection flows without demo data', () => {
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
       target: { value: 'real-client.apps.googleusercontent.com' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
     await waitFor(() => {
       expect(screen.getByText('2 contactos')).toBeInTheDocument();
     });
@@ -502,7 +704,7 @@ describe('App account connection flows without demo data', () => {
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
       target: { value: 'real-client.apps.googleusercontent.com' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { level: 2, name: 'Ana Pérez' })).toBeInTheDocument();
     });
@@ -668,7 +870,7 @@ describe('App account connection flows without demo data', () => {
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
       target: { value: 'real-client.apps.googleusercontent.com' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { level: 2, name: 'Ana Pérez' })).toBeInTheDocument();
     });
@@ -787,7 +989,7 @@ describe('App account connection flows without demo data', () => {
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
       target: { value: 'real-client.apps.googleusercontent.com' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
     await waitFor(() => {
       expect(screen.getByText('1 contactos')).toBeInTheDocument();
     });

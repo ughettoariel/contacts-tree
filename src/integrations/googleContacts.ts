@@ -190,6 +190,7 @@ export interface ArchiveAndUploadContactPhotoResult {
 const MIN_TOKEN_LIFETIME_SECONDS = 1;
 const MAX_TOKEN_LIFETIME_SECONDS = 86_400;
 const DEFAULT_TOKEN_LIFETIME_SECONDS = 3500;
+const MAX_ACCESS_TOKEN_LENGTH = 4096;
 
 let accessToken: string | null = null;
 let tokenExpiresAt = 0;
@@ -202,12 +203,52 @@ let pendingTokenPromise: Promise<string> | null = null;
 let pendingTokenResolve: ((token: string) => void) | null = null;
 let pendingTokenReject: ((error: Error) => void) | null = null;
 
+function isSafeBearerToken(token: string): boolean {
+  if (token.length === 0 || token.length > MAX_ACCESS_TOKEN_LENGTH) {
+    return false;
+  }
+  for (let index = 0; index < token.length; index += 1) {
+    const code = token.charCodeAt(index);
+    if (code <= 0x20 || code === 0x7f) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function resolveTokenLifetimeMs(rawExpiresIn: number | string | undefined): number {
   const parsed = Number(rawExpiresIn);
   if (!Number.isFinite(parsed) || parsed < MIN_TOKEN_LIFETIME_SECONDS) {
     return DEFAULT_TOKEN_LIFETIME_SECONDS * 1000;
   }
   return Math.min(parsed, MAX_TOKEN_LIFETIME_SECONDS) * 1000;
+}
+
+export interface SeedGoogleAccessTokenOptions {
+  expiresInSeconds?: number;
+  scopes?: readonly string[];
+}
+
+export function seedGoogleAccessToken(
+  token: string | null | undefined,
+  options: SeedGoogleAccessTokenOptions = {},
+): boolean {
+  if (typeof token !== 'string') {
+    return false;
+  }
+  const cleanToken = token.trim();
+  if (!isSafeBearerToken(cleanToken)) {
+    return false;
+  }
+  accessToken = cleanToken;
+  tokenExpiresAt = Date.now() + resolveTokenLifetimeMs(options.expiresInSeconds);
+  sessionWasConnected = true;
+  const resolvedScopes =
+    options.scopes && options.scopes.length > 0
+      ? options.scopes
+      : [GOOGLE_PEOPLE_SCOPE, GOOGLE_DRIVE_FILE_SCOPE];
+  grantedScopes = resolvedScopes.map((scope) => scope.trim()).filter(Boolean);
+  return true;
 }
 
 export function hasActiveGoogleToken(): boolean {
@@ -625,7 +666,7 @@ export function mapGooglePersonToContact(person: GooglePersonPayload): Contact {
   };
 }
 
-export async function pullGoogleContacts(clientId: string): Promise<Contact[]> {
+export async function pullGoogleContacts(clientId: string = activeClientId): Promise<Contact[]> {
   const contacts: Contact[] = [];
   let nextPageToken = '';
 
@@ -807,7 +848,7 @@ export async function archiveAndUploadContactPhoto(
 export async function applyGoogleDiffs(
   diffs: readonly PendingContactDiff[],
   contacts: readonly Contact[],
-  clientId: string,
+  clientId: string = activeClientId,
   options: ApplyGoogleDiffsOptions = {},
 ): Promise<ApplyGoogleDiffsResult> {
   const contactsById = new Map(contacts.map((contact) => [contact.id, contact]));

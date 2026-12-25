@@ -548,7 +548,7 @@ describe('Interactive contact tree canvas, tray, couple branches, and inspector'
       photoURL: null,
     };
     const authService: AuthService = {
-      signInWithGoogle: vi.fn(async () => signedInUser),
+      signInWithGoogle: vi.fn(async () => ({ user: signedInUser, accessToken: null })),
       signOut: vi.fn(async () => {}),
       onAuthStateChanged(callback) {
         callback(signedInUser);

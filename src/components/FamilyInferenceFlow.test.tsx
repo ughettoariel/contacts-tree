@@ -64,7 +64,7 @@ describe('Family inference, gender prompt, inspector gender editing, and sync fl
       photoURL: null,
     };
     const authService: AuthService = {
-      signInWithGoogle: vi.fn(async () => signedInUser),
+      signInWithGoogle: vi.fn(async () => ({ user: signedInUser, accessToken: null })),
       signOut: vi.fn(async () => {}),
       onAuthStateChanged(callback) {
         callback(signedInUser);
@@ -278,7 +278,7 @@ describe('Family inference, gender prompt, inspector gender editing, and sync fl
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
       target: { value: 'family-sync.apps.googleusercontent.com' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
 
     await waitFor(() => {
       expect(screen.getByText('4 contactos')).toBeInTheDocument();

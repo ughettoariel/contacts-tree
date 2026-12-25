@@ -67,6 +67,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
 
   const googleSync = useGoogleContactsSync({
     refs: graph.refs,
+    cloud: graph.cloud,
     contacts: graph.contacts,
     baselineContacts: graph.baselineContacts,
     edges: graph.edges,
@@ -142,7 +143,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
       : graph.activeSource === 'vcard'
         ? 'Apple vCard'
         : graph.activeSource === 'cloud'
-          ? 'Firebase Firestore'
+          ? 'Cuenta en la nube'
           : null;
   const activeErrorMessage = graph.errorMessage || graph.cloud.cloudError;
   const mobileActionsBadgeCount =
@@ -168,11 +169,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
   }
 
   function handleDisconnect() {
-    if (graph.activeSource === 'google') {
-      googleSync.signOutGoogleSession();
-    } else {
-      googleSync.resetGoogleSyncFlags();
-    }
+    googleSync.signOutGoogleSession();
     if (graph.cloud.user) {
       void graph.cloud.signOut();
     }

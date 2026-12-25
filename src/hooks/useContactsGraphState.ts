@@ -9,6 +9,7 @@ import type { TrayFilter } from '../components/AgendaTray';
 import type { MobileSheetTab } from '../components/MobileTabBar';
 import type { LayoutMode } from '../components/TreeCanvas';
 import type { Contact, NodePositionMap, RelationshipEdge } from '../core';
+import { isValidGoogleResourceName } from '../integrations';
 import { hydrateGraphDataset } from './graphHydration';
 import type { AccountSource, GraphStateRefs } from './types';
 
@@ -122,17 +123,20 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
       setSocialLinks(storedGraph.socialLinks);
       if (storedGraph.contacts.length === 0) {
         if (meta.initialized) {
-          setStatusMessage('Grafo inicializado en Firestore sin contactos.');
+          setStatusMessage('Cuenta lista. Sincronizá tus contactos para empezar.');
         }
         return;
       }
+      const hasGoogleContacts = storedGraph.contacts.some((contact) =>
+        isValidGoogleResourceName(contact.resourceName || contact.id),
+      );
       const hydrated = applyHydratedDataset(
         storedGraph.contacts,
-        'cloud',
+        hasGoogleContacts ? 'google' : 'cloud',
         storedGraph.edges,
         storedGraph.positions,
       );
-      setStatusMessage(`Se cargaron ${hydrated.contacts.length} contactos desde Firebase.`);
+      setStatusMessage(`Se cargaron ${hydrated.contacts.length} contactos guardados en tu cuenta.`);
     },
     [applyHydratedDataset],
   );
@@ -142,6 +146,9 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
     onRemoteGraphLoaded: handleRemoteGraphLoaded,
   });
 
+  const cloudRef = useRef(cloud);
+  cloudRef.current = cloud;
+
   const persistGraphToCloud = useCallback(
     (
       nextContacts: Contact[],
@@ -149,22 +156,26 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
       nextPositions: NodePositionMap,
       nextSocialLinks: VerifiedSocialLinksMap = socialLinksRef.current,
     ) => {
-      if (!cloud.user) {
-        return;
-      }
-      void cloud.saveGraph({
-        contacts: nextContacts,
-        edges: nextEdges,
-        positions: nextPositions,
-        socialLinks: nextSocialLinks,
-      });
+      void cloudRef.current.saveGraph(
+        {
+          contacts: nextContacts,
+          edges: nextEdges,
+          positions: nextPositions,
+          socialLinks: nextSocialLinks,
+        },
+        { requireSignedIn: true },
+      );
     },
-    [cloud],
+    [],
   );
 
   const loadContactsIntoGraph = useCallback(
-    (rawContacts: Contact[], source: 'google' | 'vcard') => {
-      const hydrated = applyHydratedDataset(rawContacts, source);
+    (
+      rawContacts: Contact[],
+      source: 'google' | 'vcard',
+      existingPositions?: NodePositionMap,
+    ) => {
+      const hydrated = applyHydratedDataset(rawContacts, source, undefined, existingPositions);
       persistGraphToCloud(hydrated.contacts, hydrated.edges, hydrated.positions);
     },
     [applyHydratedDataset, persistGraphToCloud],

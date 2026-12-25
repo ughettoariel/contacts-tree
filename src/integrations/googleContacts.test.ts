@@ -22,6 +22,7 @@ import {
   pullGoogleContacts,
   requestGoogleAccessToken,
   resetGoogleSessionForTests,
+  seedGoogleAccessToken,
   signOutGoogle,
 } from './googleContacts';
 
@@ -703,5 +704,66 @@ describe('Google Contacts People API integration', () => {
       { label: 'sisterInLaw', value: 'Clara Ríos' },
       { label: 'sibling', value: 'Alex Méndez' },
     ]);
+  });
+
+  it('seeds an in-memory Google access token from Firebase Auth without web storage, supports pull/Drive without a GIS clientId, and rejects malformed tokens', async () => {
+    expect(seedGoogleAccessToken('')).toBe(false);
+    expect(seedGoogleAccessToken('   ')).toBe(false);
+    expect(seedGoogleAccessToken('bad\r\nX-Injected: 1')).toBe(false);
+    expect(seedGoogleAccessToken('token with space')).toBe(false);
+    expect(hasActiveGoogleToken()).toBe(false);
+
+    expect(seedGoogleAccessToken('firebase-unified-token')).toBe(true);
+    expect(hasActiveGoogleToken()).toBe(true);
+    expect(getGoogleSessionStatus().grantedScopes).toEqual([
+      GOOGLE_PEOPLE_SCOPE,
+      GOOGLE_DRIVE_FILE_SCOPE,
+    ]);
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            connections: [
+              {
+                resourceName: 'people/u1',
+                etag: 'etag-u1',
+                names: [{ givenName: 'Lucía', familyName: 'Castro' }],
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 401, message: 'Invalid Credentials' } }), {
+          status: 401,
+        }),
+      );
+
+    const pulled = await pullGoogleContacts();
+    expect(pulled).toHaveLength(1);
+    expect(pulled[0]?.givenName).toBe('Lucía');
+    expect(fetchSpy.mock.calls[0]?.[1]?.headers).toBeInstanceOf(Headers);
+    expect((fetchSpy.mock.calls[0]?.[1]?.headers as Headers).get('Authorization')).toBe(
+      'Bearer firebase-unified-token',
+    );
+
+    // Without a GIS clientId, a 401 cleanly marks the session expired and throws TOKEN_EXPIRED.
+    await expect(pullGoogleContacts()).rejects.toMatchObject({
+      code: 'TOKEN_EXPIRED',
+    });
+    expect(hasActiveGoogleToken()).toBe(false);
+    expect(isGoogleTokenExpired()).toBe(true);
+
+    // Re-seeding restores the in-memory session and signOutGoogle clears it completely.
+    expect(seedGoogleAccessToken('firebase-unified-token-2')).toBe(true);
+    expect(hasActiveGoogleToken()).toBe(true);
+    signOutGoogle();
+    expect(hasActiveGoogleToken()).toBe(false);
+    expect(isGoogleTokenExpired()).toBe(false);
   });
 });

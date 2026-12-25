@@ -20,6 +20,7 @@ export {
   pullGoogleContacts,
   requestGoogleAccessToken,
   resetGoogleSessionForTests,
+  seedGoogleAccessToken,
   signOutGoogle,
   uploadGoogleContactPhoto,
   type ApplyGoogleDiffsOptions,
@@ -30,6 +31,7 @@ export {
   type GoogleDiffFailure,
   type GooglePersonPayload,
   type GoogleSessionStatus,
+  type SeedGoogleAccessTokenOptions,
   type UploadContactPhotoResult,
 } from './googleContacts';
 export {

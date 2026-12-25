@@ -352,7 +352,7 @@ describe('firebaseClient helpers', () => {
     );
     expect(formatFirebaseAuthError({ code: 'permission-denied' })).toContain('permisos');
     expect(formatFirebaseAuthError(new Error('internal stack detail'))).toBe(
-      'No se pudo completar el inicio de sesión con Google en Firebase.',
+      'No se pudo completar el inicio de sesión con Google.',
     );
   });
 });

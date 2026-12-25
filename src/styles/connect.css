@@ -84,9 +84,12 @@
 .connect-card-actions {
   margin-top: auto;
   padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.connect-card-cloud {
+.connect-card-google {
   gap: 12px;
 }
 
@@ -100,29 +103,36 @@
 
 .cloud-card-header > div {
   min-inline-size: 0;
-  flex: 1 1 280px;
+  flex: 1 1 220px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
-.cloud-signed-out,
 .cloud-signed-in {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.connect-signed-in-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 16px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
+  gap: 8px;
+}
+
+.connect-signed-in-actions .btn-primary {
+  flex: 1 1 180px;
 }
 
 .cloud-user-meta {
   min-inline-size: 0;
-  flex: 1 1 260px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .cloud-user-name {
