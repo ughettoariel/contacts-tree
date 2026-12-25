@@ -8,6 +8,7 @@ import {
   type PendingContactDiff,
   type RelationshipEdge,
 } from '../core';
+import type { BulkPhotoPromoteProgress } from '../hooks/useContactPhotoPipeline';
 import type { CandidateContactPhoto } from '../integrations';
 import { ConnectionsTab } from './inspector/ConnectionsTab';
 import { EditContactTab } from './inspector/EditContactTab';
@@ -28,6 +29,9 @@ interface ContactInspectorProps {
   homonymLabelsById?: ReadonlyMap<string, string>;
   isGoogleConnected?: boolean;
   isUploadingPhoto?: boolean;
+  isPromotingPhotos?: boolean;
+  bulkPromoteProgress?: BulkPhotoPromoteProgress | null;
+  profileOnlyPhotosCount?: number;
   embeddedInSheet?: boolean;
   onSelectContact: (contactId: string) => void;
   onCreateEdge: (
@@ -42,6 +46,8 @@ interface ContactInspectorProps {
   onUpdateContact: (contactId: string, updated: Contact) => void;
   onUpdateContactPhoto: (contactId: string, photoBase64: string) => void;
   onProcessContactPhotoFile?: (contactId: string, file: File) => Promise<void>;
+  onPromoteProfilePhoto?: (contactId: string) => Promise<void>;
+  onPromoteAllProfilePhotos?: () => Promise<void>;
   onRemoveContactPhoto: (contactId: string) => void;
   onApplyCandidatePhoto?: (contactId: string, candidateId: string) => Promise<void>;
   onDismissCandidatePhoto?: (contactId: string, candidateId: string) => void;
@@ -72,6 +78,9 @@ export const ContactInspector = memo(function ContactInspector({
   homonymLabelsById,
   isGoogleConnected = false,
   isUploadingPhoto = false,
+  isPromotingPhotos = false,
+  bulkPromoteProgress = null,
+  profileOnlyPhotosCount = 0,
   embeddedInSheet = false,
   onSelectContact,
   onCreateEdge,
@@ -80,6 +89,8 @@ export const ContactInspector = memo(function ContactInspector({
   onUpdateContact,
   onUpdateContactPhoto,
   onProcessContactPhotoFile,
+  onPromoteProfilePhoto,
+  onPromoteAllProfilePhotos,
   onRemoveContactPhoto,
   onApplyCandidatePhoto,
   onDismissCandidatePhoto,
@@ -227,8 +238,13 @@ export const ContactInspector = memo(function ContactInspector({
           candidatePhotos={candidatePhotos}
           isGoogleConnected={isGoogleConnected}
           isUploadingPhoto={isUploadingPhoto}
+          isPromotingPhotos={isPromotingPhotos}
+          bulkPromoteProgress={bulkPromoteProgress}
+          profileOnlyPhotosCount={profileOnlyPhotosCount}
           onUpdateContactPhoto={onUpdateContactPhoto}
           onProcessContactPhotoFile={onProcessContactPhotoFile}
+          onPromoteProfilePhoto={onPromoteProfilePhoto}
+          onPromoteAllProfilePhotos={onPromoteAllProfilePhotos}
           onRemoveContactPhoto={onRemoveContactPhoto}
           onApplyCandidatePhoto={onApplyCandidatePhoto}
           onDismissCandidatePhoto={onDismissCandidatePhoto}

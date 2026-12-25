@@ -2,6 +2,8 @@ export type RelationCategory = 'partner' | 'family' | 'work' | 'social' | 'custo
 
 export type ContactGender = 'male' | 'female' | 'neutral';
 
+export type ContactPhotoSource = 'contact' | 'profile';
+
 export type EdgeOrigin = 'manual' | 'inferred';
 
 export interface RelationCatalogEntry {
@@ -40,6 +42,7 @@ export interface Contact {
   photoBase64: string | null;
   photoRef?: string;
   photoRemoved: boolean;
+  photoSource?: ContactPhotoSource;
   notes: string;
   etag?: string;
   resourceName?: string;

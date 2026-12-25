@@ -348,6 +348,9 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     ambiguousRelations: activeAmbiguousRelations,
     homonymLabelsById,
     isUploadingPhoto: googleSync.isUploadingPhoto,
+    isPromotingPhotos: googleSync.isPromotingPhotos,
+    bulkPromoteProgress: googleSync.bulkPromoteProgress,
+    profileOnlyPhotosCount: googleSync.profileOnlyPhotosCount,
     useGooglePhotoPipeline,
     onTrayFilterChange: workspace.setTrayFilter,
     onSearchQueryChange: workspace.setSearchQuery,
@@ -376,6 +379,8 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     onUpdateContact: graphHistory.handleUpdateContact,
     onUpdateContactPhoto: googleSync.handleUpdateContactPhoto,
     onProcessContactPhotoFile: googleSync.handleProcessContactPhotoFile,
+    onPromoteProfilePhoto: googleSync.handlePromoteProfilePhoto,
+    onPromoteAllProfilePhotos: googleSync.handlePromoteAllProfilePhotos,
     onRemoveContactPhoto: googleSync.handleRemoveContactPhoto,
     onApplyCandidatePhoto: socialAndExtension.handleApplyCandidatePhoto,
     onDismissCandidatePhoto: socialAndExtension.handleDismissCandidatePhoto,
@@ -415,6 +420,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         pendingCapturesCount={totalPendingCapturesCount}
         isConnectingGoogle={googleSync.isConnectingGoogle}
         isPushingGoogle={googleSync.isPushingGoogle}
+        isExportingVCard={googleSync.isExportingVCard}
         googleTokenExpired={googleSync.googleTokenExpired}
         googleConflictDetected={googleSync.googleConflictDetected}
         googleSyncWarning={googleSync.googleSyncWarning}
@@ -479,6 +485,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
           pendingCapturesCount={totalPendingCapturesCount}
           isConnectingGoogle={googleSync.isConnectingGoogle}
           isPushingGoogle={googleSync.isPushingGoogle}
+          isExportingVCard={googleSync.isExportingVCard}
           mobileTab={workspace.mobileTab}
           mobileActionsBadgeCount={mobileActionsBadgeCount}
           onSelectMobileTab={workspace.setMobileTab}
