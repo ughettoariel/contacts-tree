@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface ToastNotice {
   id: number;
@@ -14,10 +14,36 @@ interface UndoToastProps {
 
 const AUTO_DISMISS_MS = 8000;
 
+function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tagName = target.tagName;
+  return (
+    tagName === 'INPUT' ||
+    tagName === 'TEXTAREA' ||
+    tagName === 'SELECT' ||
+    target.isContentEditable
+  );
+}
+
 export function UndoToast({ toast, onDismiss }: UndoToastProps) {
   const toastRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const [isPaused, setIsPaused] = useState(false);
+
+  const handleManualDismiss = useCallback(() => {
+    setIsPaused(false);
+    const wasFocusedInside = Boolean(
+      toastRef.current &&
+        document.activeElement &&
+        toastRef.current.contains(document.activeElement),
+    );
+    onDismiss();
+    if (wasFocusedInside && previousFocusRef.current?.isConnected) {
+      previousFocusRef.current.focus();
+    }
+  }, [onDismiss]);
 
   useEffect(() => {
     setIsPaused(false);
@@ -72,18 +98,27 @@ export function UndoToast({ toast, onDismiss }: UndoToastProps) {
     return () => window.clearTimeout(timer);
   }, [isPaused, onDismiss, toast]);
 
-  function handleManualDismiss() {
-    setIsPaused(false);
-    const wasFocusedInside = Boolean(
-      toastRef.current &&
-        document.activeElement &&
-        toastRef.current.contains(document.activeElement),
-    );
-    onDismiss();
-    if (wasFocusedInside && previousFocusRef.current?.isConnected) {
-      previousFocusRef.current.focus();
+  useEffect(() => {
+    if (!toast?.onUndo) {
+      return;
     }
-  }
+    const undoAction = toast.onUndo;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === 'z' &&
+        !isEditableKeyboardTarget(event.target)
+      ) {
+        event.preventDefault();
+        undoAction();
+        handleManualDismiss();
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [handleManualDismiss, toast]);
 
   return (
     <div role="region" aria-label="Notificaciones" className="toast-region">

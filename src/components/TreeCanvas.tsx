@@ -5,6 +5,7 @@ import {
   getContactFullName,
   getHiddenRedundantInferredEdgeIds,
   type Contact,
+  type FamilyLinkSuggestion,
   type NodePosition,
   type NodePositionMap,
   type RelationshipEdge,
@@ -35,7 +36,11 @@ interface TreeCanvasProps {
   focusRequest: { contactId: string; nonce: number } | null;
   datasetNonce: number;
   totalContactCount: number;
+  familySuggestions?: readonly FamilyLinkSuggestion[];
   isMobileLayout?: boolean;
+  onAcceptFamilySuggestion?: (suggestion: FamilyLinkSuggestion) => void;
+  onAcceptAllFamilySuggestions?: () => void;
+  onDismissFamilySuggestion?: (pairKey: string) => void;
   onOpenSelectedInspector?: () => void;
   onOpenQuickConnect?: () => void;
   onAutoArrange?: () => void;
@@ -78,7 +83,11 @@ export const TreeCanvas = memo(function TreeCanvas({
   focusRequest,
   datasetNonce,
   totalContactCount,
+  familySuggestions,
   isMobileLayout = false,
+  onAcceptFamilySuggestion,
+  onAcceptAllFamilySuggestions,
+  onDismissFamilySuggestion,
   onOpenSelectedInspector,
   onOpenQuickConnect,
   onAutoArrange,
@@ -358,6 +367,10 @@ export const TreeCanvas = memo(function TreeCanvas({
         edgesCount={edges.length}
         coupleBranchesCount={coupleGeometries.length}
         selectedContact={selectedContact}
+        familySuggestions={familySuggestions}
+        onAcceptFamilySuggestion={onAcceptFamilySuggestion}
+        onAcceptAllFamilySuggestions={onAcceptAllFamilySuggestions}
+        onDismissFamilySuggestion={onDismissFamilySuggestion}
         onZoomOut={() => interaction.zoomBy(0.84)}
         onZoomIn={() => interaction.zoomBy(1.18)}
         onFitToScreen={interaction.fitToScreen}

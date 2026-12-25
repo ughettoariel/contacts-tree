@@ -1,6 +1,7 @@
 import type { VerifiedSocialLink } from '../adapters';
 import type {
   Contact,
+  FamilyLinkSuggestion,
   NodePosition,
   NodePositionMap,
   PendingContactDiff,
@@ -38,6 +39,7 @@ interface DesktopWorkspaceViewProps {
   datasetNonce: number;
   layoutMode: LayoutMode;
   coupleBranchesEnabled: boolean;
+  familySuggestions: readonly FamilyLinkSuggestion[];
   isGoogleConnected: boolean;
   isUploadingPhoto: boolean;
   useGooglePhotoPipeline: boolean;
@@ -53,6 +55,9 @@ interface DesktopWorkspaceViewProps {
   onMoveNodes: (positions: NodePositionMap) => void;
   onMoveNodesEnd: (positions: NodePositionMap, previousPositions: NodePositionMap) => void;
   onAutoArrange: () => void;
+  onAcceptFamilySuggestion: (suggestion: FamilyLinkSuggestion) => void;
+  onAcceptAllFamilySuggestions: () => void;
+  onDismissFamilySuggestion: (pairKey: string) => void;
   onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
   onUpdateEdge: (
     edgeId: string,
@@ -103,6 +108,7 @@ export function DesktopWorkspaceView({
   datasetNonce,
   layoutMode,
   coupleBranchesEnabled,
+  familySuggestions,
   isGoogleConnected,
   isUploadingPhoto,
   useGooglePhotoPipeline,
@@ -118,6 +124,9 @@ export function DesktopWorkspaceView({
   onMoveNodes,
   onMoveNodesEnd,
   onAutoArrange,
+  onAcceptFamilySuggestion,
+  onAcceptAllFamilySuggestions,
+  onDismissFamilySuggestion,
   onCreateEdge,
   onUpdateEdge,
   onInvertEdge,
@@ -175,6 +184,10 @@ export function DesktopWorkspaceView({
         focusRequest={focusRequest}
         datasetNonce={datasetNonce}
         totalContactCount={contacts.length}
+        familySuggestions={familySuggestions}
+        onAcceptFamilySuggestion={onAcceptFamilySuggestion}
+        onAcceptAllFamilySuggestions={onAcceptAllFamilySuggestions}
+        onDismissFamilySuggestion={onDismissFamilySuggestion}
         onSelectContact={onSelectContact}
         onMoveNode={onMoveNode}
         onMoveNodeEnd={onMoveNodeEnd}
