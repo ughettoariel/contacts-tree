@@ -4,7 +4,19 @@ import type { Contact } from './types';
 
 export const MAX_VCARD_FILE_BYTES = 25 * 1024 * 1024;
 export const MAX_VCARD_CONTACTS = 5_000;
-const MAX_VCARD_PHOTO_BASE64_CHARS = 700_000;
+export const MAX_VCARD_PHOTO_BASE64_CHARS = 700_000;
+const DEFAULT_PHOTO_RESOLVE_CONCURRENCY = 4;
+
+export interface ExportVCardWithPhotosOptions {
+  resolvePhotoUrlToBase64?: (photoUrl: string, contact: Contact) => Promise<string | null>;
+  concurrency?: number;
+}
+
+export interface ExportVCardWithPhotosResult {
+  vcardText: string;
+  embeddedRemotePhotos: number;
+  failedRemotePhotos: number;
+}
 
 export const APPLE_RELATION_LABELS: Readonly<Record<string, string>> = {
   spouse: '_$!<Spouse>!$_',
@@ -134,9 +146,9 @@ export function exportContactsToVCard(contacts: readonly Contact[]): string {
       itemIndex += 1;
     }
 
-    if (contact.photoBase64 && contact.photoBase64.includes(',')) {
-      const rawBase64 = contact.photoBase64.split(',').pop();
-      if (rawBase64) {
+    if (!contact.photoRemoved && contact.photoBase64 && contact.photoBase64.includes(',')) {
+      const rawBase64 = (contact.photoBase64.split(',').pop() ?? '').replace(/\s+/g, '');
+      if (rawBase64 && rawBase64.length <= MAX_VCARD_PHOTO_BASE64_CHARS) {
         lines.push(`PHOTO;ENCODING=b;TYPE=JPEG:${rawBase64}`);
       }
     }
@@ -146,6 +158,93 @@ export function exportContactsToVCard(contacts: readonly Contact[]): string {
   }
 
   return blocks.length > 0 ? `${blocks.join('\r\n')}\r\n` : '';
+}
+
+function extractBoundedBase64Payload(dataUrl: string | null | undefined): string | null {
+  if (typeof dataUrl !== 'string' || !dataUrl.includes(',')) {
+    return null;
+  }
+  const rawBase64 = (dataUrl.split(',').pop() ?? '').replace(/\s+/g, '');
+  if (!rawBase64 || rawBase64.length > MAX_VCARD_PHOTO_BASE64_CHARS) {
+    return null;
+  }
+  return rawBase64;
+}
+
+export async function exportContactsToVCardWithPhotos(
+  contacts: readonly Contact[],
+  options: ExportVCardWithPhotosOptions = {},
+): Promise<ExportVCardWithPhotosResult> {
+  const resolvePhotoUrlToBase64 = options.resolvePhotoUrlToBase64;
+  if (!resolvePhotoUrlToBase64 || contacts.length === 0) {
+    return {
+      vcardText: exportContactsToVCard(contacts),
+      embeddedRemotePhotos: 0,
+      failedRemotePhotos: 0,
+    };
+  }
+
+  const resolvedContacts: Contact[] = [...contacts];
+  const pendingIndices: number[] = [];
+  for (let index = 0; index < contacts.length; index += 1) {
+    const contact = contacts[index];
+    if (!contact.photoRemoved && !contact.photoBase64 && contact.photoUrl) {
+      pendingIndices.push(index);
+    }
+  }
+
+  if (pendingIndices.length === 0) {
+    return {
+      vcardText: exportContactsToVCard(contacts),
+      embeddedRemotePhotos: 0,
+      failedRemotePhotos: 0,
+    };
+  }
+
+  let embeddedRemotePhotos = 0;
+  let failedRemotePhotos = 0;
+  let cursor = 0;
+  const concurrency = Math.max(
+    1,
+    Math.min(options.concurrency ?? DEFAULT_PHOTO_RESOLVE_CONCURRENCY, pendingIndices.length),
+  );
+
+  const photoResolver = resolvePhotoUrlToBase64;
+
+  async function worker() {
+    while (cursor < pendingIndices.length) {
+      const targetIndex = pendingIndices[cursor];
+      cursor += 1;
+      const contact = contacts[targetIndex];
+      const photoUrl = contact.photoUrl;
+      if (!photoUrl) {
+        continue;
+      }
+      try {
+        const resolvedDataUrl = await photoResolver(photoUrl, contact);
+        const boundedBase64 = extractBoundedBase64Payload(resolvedDataUrl);
+        if (boundedBase64 && resolvedDataUrl) {
+          resolvedContacts[targetIndex] = {
+            ...contact,
+            photoBase64: resolvedDataUrl,
+          };
+          embeddedRemotePhotos += 1;
+        } else {
+          failedRemotePhotos += 1;
+        }
+      } catch {
+        failedRemotePhotos += 1;
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+  return {
+    vcardText: exportContactsToVCard(resolvedContacts),
+    embeddedRemotePhotos,
+    failedRemotePhotos,
+  };
 }
 
 export function parseVCardText(text: string): Contact[] {

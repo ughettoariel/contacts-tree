@@ -302,6 +302,41 @@
   gap: 8px;
 }
 
+.photo-apple-sync-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid #fcd34d;
+  background: #fffbeb;
+  color: #78350f;
+}
+
+.photo-apple-sync-title {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #92400e;
+}
+
+.photo-apple-sync-copy {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #78350f;
+}
+
+.photo-bulk-sync-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+}
+
 /* Social badges and platform pills */
 .social-badges-list {
   list-style: none;

@@ -14,7 +14,8 @@ import {
 } from '../adapters/photoStore';
 import { getContactFullName } from '../core/graph';
 import { fromGoogleRelationType, toGoogleRelationType } from '../core/relations';
-import type { Contact, PendingContactDiff } from '../core/types';
+import type { Contact, ContactPhotoSource, PendingContactDiff } from '../core/types';
+import { fetchAndCropRemotePhoto, type CroppedContactPhoto } from './photoCropper';
 
 export { GOOGLE_DRIVE_FILE_SCOPE };
 
@@ -102,6 +103,20 @@ export function isGoogleEtagConflictError(error: unknown): boolean {
   return error instanceof GoogleApiError && error.code === 'ETAG_CONFLICT';
 }
 
+export interface GooglePersonPhotoMetadata {
+  primary?: boolean;
+  source?: {
+    type?: string;
+    id?: string;
+  };
+}
+
+export interface GooglePersonPhotoPayload {
+  url?: string;
+  default?: boolean;
+  metadata?: GooglePersonPhotoMetadata;
+}
+
 export interface GooglePersonPayload {
   resourceName?: string;
   etag?: string;
@@ -112,7 +127,7 @@ export interface GooglePersonPayload {
   phoneNumbers?: Array<{ formattedType?: string; type?: string; value?: string }>;
   emailAddresses?: Array<{ formattedType?: string; type?: string; value?: string }>;
   relations?: Array<{ type?: string; formattedType?: string; person?: string }>;
-  photos?: Array<{ url?: string; default?: boolean }>;
+  photos?: GooglePersonPhotoPayload[];
   biographies?: Array<{ value?: string; contentType?: string }>;
 }
 
@@ -184,6 +199,44 @@ export interface ArchiveAndUploadContactPhotoResult {
   archivedPhoto: ArchivedPhoto;
   uploadedToGoogle: boolean;
   updatedContact: Contact;
+}
+
+export interface PromoteGoogleProfilePhotoInput {
+  contact: Contact;
+  userId: string;
+  photoStore: PhotoStore;
+  clientId?: string;
+  fetchImage?: (url: string) => Promise<Blob>;
+  cropPhoto?: (blob: Blob) => Promise<CroppedContactPhoto>;
+}
+
+export interface PromoteGoogleProfilePhotoResult {
+  archivedPhoto: ArchivedPhoto;
+  updatedContact: Contact;
+}
+
+export interface BulkPromoteGoogleProfilePhotoFailure {
+  id: string;
+  name: string;
+  error: string;
+  code?: GoogleApiErrorCode;
+}
+
+export interface BulkPromoteGoogleProfilePhotosInput {
+  contacts: readonly Contact[];
+  userId: string;
+  photoStore: PhotoStore;
+  clientId?: string;
+  fetchImage?: (url: string) => Promise<Blob>;
+  cropPhoto?: (blob: Blob) => Promise<CroppedContactPhoto>;
+  onProgress?: (progress: { completed: number; total: number; currentContactName: string }) => void;
+}
+
+export interface BulkPromoteGoogleProfilePhotosResult {
+  promotedCount: number;
+  updatedContactsById: Map<string, Contact>;
+  failures: BulkPromoteGoogleProfilePhotoFailure[];
+  tokenExpired: boolean;
 }
 
 // Keep the OAuth access token strictly in memory (never written to localStorage or sessionStorage).
@@ -634,12 +687,52 @@ function isoToGoogleBirthdays(
   return [{ date }];
 }
 
+function resolveGooglePersonPhoto(
+  photos: GooglePersonPayload['photos'],
+): { photoUrl: string | null; photoSource?: ContactPhotoSource } {
+  const nonDefaultPhotos = (photos ?? [])
+    .filter((photo) => !photo.default)
+    .map((photo) => ({
+      url: sanitizeContactPhotoUrl(photo.url),
+      sourceType: String(photo.metadata?.source?.type ?? '').toUpperCase(),
+    }))
+    .filter((entry): entry is { url: string; sourceType: string } => Boolean(entry.url));
+
+  if (nonDefaultPhotos.length === 0) {
+    return { photoUrl: null };
+  }
+
+  const contactPhoto = nonDefaultPhotos.find((entry) => entry.sourceType === 'CONTACT');
+  if (contactPhoto) {
+    return { photoUrl: contactPhoto.url, photoSource: 'contact' };
+  }
+
+  const profilePhoto = nonDefaultPhotos.find(
+    (entry) => entry.sourceType === 'PROFILE' || entry.sourceType === 'DOMAIN_PROFILE',
+  );
+  if (profilePhoto) {
+    return { photoUrl: profilePhoto.url, photoSource: 'profile' };
+  }
+
+  return { photoUrl: nonDefaultPhotos[0].url };
+}
+
+export function isGoogleProfileOnlyPhoto(contact: Contact): boolean {
+  return (
+    !contact.photoRemoved &&
+    !contact.photoBase64 &&
+    contact.photoSource === 'profile' &&
+    Boolean(sanitizeContactPhotoUrl(contact.photoUrl)) &&
+    isValidGoogleResourceName(contact.resourceName || contact.id)
+  );
+}
+
 export function mapGooglePersonToContact(person: GooglePersonPayload): Contact {
   const primaryName = person.names?.[0] ?? {};
   const primaryOrganization = person.organizations?.[0] ?? {};
-  const primaryPhoto = (person.photos ?? []).find((photo) => !photo.default) ?? null;
+  const resolvedPhoto = resolveGooglePersonPhoto(person.photos);
 
-  return {
+  const mapped: Contact = {
     id: person.resourceName ?? '',
     resourceName: person.resourceName,
     etag: person.etag ?? '',
@@ -662,11 +755,17 @@ export function mapGooglePersonToContact(person: GooglePersonPayload): Contact {
       label: fromGoogleRelationType(relation.type ?? relation.formattedType),
       value: relation.person ?? '',
     })),
-    photoUrl: sanitizeContactPhotoUrl(primaryPhoto?.url),
+    photoUrl: resolvedPhoto.photoUrl,
     photoBase64: null,
     photoRemoved: false,
     notes: person.biographies?.[0]?.value ?? '',
   };
+
+  if (resolvedPhoto.photoSource) {
+    mapped.photoSource = resolvedPhoto.photoSource;
+  }
+
+  return mapped;
 }
 
 export async function pullGoogleContacts(clientId: string = activeClientId): Promise<Contact[]> {
@@ -834,6 +933,7 @@ export async function archiveAndUploadContactPhoto(
         photoBase64: uploaded.photoUrl ? null : (archivedPhoto.dataUrl ?? input.photoDataUrl),
         photoRef: archivedPhoto.storageRef,
         photoRemoved: false,
+        photoSource: 'contact',
       },
     };
   }
@@ -847,6 +947,106 @@ export async function archiveAndUploadContactPhoto(
       photoRef: archivedPhoto.storageRef,
       photoRemoved: false,
     },
+  };
+}
+
+export async function promoteGoogleProfilePhoto(
+  input: PromoteGoogleProfilePhotoInput,
+): Promise<PromoteGoogleProfilePhotoResult> {
+  assertValidGoogleResourceName(input.contact.resourceName || input.contact.id, input.contact.id);
+  const safePhotoUrl = sanitizeContactPhotoUrl(input.contact.photoUrl);
+  if (!safePhotoUrl) {
+    throw new Error('El contacto no tiene una foto de perfil de Google disponible para guardar.');
+  }
+
+  const cropped = await fetchAndCropRemotePhoto(safePhotoUrl, {
+    fetchImage: input.fetchImage,
+    cropPhoto: input.cropPhoto,
+    targetSize: PHOTO_MAX_DIMENSION,
+  });
+
+  const result = await archiveAndUploadContactPhoto({
+    contact: input.contact,
+    photoBytes: cropped.bytes,
+    photoDataUrl: cropped.dataUrl,
+    width: cropped.width,
+    height: cropped.height,
+    userId: input.userId,
+    photoStore: input.photoStore,
+    clientId: input.clientId,
+    uploadToGoogle: true,
+  });
+
+  return {
+    archivedPhoto: result.archivedPhoto,
+    updatedContact: {
+      ...result.updatedContact,
+      photoSource: 'contact',
+    },
+  };
+}
+
+export async function promoteGoogleProfilePhotosBulk(
+  input: BulkPromoteGoogleProfilePhotosInput,
+): Promise<BulkPromoteGoogleProfilePhotosResult> {
+  const eligibleContacts = input.contacts.filter(isGoogleProfileOnlyPhoto);
+  const updatedContactsById = new Map<string, Contact>();
+  const failures: BulkPromoteGoogleProfilePhotoFailure[] = [];
+  let promotedCount = 0;
+  let tokenExpired = false;
+
+  for (let index = 0; index < eligibleContacts.length; index += 1) {
+    const contact = eligibleContacts[index];
+    const fullName = getContactFullName(contact);
+    input.onProgress?.({
+      completed: index,
+      total: eligibleContacts.length,
+      currentContactName: fullName,
+    });
+
+    try {
+      const result = await promoteGoogleProfilePhoto({
+        contact,
+        userId: input.userId,
+        photoStore: input.photoStore,
+        clientId: input.clientId,
+        fetchImage: input.fetchImage,
+        cropPhoto: input.cropPhoto,
+      });
+      updatedContactsById.set(contact.id, result.updatedContact);
+      promotedCount += 1;
+    } catch (error) {
+      const isExpired = isGoogleTokenExpiredError(error);
+      if (isExpired) {
+        clearExpiredToken();
+        tokenExpired = true;
+      }
+
+      failures.push({
+        id: contact.id,
+        name: fullName,
+        error:
+          error instanceof Error
+            ? error.message
+            : 'No se pudo guardar la foto en Google Contacts.',
+        code: isExpired
+          ? 'TOKEN_EXPIRED'
+          : error instanceof GoogleApiError
+            ? error.code
+            : undefined,
+      });
+
+      if (isExpired) {
+        break;
+      }
+    }
+  }
+
+  return {
+    promotedCount,
+    updatedContactsById,
+    failures,
+    tokenExpired,
   };
 }
 
@@ -928,6 +1128,7 @@ export async function applyGoogleDiffs(
               photoUrl: photoResult.photoUrl ?? syncedContact.photoUrl,
               photoBase64: null,
               photoRemoved: false,
+              photoSource: 'contact',
             };
           }
         }
@@ -998,6 +1199,7 @@ export async function applyGoogleDiffs(
           photoBase64: null,
           ...(archivedPhotoRef ? { photoRef: archivedPhotoRef } : {}),
           photoRemoved: false,
+          photoSource: 'contact',
         };
       } else if (contact.photoRemoved) {
         const deletedPhotoResult = await deleteGoogleContactPhoto(targetResourceName, clientId);
@@ -1007,6 +1209,7 @@ export async function applyGoogleDiffs(
           photoUrl: null,
           photoBase64: null,
           photoRemoved: false,
+          photoSource: undefined,
         };
       }
 

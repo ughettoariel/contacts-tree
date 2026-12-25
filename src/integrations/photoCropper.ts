@@ -4,6 +4,7 @@ import {
   PHOTO_MAX_BYTES,
   PHOTO_MAX_DIMENSION,
   PHOTO_MIME_TYPE,
+  sanitizeContactPhotoUrl,
 } from '../adapters/photoStore';
 
 export const TARGET_PHOTO_DIMENSION = PHOTO_MAX_DIMENSION;
@@ -327,4 +328,57 @@ export async function cropImageToSquareJpeg(
   } finally {
     decoded.cleanup?.();
   }
+}
+
+export interface FetchAndCropRemotePhotoOptions extends CropImageOptions {
+  fetchImage?: (url: string) => Promise<Blob>;
+  cropPhoto?: (blob: Blob, options?: CropImageOptions) => Promise<CroppedContactPhoto>;
+}
+
+export async function fetchRemotePhotoBlob(photoUrl: string): Promise<Blob> {
+  const safeUrl = sanitizeContactPhotoUrl(photoUrl);
+  if (!safeUrl) {
+    throw new Error('La URL de la foto no es válida o pertenece a un dominio bloqueado.');
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(safeUrl, {
+      mode: 'cors',
+      credentials: 'omit',
+    });
+  } catch {
+    throw new Error(
+      'No se pudo descargar la foto desde el servidor remoto (bloqueo CORS o error de red). Podés subirla o pegarla manualmente.',
+    );
+  }
+
+  if (!response.ok) {
+    throw new Error(`No se pudo descargar la foto remota (HTTP ${response.status}).`);
+  }
+
+  const blob = await response.blob();
+  if (!blob || blob.size === 0) {
+    throw new Error('La foto descargada está vacía.');
+  }
+  return blob;
+}
+
+export async function fetchAndCropRemotePhoto(
+  photoUrl: string,
+  options: FetchAndCropRemotePhotoOptions = {},
+): Promise<CroppedContactPhoto> {
+  const safeUrl = sanitizeContactPhotoUrl(photoUrl);
+  if (!safeUrl) {
+    throw new Error('La URL de la foto no es válida o pertenece a un dominio bloqueado.');
+  }
+  const fetchImage = options.fetchImage ?? fetchRemotePhotoBlob;
+  const cropPhoto = options.cropPhoto ?? cropImageToSquareJpeg;
+  const blob = await fetchImage(safeUrl);
+  return cropPhoto(blob, {
+    targetSize: options.targetSize ?? TARGET_PHOTO_DIMENSION,
+    maxBytes: options.maxBytes ?? PHOTO_MAX_BYTES,
+    decodeImage: options.decodeImage,
+    encodeSquareJpeg: options.encodeSquareJpeg,
+  });
 }

@@ -16,6 +16,7 @@ interface WorkspaceTopbarProps {
   pendingCapturesCount: number;
   isConnectingGoogle: boolean;
   isPushingGoogle: boolean;
+  isExportingVCard?: boolean;
   googleTokenExpired: boolean;
   googleConflictDetected: boolean;
   googleSyncWarning?: string;
@@ -50,6 +51,7 @@ export function WorkspaceTopbar({
   pendingCapturesCount,
   isConnectingGoogle,
   isPushingGoogle,
+  isExportingVCard = false,
   googleTokenExpired,
   googleConflictDetected,
   googleSyncWarning = '',
@@ -272,9 +274,10 @@ export function WorkspaceTopbar({
                       ? 'btn btn-quiet'
                       : 'btn btn-primary'
                   }
+                  disabled={isExportingVCard}
                   onClick={onExportVCard}
                 >
-                  Exportar .vcf
+                  {isExportingVCard ? 'Exportando .vcf…' : 'Exportar .vcf'}
                 </button>
 
                 <button type="button" className="btn btn-quiet" onClick={onDisconnect}>
