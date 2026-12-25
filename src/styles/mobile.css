@@ -476,6 +476,10 @@
     width: min(320px, calc(100% - 24px));
   }
 
+  .connect-mode-banner {
+    top: 62px;
+  }
+
   .form-grid-two {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -585,9 +589,34 @@
     right: -17px;
   }
 
+  .node-connect-port::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+    border-radius: 999px;
+  }
+
   .node-connect-port svg {
     width: 14px;
     height: 14px;
+  }
+
+  .edge-pill-btn {
+    min-block-size: 32px;
+    min-inline-size: 48px;
+  }
+
+  .edge-pill-btn::after {
+    content: '';
+    position: absolute;
+    inset: -8px -4px;
+    border-radius: 999px;
+  }
+
+  .swipe-card-actions-toggle {
+    width: 44px;
+    min-inline-size: 44px;
+    min-block-size: 44px;
   }
 }
 

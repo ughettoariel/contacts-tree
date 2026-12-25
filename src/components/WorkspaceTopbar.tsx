@@ -1,3 +1,4 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { CloudGraphController } from '../auth';
 import type { AccountSource } from '../hooks/types';
 import type { SocialDialogTab } from './SocialImportDialog';
@@ -72,6 +73,92 @@ export function WorkspaceTopbar({
   onDismissSyncWarning,
   onDismissError,
 }: WorkspaceTopbarProps) {
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+  const moreAnchorRef = useRef<HTMLDivElement | null>(null);
+  const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
+  const moreMenuId = useId();
+
+  useEffect(() => {
+    if (!isMoreMenuOpen) {
+      return;
+    }
+
+    function handlePointerDown(event: PointerEvent) {
+      const target = event.target as Node | null;
+      if (target && moreAnchorRef.current?.contains(target)) {
+        return;
+      }
+      setIsMoreMenuOpen(false);
+    }
+
+    function handleKeyDown(event: globalThis.KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setIsMoreMenuOpen(false);
+        moreTriggerRef.current?.focus();
+      }
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isMoreMenuOpen]);
+
+  function getEnabledMenuItems(): HTMLButtonElement[] {
+    if (!moreMenuRef.current) {
+      return [];
+    }
+    return Array.from(
+      moreMenuRef.current.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'),
+    ).filter((button) => !button.disabled);
+  }
+
+  function handleMoreTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (!isMoreMenuOpen) {
+        setIsMoreMenuOpen(true);
+      }
+      window.requestAnimationFrame(() => {
+        getEnabledMenuItems()[0]?.focus();
+      });
+    }
+  }
+
+  function handleMoreMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Tab') {
+      setIsMoreMenuOpen(false);
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      return;
+    }
+    const items = getEnabledMenuItems();
+    if (items.length === 0) {
+      return;
+    }
+    const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement);
+    const nextIndex =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? items.length - 1
+          : currentIndex < 0
+            ? 0
+            : (currentIndex + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+    event.preventDefault();
+    items[nextIndex]?.focus();
+  }
+
+  function runMoreMenuAction(action: () => void) {
+    setIsMoreMenuOpen(false);
+    action();
+  }
+
   return (
     <>
       <header className="topbar">
@@ -90,7 +177,7 @@ export function WorkspaceTopbar({
               <span>{contactsCount} contactos</span>
               {sourceLabel ? <span className="source-label">{sourceLabel}</span> : null}
               {activeSource === 'google' && pendingDiffsCount > 0 ? (
-                <span className="source-label pending-pill">
+                <span className="pending-pill">
                   {pendingDiffsCount} {pendingDiffsCount === 1 ? 'pendiente' : 'pendientes'}
                 </span>
               ) : null}
@@ -263,26 +350,61 @@ export function WorkspaceTopbar({
                   {pendingCapturesCount > 0 ? `Capturas (${pendingCapturesCount})` : 'Extensión'}
                 </button>
 
-                <button type="button" className="btn btn-quiet" onClick={onTriggerVCardImport}>
-                  Importar .vcf
-                </button>
+                <div ref={moreAnchorRef} className="topbar-more-anchor">
+                  <button
+                    ref={moreTriggerRef}
+                    type="button"
+                    className={`btn btn-quiet topbar-more-btn ${isMoreMenuOpen ? 'btn-active' : ''}`}
+                    aria-haspopup="menu"
+                    aria-expanded={isMoreMenuOpen}
+                    aria-controls={moreMenuId}
+                    onClick={() => setIsMoreMenuOpen((open) => !open)}
+                    onKeyDown={handleMoreTriggerKeyDown}
+                  >
+                    <span>Más</span>
+                    <span className="topbar-more-caret" aria-hidden="true">
+                      ▾
+                    </span>
+                  </button>
 
-                <button
-                  type="button"
-                  className={
-                    activeSource === 'google' && pendingDiffsCount > 0
-                      ? 'btn btn-quiet'
-                      : 'btn btn-primary'
-                  }
-                  disabled={isExportingVCard}
-                  onClick={onExportVCard}
-                >
-                  {isExportingVCard ? 'Exportando .vcf…' : 'Exportar .vcf'}
-                </button>
-
-                <button type="button" className="btn btn-quiet" onClick={onDisconnect}>
-                  Desconectar
-                </button>
+                  {isMoreMenuOpen ? (
+                    <div
+                      ref={moreMenuRef}
+                      id={moreMenuId}
+                      role="menu"
+                      aria-label="Más acciones"
+                      className="topbar-more-menu"
+                      onKeyDown={handleMoreMenuKeyDown}
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="topbar-more-item"
+                        onClick={() => runMoreMenuAction(onTriggerVCardImport)}
+                      >
+                        Importar .vcf
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="topbar-more-item"
+                        disabled={isExportingVCard}
+                        onClick={() => runMoreMenuAction(onExportVCard)}
+                      >
+                        {isExportingVCard ? 'Exportando .vcf…' : 'Exportar .vcf'}
+                      </button>
+                      <hr aria-hidden="true" className="topbar-more-sep" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="topbar-more-item is-danger"
+                        onClick={() => runMoreMenuAction(onDisconnect)}
+                      >
+                        Desconectar
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
               </div>
             </div>
           )

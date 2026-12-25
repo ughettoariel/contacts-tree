@@ -314,7 +314,8 @@ describe('Apple Contacts photo sync UI flows', () => {
         expect(screen.getByText('2 contactos')).toBeInTheDocument();
       });
 
-      fireEvent.click(screen.getByRole('button', { name: 'Exportar .vcf' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Más' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Exportar .vcf' }));
 
       await waitFor(() => {
         expect(

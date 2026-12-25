@@ -700,11 +700,24 @@
   align-items: center;
 }
 
-.canvas-suggestions-pill-mobile {
+.canvas-mobile-top-row {
   position: absolute;
   top: 10px;
   left: max(12px, env(safe-area-inset-left, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
   z-index: 24;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.canvas-suggestions-pill-mobile {
+  position: relative;
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: calc(100% - 104px);
 }
 
 .canvas-suggestions-trigger {
@@ -732,9 +745,17 @@
 
 .canvas-suggestions-trigger.is-mobile {
   min-block-size: 44px;
-  padding: 0 14px;
+  max-width: 100%;
+  padding: 0 12px;
   font-size: 0.8125rem;
   box-shadow: var(--shadow-md);
+}
+
+.canvas-suggestions-trigger-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .canvas-suggestions-dot {
@@ -1060,10 +1081,8 @@
 }
 
 .canvas-fit-pill-mobile {
-  position: absolute;
-  top: 10px;
-  right: max(12px, env(safe-area-inset-right, 0px));
-  z-index: 12;
+  margin-left: auto;
+  flex-shrink: 0;
   padding: 0;
   border-radius: 999px;
 }
