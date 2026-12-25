@@ -275,7 +275,7 @@ describe('Zero-context verification: family link suggestions UI and inference ed
     });
   });
 
-  it('clears has-open-popover from .canvas-hud when the last suggestion is dismissed or accepted', async () => {
+  it('clears has-open-popover from .canvas-top-bar when the last suggestion is dismissed or accepted', async () => {
     render(<App />);
     await importVCardText(MULTI_GENDER_SUGGESTIONS_VCF, 4);
 
@@ -284,12 +284,12 @@ describe('Zero-context verification: family link suggestions UI and inference ed
     });
     fireEvent.click(triggerButton);
 
-    const hud = triggerButton.closest('.canvas-hud');
-    expect(hud).toHaveClass('has-open-popover');
+    const topBar = triggerButton.closest('.canvas-top-bar');
+    expect(topBar).toHaveClass('has-open-popover');
 
     const panel = screen.getByRole('dialog', { name: 'Vínculos sugeridos' });
     fireEvent.click(within(panel).getByRole('button', { name: 'Aceptar todas (3)' }));
 
-    expect(hud).not.toHaveClass('has-open-popover');
+    expect(topBar).not.toHaveClass('has-open-popover');
   });
 });

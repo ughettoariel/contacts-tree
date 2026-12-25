@@ -520,11 +520,23 @@
 }
 
 /* Floating Canvas HUD */
-.canvas-legend-floating {
+.canvas-top-bar {
   position: absolute;
   top: 12px;
   left: 14px;
   z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.canvas-top-bar.has-open-popover {
+  z-index: 24;
+}
+
+.canvas-legend-floating {
+  pointer-events: auto;
   padding: 5px 12px;
   border-radius: 12px;
   border: 1px solid rgba(15, 23, 42, 0.08);
@@ -553,6 +565,7 @@
 /* Family link suggestions badge and popover */
 .canvas-suggestions-anchor {
   position: relative;
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
 }
@@ -569,18 +582,21 @@
   align-items: center;
   gap: 6px;
   border-radius: 999px;
-  border: 1px solid rgba(15, 118, 110, 0.28);
-  background: #f0fdfa;
+  border: 1px solid rgba(15, 118, 110, 0.3);
+  background: var(--bg-surface-glass);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
   color: var(--edge-family);
   font-size: 0.76rem;
   font-weight: 700;
-  padding: 4px 10px;
+  padding: 5px 11px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  box-shadow: var(--shadow-sm);
 }
 
 .canvas-suggestions-trigger:hover {
-  background: #ccfbf1;
+  background: #f0fdfa;
   border-color: var(--edge-family);
 }
 
@@ -588,9 +604,6 @@
   min-block-size: 44px;
   padding: 0 14px;
   font-size: 0.8125rem;
-  background: var(--bg-surface-glass);
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
   box-shadow: var(--shadow-md);
 }
 
@@ -604,7 +617,7 @@
 
 .canvas-suggestions-panel {
   position: absolute;
-  bottom: calc(100% + 10px);
+  top: calc(100% + 8px);
   left: 0;
   z-index: 24;
   width: 344px;
@@ -620,9 +633,6 @@
 }
 
 .canvas-suggestions-panel.is-mobile {
-  bottom: auto;
-  top: calc(100% + 8px);
-  left: 0;
   width: min(352px, calc(100vw - 24px));
 }
 
