@@ -1,3 +1,4 @@
+import { buildRoundedOrthogonalPath } from './orthogonalPath';
 import {
   getRelationInfo,
   isChildFromParentLabel,
@@ -1513,14 +1514,26 @@ export function computeCoupleBranchGeometry(
   );
 
   const childXValues = childPositions.map((position) => position.x);
-  const leftX = Math.min(...childXValues, hubX);
-  const rightX = Math.max(...childXValues, hubX);
   const railCenterX = Math.round((Math.min(...childXValues) + Math.max(...childXValues)) / 2);
 
-  let familyPath = `M ${hubX} ${hubY} L ${hubX} ${branchY} M ${leftX} ${branchY} L ${rightX} ${branchY}`;
-  for (const childPosition of childPositions) {
-    familyPath += ` M ${childPosition.x} ${branchY} L ${childPosition.x} ${childPosition.y}`;
-  }
+  const hubPoint = { x: hubX, y: hubY };
+  const partnerPath = buildRoundedOrthogonalPath([
+    positionA,
+    { x: hubX, y: positionA.y },
+    { x: hubX, y: positionB.y },
+    positionB,
+  ]);
+
+  const familyPath = childPositions
+    .map((childPosition) =>
+      buildRoundedOrthogonalPath([
+        hubPoint,
+        { x: hubX, y: branchY },
+        { x: childPosition.x, y: branchY },
+        childPosition,
+      ]),
+    )
+    .join(' ');
 
   const isSelectedChild = Boolean(selectedContactId && branch.childIds.includes(selectedContactId));
   const familyLabel =
@@ -1528,8 +1541,8 @@ export function computeCoupleBranchGeometry(
 
   return {
     branch,
-    hubPoint: { x: hubX, y: hubY },
-    partnerPath: `M ${positionA.x} ${positionA.y} L ${positionB.x} ${positionB.y}`,
+    hubPoint,
+    partnerPath,
     partnerLabel: getRelationInfo(branch.partnerEdge.fromLabel).label,
     partnerLabelPoint: { x: hubX, y: hubY - 22 },
     familyPath,

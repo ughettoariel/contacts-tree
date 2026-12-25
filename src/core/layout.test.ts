@@ -156,8 +156,10 @@ describe('couple-branch routing and graph layouts', () => {
     expect(multiGeometry?.partnerPath).toBe('M 470 270 L 755 270');
     expect(multiGeometry?.branchY).toBeGreaterThan(270);
     expect(multiGeometry?.branchY).toBeLessThan(455);
-    expect(multiGeometry?.familyPath).toContain('M 510');
-    expect(multiGeometry?.familyPath).toContain('M 715');
+    expect(multiGeometry?.familyPath).toContain('Q 510');
+    expect(multiGeometry?.familyPath).toContain('Q 715');
+    expect(multiGeometry?.familyPath).toContain('L 510 455');
+    expect(multiGeometry?.familyPath).toContain('L 715 455');
 
     const singleChildBranch = branches.find((branch) => branch.childIds.length === 1)!;
     const fromChildPerspective = computeCoupleBranchGeometry(
@@ -166,6 +168,19 @@ describe('couple-branch routing and graph layouts', () => {
       'contact-1',
     );
     expect(fromChildPerspective?.familyLabel).toBe('Padres');
+    expect(fromChildPerspective?.familyPath).toBe('M 470 90 L 470 270');
+
+    const offsetSingleChildGeometry = computeCoupleBranchGeometry(
+      singleChildBranch,
+      {
+        [singleChildBranch.partnerA]: { x: 300, y: 120 },
+        [singleChildBranch.partnerB]: { x: 500, y: 120 },
+        [singleChildBranch.childIds[0]]: { x: 540, y: 300 },
+      },
+      'contact-5',
+    );
+    expect(offsetSingleChildGeometry?.familyPath).toContain('Q 400');
+    expect(offsetSingleChildGeometry?.familyPath).toContain('Q 540');
 
     const fromParentPerspective = computeCoupleBranchGeometry(
       singleChildBranch,
