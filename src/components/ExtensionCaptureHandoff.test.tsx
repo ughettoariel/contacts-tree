@@ -38,12 +38,15 @@ function dispatchExtensionCaptureMessage(
   });
 }
 
-function createFakeAuthService(signedInUser: AuthUser): AuthService {
+function createFakeAuthService(
+  signedInUser: AuthUser,
+  accessToken: string | null = 'extension-google-token',
+): AuthService {
   let listener: ((user: AuthUser | null) => void) | null = null;
   return {
     async signInWithGoogle() {
       listener?.(signedInUser);
-      return signedInUser;
+      return { user: signedInUser, accessToken };
     },
     async signOut() {
       listener?.(null);
@@ -133,15 +136,7 @@ describe('Web app browser extension capture handoff flow', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Iniciar sesión con Google' }));
-    await waitFor(() => {
-      expect(screen.getByText(/Sesión iniciada como/i)).toBeInTheDocument();
-    });
-
-    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
-      target: { value: 'real-client.apps.googleusercontent.com' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Conectar Google Contacts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar con Google' }));
     await waitFor(() => {
       expect(screen.getByText('2 contactos')).toBeInTheDocument();
     });

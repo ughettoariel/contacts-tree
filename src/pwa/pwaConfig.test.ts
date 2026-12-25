@@ -183,6 +183,8 @@ describe('PWA manifest, Firebase Hosting security headers & CSP, and project doc
     expect(scriptSrc).toContain("'self'");
     expect(scriptSrc).toContain('https://accounts.google.com/gsi/');
     expect(scriptSrc).toContain('https://apis.google.com/js/');
+    expect(scriptSrc).toContain('https://apis.google.com/_/scs/');
+    expect(scriptSrc).not.toContain('https://apis.google.com');
     expect(scriptSrc).not.toContain("'unsafe-inline'");
     expect(scriptSrc).not.toContain("'unsafe-eval'");
     expect(scriptSrc).not.toContain('*');
@@ -233,8 +235,13 @@ describe('PWA manifest, Firebase Hosting security headers & CSP, and project doc
 
     const frameSrc = directives.get('frame-src') ?? [];
     expect(frameSrc).toEqual(
-      expect.arrayContaining(['https://accounts.google.com', 'https://*.firebaseapp.com']),
+      expect.arrayContaining([
+        "'self'",
+        'https://accounts.google.com',
+        'https://*.firebaseapp.com',
+      ]),
     );
+    expect(frameSrc).not.toContain('*');
 
     const assetsHeader = firebaseConfig.hosting.headers.find(
       (entry) => entry.source === '/assets/**',

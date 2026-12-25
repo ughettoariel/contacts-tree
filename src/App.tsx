@@ -67,6 +67,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
 
   const googleSync = useGoogleContactsSync({
     refs: graph.refs,
+    cloud: graph.cloud,
     contacts: graph.contacts,
     baselineContacts: graph.baselineContacts,
     edges: graph.edges,
@@ -89,17 +90,6 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     showToast: graphHistory.showToast,
   });
 
-  graph.workspaceResetRef.current = {
-    setTrayFilter: workspace.setTrayFilter,
-    setSearchQuery: workspace.setSearchQuery,
-    setMobileTab: workspace.setMobileTab,
-    resetSyncAndToast: () => {
-      googleSync.resetGoogleSyncFlags();
-      graphHistory.dismissToast();
-      graphHistory.dismissGenderPrompt();
-    },
-  };
-
   const socialAndExtension = useSocialAndExtensionFlow({
     refs: graph.refs,
     contacts: graph.contacts,
@@ -107,7 +97,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     activeSource: graph.activeSource,
     activePhotoStore: googleSync.activePhotoStore,
     activePhotoUserId,
-    googleClientId: googleSync.googleClientId,
+    googleClientId: googleSync.effectiveGoogleClientId,
     setContacts: graph.setContacts,
     setBaselineContacts: graph.setBaselineContacts,
     setSocialLinks: graph.setSocialLinks,
@@ -122,6 +112,26 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     showToast: graphHistory.showToast,
     onUpdateContactPhoto: googleSync.handleUpdateContactPhoto,
   });
+
+  graph.workspaceResetRef.current = {
+    setTrayFilter: workspace.setTrayFilter,
+    setSearchQuery: workspace.setSearchQuery,
+    setMobileTab: workspace.setMobileTab,
+    resetSyncAndToast: () => {
+      googleSync.resetGoogleSyncFlags();
+      graphHistory.dismissToast();
+      graphHistory.dismissGenderPrompt();
+    },
+    resetForAccountSwitch: () => {
+      googleSync.clearGoogleDriveCache();
+      googleSync.resetGoogleSyncFlags();
+      socialAndExtension.resetSocialAndExtensionState();
+      workspace.setSearchQuery('');
+      workspace.setMobileTab('map');
+      graphHistory.dismissToast();
+      graphHistory.dismissGenderPrompt();
+    },
+  };
 
   const selectedContactSocialLinks = useMemo(
     () => (selectedContact ? (graph.socialLinks[selectedContact.id] ?? []) : []),
@@ -142,7 +152,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
       : graph.activeSource === 'vcard'
         ? 'Apple vCard'
         : graph.activeSource === 'cloud'
-          ? 'Firebase Firestore'
+          ? 'Cuenta en la nube'
           : null;
   const activeErrorMessage = graph.errorMessage || graph.cloud.cloudError;
   const mobileActionsBadgeCount =
@@ -168,11 +178,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
   }
 
   function handleDisconnect() {
-    if (graph.activeSource === 'google') {
-      googleSync.signOutGoogleSession();
-    } else {
-      googleSync.resetGoogleSyncFlags();
-    }
+    googleSync.signOutGoogleSession();
     if (graph.cloud.user) {
       void graph.cloud.signOut();
     }

@@ -17,7 +17,7 @@ const VALID_JPEG_BYTES = new Uint8Array([
 
 function createSignedInAuth(user: AuthUser): AuthService {
   return {
-    signInWithGoogle: vi.fn(async () => user),
+    signInWithGoogle: vi.fn(async () => ({ user, accessToken: null })),
     signOut: vi.fn(async () => {}),
     onAuthStateChanged(callback) {
       callback(user);

@@ -5,8 +5,15 @@ import {
   type GraphRepository,
   type StoredContactGraph,
 } from '../adapters/graphRepository';
+import {
+  getGoogleSessionStatus,
+  GOOGLE_DRIVE_FILE_SCOPE,
+  GOOGLE_PEOPLE_SCOPE,
+  hasActiveGoogleToken,
+  resetGoogleSessionForTests,
+} from '../integrations/googleContacts';
 import * as firebaseClient from './firebaseClient';
-import type { AuthService, AuthUser } from './firebaseClient';
+import type { AuthService, AuthUser, GoogleSignInOptions, GoogleSignInResult } from './firebaseClient';
 import { useCloudGraph } from './useCloudGraph';
 
 function createDeferred<T>() {
@@ -21,7 +28,7 @@ function createDeferred<T>() {
 
 function createControllableAuthService() {
   let listener: ((user: AuthUser | null) => void) | null = null;
-  const signInWithGoogle = vi.fn<() => Promise<AuthUser>>();
+  const signInWithGoogle = vi.fn<(options?: GoogleSignInOptions) => Promise<GoogleSignInResult>>();
   const signOut = vi.fn(async () => {
     listener?.(null);
   });
@@ -65,6 +72,9 @@ function createMockCloudRepository(): GraphRepository {
 describe('useCloudGraph security and race-condition guards', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    resetGoogleSessionForTests();
   });
   it('never writes to the cloud GraphRepository while signed out', async () => {
     const cloudRepository = createMockCloudRepository();
@@ -307,5 +317,75 @@ describe('useCloudGraph security and race-condition guards', () => {
     });
 
     expect(runtimeSpy).not.toHaveBeenCalled();
+  });
+
+  it('seeds the in-memory Google access token on unified sign-in, refreshes on consent, and clears on sign-out or account switch', async () => {
+    const cloudRepository = createMockCloudRepository();
+    const { authService, signInWithGoogle, emitAuthState } = createControllableAuthService();
+    const alice: AuthUser = {
+      uid: 'uid-alice',
+      displayName: 'Alice',
+      email: 'alice@example.com',
+      photoURL: null,
+    };
+
+    signInWithGoogle
+      .mockResolvedValueOnce({
+        user: alice,
+        accessToken: 'unified-memory-token-1',
+      })
+      .mockResolvedValueOnce({
+        user: alice,
+        accessToken: 'unified-memory-token-2',
+      });
+
+    const { result } = renderHook(() =>
+      useCloudGraph({ authService, graphRepository: cloudRepository }),
+    );
+
+    const outcome = await act(() => result.current.signInWithGoogle());
+    expect(outcome?.user).toEqual(alice);
+    expect(outcome?.hasGoogleAccessToken).toBe(true);
+    expect(hasActiveGoogleToken()).toBe(true);
+    expect(getGoogleSessionStatus().grantedScopes).toEqual([
+      GOOGLE_PEOPLE_SCOPE,
+      GOOGLE_DRIVE_FILE_SCOPE,
+    ]);
+    // Verify the OAuth access token is never stored in web storage or AuthUser state.
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+    expect(JSON.stringify(result.current.user)).not.toContain('unified-memory-token-1');
+
+    const refreshed = await act(() => result.current.refreshGoogleAccessToken());
+    expect(refreshed).toBe(true);
+    expect(signInWithGoogle).toHaveBeenLastCalledWith({
+      prompt: 'consent',
+      loginHint: 'alice@example.com',
+    });
+    expect(hasActiveGoogleToken()).toBe(true);
+
+    // Switching to another user via onAuthStateChanged clears the previous user's in-memory token.
+    act(() => {
+      emitAuthState({
+        uid: 'uid-bob',
+        displayName: 'Bob',
+        email: 'bob@example.com',
+        photoURL: null,
+      });
+    });
+    expect(hasActiveGoogleToken()).toBe(false);
+
+    // Signing out explicitly also clears any active in-memory Google token.
+    signInWithGoogle.mockResolvedValueOnce({
+      user: alice,
+      accessToken: 'unified-memory-token-3',
+    });
+    await act(() => result.current.signInWithGoogle());
+    expect(hasActiveGoogleToken()).toBe(true);
+
+    await act(async () => {
+      await result.current.signOut();
+    });
+    expect(hasActiveGoogleToken()).toBe(false);
   });
 });

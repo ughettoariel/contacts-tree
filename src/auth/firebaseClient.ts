@@ -2,6 +2,11 @@ import type { FirebaseApp, FirebaseOptions } from 'firebase/app';
 import type { Auth, User } from 'firebase/auth';
 import type { Firestore } from 'firebase/firestore';
 import { createFirestoreGraphRepository, type GraphRepository } from '../adapters/graphRepository';
+import {
+  GOOGLE_DRIVE_FILE_SCOPE,
+  GOOGLE_PEOPLE_SCOPE,
+  signOutGoogle,
+} from '../integrations/googleContacts';
 import { resolveFirebaseConfig } from './firebaseConfig';
 
 export interface AuthUser {
@@ -11,8 +16,18 @@ export interface AuthUser {
   photoURL: string | null;
 }
 
+export interface GoogleSignInOptions {
+  prompt?: 'select_account' | 'consent';
+  loginHint?: string;
+}
+
+export interface GoogleSignInResult {
+  user: AuthUser;
+  accessToken: string | null;
+}
+
 export interface AuthService {
-  signInWithGoogle(): Promise<AuthUser>;
+  signInWithGoogle(options?: GoogleSignInOptions): Promise<GoogleSignInResult>;
   signOut(): Promise<void>;
   onAuthStateChanged(callback: (user: AuthUser | null) => void): () => void;
 }
@@ -84,19 +99,36 @@ export function formatFirebaseError(error: unknown, fallbackMessage: string): st
 export function formatFirebaseAuthError(error: unknown): string {
   return formatFirebaseError(
     error,
-    'No se pudo completar el inicio de sesión con Google en Firebase.',
+    'No se pudo completar el inicio de sesión con Google.',
   );
 }
 
 export function createFirebaseAuthService(auth: Auth): AuthService {
   return {
-    async signInWithGoogle() {
+    async signInWithGoogle(options: GoogleSignInOptions = {}) {
       const { GoogleAuthProvider, signInWithPopup } = await import('firebase/auth');
       const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
+      provider.addScope(GOOGLE_PEOPLE_SCOPE);
+      provider.addScope(GOOGLE_DRIVE_FILE_SCOPE);
+      const customParameters: Record<string, string> = {
+        prompt: options.prompt ?? 'select_account',
+      };
+      if (options.loginHint?.trim()) {
+        customParameters.login_hint = options.loginHint.trim();
+      }
+      provider.setCustomParameters(customParameters);
       try {
         const credential = await signInWithPopup(auth, provider);
-        return toAuthUser(credential.user);
+        const oauthCredential = GoogleAuthProvider.credentialFromResult(credential);
+        const oauthAccessToken =
+          typeof oauthCredential?.accessToken === 'string' &&
+          oauthCredential.accessToken.trim().length > 0
+            ? oauthCredential.accessToken.trim()
+            : null;
+        return {
+          user: toAuthUser(credential.user),
+          accessToken: oauthAccessToken,
+        };
       } catch (error) {
         const code =
           typeof error === 'object' && error !== null && 'code' in error
@@ -106,8 +138,12 @@ export function createFirebaseAuthService(auth: Auth): AuthService {
       }
     },
     async signOut() {
-      const { signOut } = await import('firebase/auth');
-      await signOut(auth);
+      try {
+        const { signOut } = await import('firebase/auth');
+        await signOut(auth);
+      } finally {
+        signOutGoogle();
+      }
     },
     onAuthStateChanged(callback) {
       let active = true;

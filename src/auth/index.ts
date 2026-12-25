@@ -1,4 +1,3 @@
-export { CloudAccountCard } from './CloudAccountCard';
 export {
   createFirebaseAuthService,
   formatFirebaseAuthError,
@@ -10,6 +9,8 @@ export {
   type AuthUser,
   type FirebaseRuntimeServiceOptions,
   type FirebaseRuntimeServices,
+  type GoogleSignInOptions,
+  type GoogleSignInResult,
 } from './firebaseClient';
 export {
   FIREBASE_HOSTING_INIT_PATH,
@@ -26,6 +27,8 @@ export {
   useCloudGraph,
   type CloudGraphController,
   type CloudGraphSnapshotInput,
+  type CloudSignInOutcome,
   type CloudSyncState,
+  type SaveGraphOptions,
   type UseCloudGraphOptions,
 } from './useCloudGraph';

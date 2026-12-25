@@ -7,7 +7,8 @@ import {
   type FormEvent,
   type SetStateAction,
 } from 'react';
-import { InMemoryPhotoStore, type PhotoStore } from '../adapters';
+import { InMemoryPhotoStore, type PhotoStore, type VerifiedSocialLinksMap } from '../adapters';
+import type { CloudGraphController } from '../auth';
 import {
   computePendingDiffs,
   exportContactsToVCard,
@@ -20,6 +21,7 @@ import {
 import {
   applyGoogleDiffs,
   createGoogleDrivePhotoStore,
+  hasActiveGoogleToken,
   isGoogleTokenExpiredError,
   pullGoogleContacts,
   requestGoogleAccessToken,
@@ -51,6 +53,7 @@ function readInitialGoogleClientId(configuredClientId: string): string {
 
 interface UseGoogleContactsSyncOptions {
   refs: GraphStateRefs;
+  cloud: CloudGraphController;
   contacts: Contact[];
   baselineContacts: Contact[];
   edges: RelationshipEdge[];
@@ -68,13 +71,19 @@ interface UseGoogleContactsSyncOptions {
   setSelectedContactId: Dispatch<SetStateAction<string>>;
   setErrorMessage: Dispatch<SetStateAction<string>>;
   setStatusMessage: Dispatch<SetStateAction<string>>;
-  loadContactsIntoGraph: (rawContacts: Contact[], source: 'google' | 'vcard') => void;
+  loadContactsIntoGraph: (
+    rawContacts: Contact[],
+    source: 'google' | 'vcard',
+    existingPositions?: NodePositionMap,
+    existingSocialLinks?: VerifiedSocialLinksMap,
+  ) => void;
   persistGraphToCloud: PersistGraphToCloudFn;
   showToast: (message: string, onUndo?: () => void) => void;
 }
 
 export function useGoogleContactsSync({
   refs,
+  cloud,
   contacts,
   baselineContacts,
   edges,
@@ -106,10 +115,12 @@ export function useGoogleContactsSync({
   const [googleTokenExpired, setGoogleTokenExpired] = useState(false);
   const [googleConflictDetected, setGoogleConflictDetected] = useState(false);
 
+  const effectiveGoogleClientId = cloud.isConfigured ? '' : googleClientId.trim();
+
   const fallbackPhotoStore = useMemo(() => new InMemoryPhotoStore(), []);
   const googleDrivePhotoStore = useMemo(
-    () => createGoogleDrivePhotoStore(googleClientId.trim()),
-    [googleClientId],
+    () => createGoogleDrivePhotoStore(effectiveGoogleClientId),
+    [effectiveGoogleClientId],
   );
   const activePhotoStore: PhotoStore =
     injectedPhotoStore ??
@@ -121,7 +132,7 @@ export function useGoogleContactsSync({
     selectedContact,
     activePhotoStore,
     activePhotoUserId,
-    googleClientId,
+    googleClientId: effectiveGoogleClientId,
     cropPhoto,
     setContacts,
     setBaselineContacts,
@@ -153,6 +164,10 @@ export function useGoogleContactsSync({
     setGoogleConflictDetected(false);
   }, []);
 
+  const clearGoogleDriveCache = useCallback(() => {
+    googleDrivePhotoStore.clearCache();
+  }, [googleDrivePhotoStore]);
+
   const signOutGoogleSession = useCallback(() => {
     signOutGoogle();
     googleDrivePhotoStore.clearCache();
@@ -162,6 +177,69 @@ export function useGoogleContactsSync({
 
   async function handleConnectGoogle(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
+
+    if (cloud.isConfigured) {
+      setErrorMessage('');
+      cloud.clearCloudError();
+      setIsConnectingGoogle(true);
+      try {
+        let existingPositions: NodePositionMap | undefined;
+        let existingSocialLinks: VerifiedSocialLinksMap | undefined;
+        let hasExistingCloudContacts = false;
+
+        if (!cloud.user) {
+          const outcome = await cloud.signInWithGoogle();
+          if (!outcome) {
+            return;
+          }
+          if (outcome.remoteGraph) {
+            hasExistingCloudContacts = outcome.remoteGraph.contacts.length > 0;
+            if (Object.keys(outcome.remoteGraph.positions).length > 0) {
+              existingPositions = outcome.remoteGraph.positions;
+            }
+            if (Object.keys(outcome.remoteGraph.socialLinks).length > 0) {
+              existingSocialLinks = outcome.remoteGraph.socialLinks;
+            }
+          }
+          if (!outcome.hasGoogleAccessToken) {
+            return;
+          }
+        } else {
+          if (!hasActiveGoogleToken() || googleTokenExpired) {
+            await cloud.refreshGoogleAccessToken();
+          }
+          hasExistingCloudContacts = refs.contactsRef.current.length > 0;
+          if (Object.keys(refs.positionsRef.current).length > 0) {
+            existingPositions = refs.positionsRef.current;
+          }
+          if (Object.keys(refs.socialLinksRef.current).length > 0) {
+            existingSocialLinks = refs.socialLinksRef.current;
+          }
+        }
+
+        const pulledContacts = await pullGoogleContacts();
+        if (pulledContacts.length === 0) {
+          if (!hasExistingCloudContacts) {
+            setErrorMessage('Tu cuenta de Google no devolvió contactos.');
+          }
+          return;
+        }
+        loadContactsIntoGraph(pulledContacts, 'google', existingPositions, existingSocialLinks);
+        setGoogleTokenExpired(false);
+        setStatusMessage(`Se sincronizaron ${pulledContacts.length} contactos desde Google Contacts.`);
+      } catch (error) {
+        if (isGoogleTokenExpiredError(error)) {
+          setGoogleTokenExpired(true);
+        }
+        setErrorMessage(
+          error instanceof Error ? error.message : 'No se pudo conectar con Google Contacts.',
+        );
+      } finally {
+        setIsConnectingGoogle(false);
+      }
+      return;
+    }
+
     const trimmedClientId = googleClientId.trim();
     if (!trimmedClientId) {
       setErrorMessage('Ingresá tu Google OAuth Client ID antes de conectar Google Contacts.');
@@ -201,6 +279,26 @@ export function useGoogleContactsSync({
   }
 
   async function handleReconnectGoogle() {
+    if (cloud.isConfigured) {
+      setErrorMessage('');
+      cloud.clearCloudError();
+      setIsConnectingGoogle(true);
+      try {
+        await cloud.refreshGoogleAccessToken();
+        setGoogleTokenExpired(false);
+        setStatusMessage(
+          'Sesión de Google reconectada. Ya podés sincronizar tus cambios pendientes.',
+        );
+      } catch (error) {
+        setErrorMessage(
+          error instanceof Error ? error.message : 'No se pudo reconectar con Google.',
+        );
+      } finally {
+        setIsConnectingGoogle(false);
+      }
+      return;
+    }
+
     const trimmedClientId = googleClientId.trim();
     if (!trimmedClientId) {
       setErrorMessage('Ingresá tu Google OAuth Client ID antes de reconectar Google Contacts.');
@@ -228,8 +326,7 @@ export function useGoogleContactsSync({
     if (pendingDiffs.length === 0 || activeSource !== 'google') {
       return;
     }
-    const trimmedClientId = googleClientId.trim();
-    if (!trimmedClientId) {
+    if (!cloud.isConfigured && !effectiveGoogleClientId && !hasActiveGoogleToken()) {
       setErrorMessage('Ingresá tu Google OAuth Client ID antes de guardar cambios en Google.');
       return;
     }
@@ -238,7 +335,7 @@ export function useGoogleContactsSync({
     setGoogleConflictDetected(false);
     setIsPushingGoogle(true);
     try {
-      const result = await applyGoogleDiffs(pendingDiffs, contacts, trimmedClientId, {
+      const result = await applyGoogleDiffs(pendingDiffs, contacts, effectiveGoogleClientId, {
         photoStore: activePhotoStore,
         userId: activePhotoUserId,
       });
@@ -361,6 +458,7 @@ export function useGoogleContactsSync({
 
   return {
     googleClientId,
+    effectiveGoogleClientId,
     isGoogleClientIdConfigured,
     setGoogleClientId,
     isConnectingGoogle,
@@ -375,6 +473,7 @@ export function useGoogleContactsSync({
     pendingDiffs,
     pendingDiffsById,
     pendingContactIds,
+    clearGoogleDriveCache,
     resetGoogleSyncFlags,
     signOutGoogleSession,
     handleConnectGoogle,

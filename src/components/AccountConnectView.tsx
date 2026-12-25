@@ -1,5 +1,5 @@
 import { useId, type FormEvent } from 'react';
-import { CloudAccountCard, type CloudGraphController } from '../auth';
+import type { CloudGraphController } from '../auth';
 import { readConfiguredGoogleClientId } from '../hooks/useGoogleContactsSync';
 
 interface AccountConnectViewProps {
@@ -23,6 +23,10 @@ export function AccountConnectView({
 }: AccountConnectViewProps) {
   const googleClientInputId = useId();
   const googleHintId = useId();
+  const isGoogleBusy =
+    isConnectingGoogle || cloud.syncState === 'signing-in' || cloud.syncState === 'loading';
+  const showLocalClientIdInput =
+    !cloud.isResolvingConfig && !cloud.isConfigured && !isGoogleClientIdConfigured;
 
   return (
     <main id="contenido-principal" tabIndex={-1} className="connect-stage">
@@ -30,79 +34,138 @@ export function AccountConnectView({
         <div className="connect-intro">
           <h2 className="connect-heading">Conectá tus cuentas</h2>
           <p className="connect-copy">
-            Conectá Google Contacts, importá un archivo Apple vCard (<code>.vcf</code>) o iniciá
-            sesión con Google en Firebase Spark para guardar tu grafo privado.
+            Iniciá sesión con Google para sincronizar tus contactos y guardar tu mapa privado, o
+            importá un archivo Apple vCard (<code>.vcf</code>).
           </p>
         </div>
 
         <div className="connect-grid">
-          <section className="connect-card" aria-labelledby="google-connect-heading">
-            <h3 id="google-connect-heading" className="connect-card-title">
-              Google Contacts y Drive
-            </h3>
-            <p className="muted-text">
-              Iniciá sesión con Google People API y Google Drive (<code>drive.file</code>) para
-              sincronizar vínculos bidireccionales y archivar fotos recortadas a 512×512 JPEG en tu
-              propia cuenta.
-            </p>
-
-            <form
-              className={
-                isGoogleClientIdConfigured ? 'connect-form connect-form-compact' : 'connect-form'
-              }
-              onSubmit={onConnectGoogle}
-            >
-              {!isGoogleClientIdConfigured ? (
-                <>
-                  <label htmlFor={googleClientInputId} className="field-label">
-                    Google OAuth Client ID
-                  </label>
-                  <p id={googleHintId} className="field-hint">
-                    El token queda solo en memoria y nunca en <code>localStorage</code>. También
-                    podés definir <code>VITE_GOOGLE_CLIENT_ID</code>.
-                  </p>
-                  <input
-                    id={googleClientInputId}
-                    type="text"
-                    className="field-input"
-                    value={googleClientId}
-                    onChange={(event) => onGoogleClientIdChange(event.target.value)}
-                    aria-describedby={googleHintId}
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    enterKeyHint="go"
-                    spellCheck={false}
-                    placeholder="1234567890-xxxx.apps.googleusercontent.com"
-                  />
-                </>
+          <article className="connect-card connect-card-google">
+            <div className="cloud-card-header">
+              <div>
+                <h3 className="connect-card-title">Cuenta de Google</h3>
+                <p className="muted-text">
+                  Sincronizá tus contactos de Google, archivá fotos recortadas en tu Google Drive y
+                  guardá tu mapa de vínculos en tu cuenta privada.
+                </p>
+              </div>
+              {cloud.user ? (
+                <span className="source-pill cloud-pill-connected">Cuenta conectada</span>
               ) : null}
-              <button
-                type="submit"
-                className="btn btn-primary btn-full"
-                disabled={isConnectingGoogle}
-              >
-                {isConnectingGoogle ? 'Conectando…' : 'Conectar Google Contacts'}
-              </button>
-            </form>
-          </section>
+            </div>
 
-          <section className="connect-card" aria-labelledby="apple-connect-heading">
-            <h3 id="apple-connect-heading" className="connect-card-title">
-              Apple Contacts / iCloud (.vcf)
-            </h3>
+            {cloud.isResolvingConfig ? (
+              <div className="connect-card-actions">
+                <p className="field-hint">Cargando acceso con Google…</p>
+                <button type="button" className="btn btn-primary btn-full" disabled>
+                  Cargando…
+                </button>
+              </div>
+            ) : cloud.isConfigured && cloud.user ? (
+              <div className="cloud-signed-in">
+                <div className="cloud-user-meta">
+                  <p className="cloud-user-name">
+                    Sesión iniciada como{' '}
+                    <strong>{cloud.user.displayName || cloud.user.email || cloud.user.uid}</strong>
+                  </p>
+                  <p className="field-hint">
+                    {cloud.syncState === 'loading'
+                      ? 'Cargando tu mapa guardado…'
+                      : cloud.syncState === 'saving'
+                        ? 'Guardando cambios en tu cuenta…'
+                        : 'Tu cuenta está lista. Sincronizá tus contactos de Google o importá un archivo .vcf.'}
+                  </p>
+                </div>
+                <form className="connect-signed-in-actions" onSubmit={onConnectGoogle}>
+                  <button type="submit" className="btn btn-primary" disabled={isGoogleBusy}>
+                    {isGoogleBusy ? 'Sincronizando…' : 'Sincronizar Google Contacts'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={isGoogleBusy}
+                    onClick={() => {
+                      void cloud.signOut();
+                    }}
+                  >
+                    Cerrar sesión
+                  </button>
+                </form>
+              </div>
+            ) : (
+              <form
+                className={
+                  showLocalClientIdInput ? 'connect-form' : 'connect-form connect-form-compact'
+                }
+                onSubmit={onConnectGoogle}
+              >
+                {showLocalClientIdInput ? (
+                  <>
+                    <label htmlFor={googleClientInputId} className="field-label">
+                      Google OAuth Client ID
+                    </label>
+                    <p id={googleHintId} className="field-hint">
+                      Fallback local sin acceso a la nube. También podés definir{' '}
+                      <code>VITE_GOOGLE_CLIENT_ID</code>.
+                    </p>
+                    <input
+                      id={googleClientInputId}
+                      type="text"
+                      className="field-input"
+                      value={googleClientId}
+                      onChange={(event) => onGoogleClientIdChange(event.target.value)}
+                      aria-describedby={googleHintId}
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      enterKeyHint="go"
+                      spellCheck={false}
+                      placeholder="1234567890-xxxx.apps.googleusercontent.com"
+                    />
+                  </>
+                ) : null}
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-full"
+                  disabled={isGoogleBusy}
+                >
+                  {isGoogleBusy ? 'Conectando…' : 'Continuar con Google'}
+                </button>
+              </form>
+            )}
+
+            {!cloud.isResolvingConfig && !cloud.isConfigured && cloud.missingEnvKeys.length > 0 ? (
+              <div className="config-guide">
+                <div className="config-guide-header">
+                  <p className="config-guide-title">Modo local: respaldo en la nube desactivado</p>
+                  <p className="field-hint">
+                    Copiá <code>.env.example</code> a <code>.env.local</code> y completá estas
+                    variables para habilitar el inicio de sesión unificado y el guardado en la nube:
+                  </p>
+                </div>
+                <ul className="config-keys-list" role="list">
+                  {cloud.missingEnvKeys.map((envKey) => (
+                    <li key={envKey}>
+                      <code>{envKey}</code>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </article>
+
+          <article className="connect-card">
+            <h3 className="connect-card-title">Apple Contacts / iCloud (.vcf)</h3>
             <p className="muted-text">
               Importá tu exportación <code>.vcf</code> de iCloud o la app Contactos de macOS e iOS
-              conservando <code>X-ABRELATEDNAMES</code> y etiquetas personalizadas.
+              conservando vínculos y etiquetas personalizadas.
             </p>
             <div className="connect-card-actions">
               <button type="button" className="btn btn-full" onClick={onTriggerVCardImport}>
                 Importar archivo .vcf
               </button>
             </div>
-          </section>
+          </article>
         </div>
-
-        <CloudAccountCard cloud={cloud} />
       </div>
     </main>
   );
