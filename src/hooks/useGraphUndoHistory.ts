@@ -15,6 +15,7 @@ import {
   syncRelationsFromEdges,
   type Contact,
   type ContactGender,
+  type CreateEdgeOptions,
   type FamilyLinkSuggestion,
   type NodePosition,
   type NodePositionMap,
@@ -325,7 +326,13 @@ export function useGraphUndoHistory({
   );
 
   const handleCreateEdge = useCallback(
-    (fromId: string, toId: string, fromLabel: string, toLabel: string) => {
+    (
+      fromId: string,
+      toId: string,
+      fromLabel: string,
+      toLabel: string,
+      options?: CreateEdgeOptions,
+    ) => {
       if (fromId === toId) {
         return;
       }
@@ -337,6 +344,7 @@ export function useGraphUndoHistory({
 
       const currentContacts = contactsRef.current;
       const previousEdges = edgesRef.current;
+      const previousPositions = positionsRef.current;
       const resolvedLabels = resolveGenderedEdgeLabels(
         fromLabel,
         toLabel,
@@ -380,9 +388,8 @@ export function useGraphUndoHistory({
         updatedEdges = [...previousEdges, savedEdge];
       }
 
-      const nextEdges = reconcileInferredFamilyEdges(currentContacts, updatedEdges);
-      const nextContacts = syncRelationsFromEdges(currentContacts, nextEdges);
-      const nextPositions = { ...positionsRef.current };
+      const createdEdges: RelationshipEdge[] = [savedEdge];
+      const nextPositions = { ...previousPositions };
       if (!nextPositions[fromId]) {
         nextPositions[fromId] = findOpenSpotNear(nextPositions[toId], nextPositions);
       }
@@ -390,32 +397,107 @@ export function useGraphUndoHistory({
         nextPositions[toId] = findOpenSpotNear(nextPositions[fromId], nextPositions);
       }
 
+      const additionalPartnerNames: string[] = [];
+      for (const extra of options?.additionalEdges ?? []) {
+        if (extra.fromId === extra.toId) {
+          continue;
+        }
+        const extraFrom = contactsByIdRef.current.get(extra.fromId);
+        const extraTo = contactsByIdRef.current.get(extra.toId);
+        if (!extraFrom || !extraTo) {
+          continue;
+        }
+        const alreadyLinked = updatedEdges.some(
+          (edge) =>
+            (edge.fromId === extra.fromId && edge.toId === extra.toId) ||
+            (edge.fromId === extra.toId && edge.toId === extra.fromId),
+        );
+        if (alreadyLinked) {
+          continue;
+        }
+        const extraResolved = resolveGenderedEdgeLabels(
+          extra.fromLabel,
+          extra.toLabel,
+          extraFrom.gender,
+          extraTo.gender,
+        );
+        const extraEdge = createBidirectionalEdge(
+          extra.fromId,
+          extra.toId,
+          extraResolved.fromLabel,
+          extraResolved.toLabel,
+        );
+        updatedEdges = [...updatedEdges, extraEdge];
+        createdEdges.push(extraEdge);
+        if (extra.fromId !== fromId && extra.fromId !== toId) {
+          additionalPartnerNames.push(getContactFullName(extraFrom));
+        } else if (extra.toId !== fromId && extra.toId !== toId) {
+          additionalPartnerNames.push(getContactFullName(extraTo));
+        }
+        if (!nextPositions[extra.fromId]) {
+          nextPositions[extra.fromId] = findOpenSpotNear(
+            nextPositions[extra.toId],
+            nextPositions,
+          );
+        }
+        if (!nextPositions[extra.toId]) {
+          nextPositions[extra.toId] = findOpenSpotNear(
+            nextPositions[extra.fromId],
+            nextPositions,
+          );
+        }
+      }
+
+      const nextEdges = reconcileInferredFamilyEdges(currentContacts, updatedEdges);
+      const nextContacts = syncRelationsFromEdges(currentContacts, nextEdges);
+
       setEdges(nextEdges);
       setContacts(nextContacts);
       setPositions(nextPositions);
       persistGraphToCloud(nextContacts, nextEdges, nextPositions);
 
-      const promptContacts = findContactsNeedingGenderPrompt(
-        nextContacts,
-        previousEdges,
-        nextEdges,
-        savedEdge,
-      );
-      if (promptContacts.length > 0) {
-        setPendingGenderPrompt({ edgeId: savedEdge.id, contacts: promptContacts });
+      const promptContactsById = new Map<string, Contact>();
+      for (const createdEdge of createdEdges) {
+        const promptContacts = findContactsNeedingGenderPrompt(
+          nextContacts,
+          previousEdges,
+          nextEdges,
+          createdEdge,
+        );
+        for (const contact of promptContacts) {
+          promptContactsById.set(contact.id, contact);
+        }
+      }
+      if (promptContactsById.size > 0) {
+        setPendingGenderPrompt({
+          edgeId: createdEdges[0].id,
+          ...(createdEdges.length > 1
+            ? { edgeIds: createdEdges.map((edge) => edge.id) }
+            : {}),
+          contacts: Array.from(promptContactsById.values()),
+        });
       }
 
-      showToast(
-        `Vínculo creado entre ${getContactFullName(fromContact)} y ${getContactFullName(toContact)}.`,
-        () => {
-          const restoredContacts = syncRelationsFromEdges(contactsRef.current, previousEdges);
-          setEdges(previousEdges);
-          setContacts(restoredContacts);
-          setPendingGenderPrompt(null);
-          persistGraphToCloud(restoredContacts, previousEdges, nextPositions);
-          setStatusMessage('Se deshizo el último vínculo.');
-        },
-      );
+      const toastMessage =
+        createdEdges.length === 1
+          ? `Vínculo creado entre ${getContactFullName(fromContact)} y ${getContactFullName(toContact)}.`
+          : createdEdges.length === 2 && additionalPartnerNames.length === 1
+            ? `Vínculos creados entre ${getContactFullName(fromContact)}, ${getContactFullName(toContact)} y ${additionalPartnerNames[0]}.`
+            : `Se crearon ${createdEdges.length} vínculos familiares.`;
+
+      showToast(toastMessage, () => {
+        const restoredContacts = syncRelationsFromEdges(contactsRef.current, previousEdges);
+        setEdges(previousEdges);
+        setContacts(restoredContacts);
+        setPositions(previousPositions);
+        setPendingGenderPrompt(null);
+        persistGraphToCloud(restoredContacts, previousEdges, previousPositions);
+        setStatusMessage(
+          createdEdges.length === 1
+            ? 'Se deshizo el último vínculo.'
+            : 'Se deshicieron los últimos vínculos.',
+        );
+      });
     },
     [
       contactsByIdRef,

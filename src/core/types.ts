@@ -53,6 +53,17 @@ export interface RelationshipEdge {
   origin?: EdgeOrigin;
 }
 
+export interface AdditionalEdgeInput {
+  fromId: string;
+  toId: string;
+  fromLabel: string;
+  toLabel: string;
+}
+
+export interface CreateEdgeOptions {
+  additionalEdges?: readonly AdditionalEdgeInput[];
+}
+
 export interface AmbiguousRelationItem {
   id: string;
   sourceContactId: string;

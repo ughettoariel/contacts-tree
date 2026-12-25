@@ -27,6 +27,103 @@ export interface FamilyLinkSuggestion {
   reason: string;
 }
 
+export interface CoParentPartnerCandidate {
+  partnerId: string;
+  partner: Contact;
+  parentId: string;
+  childId: string;
+  fromId: string;
+  toId: string;
+  fromLabel: string;
+  toLabel: string;
+}
+
+export function findEligibleCoParentPartners(
+  fromId: string,
+  toId: string,
+  relationKey: string,
+  contacts: readonly Contact[] | ReadonlyMap<string, Contact>,
+  edges: readonly RelationshipEdge[],
+): CoParentPartnerCandidate[] {
+  if (!fromId || !toId || fromId === toId) {
+    return [];
+  }
+
+  let parentId: string;
+  let childId: string;
+  if (isChildFromParentLabel(relationKey)) {
+    parentId = fromId;
+    childId = toId;
+  } else if (isParentFromChildLabel(relationKey)) {
+    parentId = toId;
+    childId = fromId;
+  } else {
+    return [];
+  }
+
+  const contactsById: ReadonlyMap<string, Contact> =
+    'get' in contacts ? contacts : new Map(contacts.map((contact) => [contact.id, contact]));
+  const parent = contactsById.get(parentId);
+  const child = contactsById.get(childId);
+  if (!parent || !child) {
+    return [];
+  }
+
+  const existingPairKeys = new Set<string>();
+  for (const edge of edges) {
+    if (edge.fromId !== edge.toId) {
+      existingPairKeys.add(makeFamilySuggestionPairKey(edge.fromId, edge.toId));
+    }
+  }
+
+  const seenPartnerIds = new Set<string>();
+  const candidates: CoParentPartnerCandidate[] = [];
+
+  for (const edge of edges) {
+    if (edge.fromId === edge.toId || isContradictoryFamilyEdge(edge)) {
+      continue;
+    }
+    if (!isPartnerLabel(edge.fromLabel) && !isPartnerLabel(edge.toLabel)) {
+      continue;
+    }
+
+    let partnerId: string | null = null;
+    if (edge.fromId === parentId) {
+      partnerId = edge.toId;
+    } else if (edge.toId === parentId) {
+      partnerId = edge.fromId;
+    }
+    if (!partnerId || partnerId === parentId || partnerId === childId) {
+      continue;
+    }
+    if (seenPartnerIds.has(partnerId)) {
+      continue;
+    }
+    if (existingPairKeys.has(makeFamilySuggestionPairKey(partnerId, childId))) {
+      continue;
+    }
+
+    const partner = contactsById.get(partnerId);
+    if (!partner) {
+      continue;
+    }
+
+    seenPartnerIds.add(partnerId);
+    candidates.push({
+      partnerId,
+      partner,
+      parentId,
+      childId,
+      fromId: partnerId,
+      toId: childId,
+      fromLabel: resolveGenderedFamilyLabel('child', child.gender),
+      toLabel: resolveGenderedFamilyLabel('parent', partner.gender),
+    });
+  }
+
+  return candidates;
+}
+
 interface PartnerLinkInfo {
   partnerId: string;
   isInformalPartner: boolean;

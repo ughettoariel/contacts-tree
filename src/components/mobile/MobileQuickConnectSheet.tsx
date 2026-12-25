@@ -1,12 +1,15 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import {
+  findEligibleCoParentPartners,
   getContactFullName,
   getInverseRelationKey,
   RELATION_CATALOG,
   type Contact,
+  type CreateEdgeOptions,
   type RelationshipEdge,
 } from '../../core';
 import { ContactAvatar } from '../ContactAvatar';
+import { CoParentCheckboxList } from '../CoParentCheckboxList';
 import { MobileBottomSheet } from '../MobileBottomSheet';
 
 const QUICK_CONNECT_PRESETS = RELATION_CATALOG.filter(
@@ -19,7 +22,13 @@ interface MobileQuickConnectSheetProps {
   allContacts: readonly Contact[];
   edges: readonly RelationshipEdge[];
   homonymLabelsById?: ReadonlyMap<string, string>;
-  onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
+  onCreateEdge: (
+    fromId: string,
+    toId: string,
+    fromLabel: string,
+    toLabel: string,
+    options?: CreateEdgeOptions,
+  ) => void;
   onClose: () => void;
 }
 
@@ -34,6 +43,13 @@ export function MobileQuickConnectSheet({
 }: MobileQuickConnectSheetProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
+  const [selectedPreset, setSelectedPreset] = useState<{
+    key: string;
+    defaultInverse: string;
+  } | null>(null);
+  const [uncheckedPartnerIds, setUncheckedPartnerIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [customFromLabel, setCustomFromLabel] = useState('');
   const [customToLabel, setCustomToLabel] = useState('');
@@ -46,6 +62,8 @@ export function MobileQuickConnectSheet({
     if (!isOpen) {
       setSearchQuery('');
       setSelectedTargetId(null);
+      setSelectedPreset(null);
+      setUncheckedPartnerIds(new Set());
       setShowCustomForm(false);
       setCustomFromLabel('');
       setCustomToLabel('');
@@ -101,6 +119,33 @@ export function MobileQuickConnectSheet({
     [allContacts, selectedTargetId],
   );
 
+  const selectedPresetCandidates = useMemo(() => {
+    if (!sourceContact || !selectedTarget || !selectedPreset) {
+      return [];
+    }
+    return findEligibleCoParentPartners(
+      sourceContact.id,
+      selectedTarget.id,
+      selectedPreset.key,
+      allContacts,
+      edges,
+    );
+  }, [allContacts, edges, selectedPreset, selectedTarget, sourceContact]);
+
+  const customCandidates = useMemo(() => {
+    const cleanedFrom = customFromLabel.trim();
+    if (!sourceContact || !selectedTarget || !showCustomForm || !cleanedFrom) {
+      return [];
+    }
+    return findEligibleCoParentPartners(
+      sourceContact.id,
+      selectedTarget.id,
+      cleanedFrom,
+      allContacts,
+      edges,
+    );
+  }, [allContacts, customFromLabel, edges, selectedTarget, showCustomForm, sourceContact]);
+
   if (!sourceContact) {
     return null;
   }
@@ -108,11 +153,67 @@ export function MobileQuickConnectSheet({
   const sourceFullName = getContactFullName(sourceContact);
   const sourceGivenName = sourceContact.givenName || sourceFullName;
 
+  function handleToggleCoParent(partnerId: string) {
+    setUncheckedPartnerIds((current) => {
+      const next = new Set(current);
+      if (next.has(partnerId)) {
+        next.delete(partnerId);
+      } else {
+        next.add(partnerId);
+      }
+      return next;
+    });
+  }
+
   function handleSelectPreset(fromLabel: string, toLabel: string) {
     if (!sourceContact || !selectedTarget) {
       return;
     }
+    const candidates = findEligibleCoParentPartners(
+      sourceContact.id,
+      selectedTarget.id,
+      fromLabel,
+      allContacts,
+      edges,
+    );
+    if (candidates.length > 0) {
+      setSelectedPreset({ key: fromLabel, defaultInverse: toLabel });
+      setUncheckedPartnerIds(new Set());
+      setShowCustomForm(false);
+      return;
+    }
     onCreateEdge(sourceContact.id, selectedTarget.id, fromLabel, toLabel);
+    onClose();
+  }
+
+  function handleConfirmSelectedPreset() {
+    if (!sourceContact || !selectedTarget || !selectedPreset) {
+      return;
+    }
+    const additionalEdges = selectedPresetCandidates
+      .filter((candidate) => !uncheckedPartnerIds.has(candidate.partnerId))
+      .map((candidate) => ({
+        fromId: candidate.fromId,
+        toId: candidate.toId,
+        fromLabel: candidate.fromLabel,
+        toLabel: candidate.toLabel,
+      }));
+    if (additionalEdges.length > 0) {
+      onCreateEdge(
+        sourceContact.id,
+        selectedTarget.id,
+        selectedPreset.key,
+        selectedPreset.defaultInverse,
+        { additionalEdges },
+      );
+    } else {
+      onCreateEdge(
+        sourceContact.id,
+        selectedTarget.id,
+        selectedPreset.key,
+        selectedPreset.defaultInverse,
+      );
+    }
     onClose();
   }
 
@@ -126,7 +227,21 @@ export function MobileQuickConnectSheet({
       return;
     }
     const cleanedTo = customToLabel.trim() || getInverseRelationKey(cleanedFrom);
-    onCreateEdge(sourceContact.id, selectedTarget.id, cleanedFrom, cleanedTo);
+    const additionalEdges = customCandidates
+      .filter((candidate) => !uncheckedPartnerIds.has(candidate.partnerId))
+      .map((candidate) => ({
+        fromId: candidate.fromId,
+        toId: candidate.toId,
+        fromLabel: candidate.fromLabel,
+        toLabel: candidate.toLabel,
+      }));
+    if (additionalEdges.length > 0) {
+      onCreateEdge(sourceContact.id, selectedTarget.id, cleanedFrom, cleanedTo, {
+        additionalEdges,
+      });
+    } else {
+      onCreateEdge(sourceContact.id, selectedTarget.id, cleanedFrom, cleanedTo);
+    }
     onClose();
   }
 
@@ -224,6 +339,8 @@ export function MobileQuickConnectSheet({
                 className="btn btn-compact"
                 onClick={() => {
                   setSelectedTargetId(null);
+                  setSelectedPreset(null);
+                  setUncheckedPartnerIds(new Set());
                   setShowCustomForm(false);
                 }}
               >
@@ -232,23 +349,53 @@ export function MobileQuickConnectSheet({
             </div>
 
             <div className="quick-connect-presets" role="group" aria-label="Tipo de vínculo">
-              {QUICK_CONNECT_PRESETS.map((preset) => (
-                <button
-                  key={preset.key}
-                  type="button"
-                  className="preset-btn quick-connect-preset-btn"
-                  onClick={() => handleSelectPreset(preset.key, preset.defaultInverse)}
-                >
-                  {preset.label}
-                </button>
-              ))}
+              {QUICK_CONNECT_PRESETS.map((preset) => {
+                const isSelected = selectedPreset?.key === preset.key;
+                return (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    className={
+                      isSelected
+                        ? 'preset-btn quick-connect-preset-btn is-selected'
+                        : 'preset-btn quick-connect-preset-btn'
+                    }
+                    aria-pressed={selectedPreset ? isSelected : undefined}
+                    onClick={() => handleSelectPreset(preset.key, preset.defaultInverse)}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
             </div>
+
+            {selectedPreset ? (
+              <div className="coparent-confirm-box">
+                <CoParentCheckboxList
+                  candidates={selectedPresetCandidates}
+                  uncheckedPartnerIds={uncheckedPartnerIds}
+                  homonymLabelsById={homonymLabelsById}
+                  onTogglePartner={handleToggleCoParent}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-full"
+                  onClick={handleConfirmSelectedPreset}
+                >
+                  Crear vínculo
+                </button>
+              </div>
+            ) : null}
 
             <button
               type="button"
               className="btn btn-quiet btn-full quick-connect-custom-toggle"
               aria-expanded={showCustomForm}
-              onClick={() => setShowCustomForm((open) => !open)}
+              onClick={() => {
+                setShowCustomForm((open) => !open);
+                setSelectedPreset(null);
+                setUncheckedPartnerIds(new Set());
+              }}
             >
               {showCustomForm ? 'Ocultar etiqueta personalizada' : '+ Etiqueta personalizada'}
             </button>
@@ -282,6 +429,12 @@ export function MobileQuickConnectSheet({
                     placeholder="Ej. Socio, Vecino, Ahijado"
                   />
                 </div>
+                <CoParentCheckboxList
+                  candidates={customCandidates}
+                  uncheckedPartnerIds={uncheckedPartnerIds}
+                  homonymLabelsById={homonymLabelsById}
+                  onTogglePartner={handleToggleCoParent}
+                />
                 <button type="submit" className="btn btn-primary btn-full">
                   Crear vínculo
                 </button>

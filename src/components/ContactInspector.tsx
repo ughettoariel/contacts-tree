@@ -4,6 +4,7 @@ import {
   getContactFullName,
   type AmbiguousRelationItem,
   type Contact,
+  type CreateEdgeOptions,
   type PendingContactDiff,
   type RelationshipEdge,
 } from '../core';
@@ -29,7 +30,13 @@ interface ContactInspectorProps {
   isUploadingPhoto?: boolean;
   embeddedInSheet?: boolean;
   onSelectContact: (contactId: string) => void;
-  onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
+  onCreateEdge: (
+    fromId: string,
+    toId: string,
+    fromLabel: string,
+    toLabel: string,
+    options?: CreateEdgeOptions,
+  ) => void;
   onDeleteEdge: (edgeId: string) => void;
   onEditEdge: (edgeId: string) => void;
   onUpdateContact: (contactId: string, updated: Contact) => void;
