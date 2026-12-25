@@ -234,18 +234,18 @@ describe('Canvas multi-select batch relation assignment end-to-end', () => {
     fireEvent.click(sofiaBtn, { metaKey: true });
     fireEvent.click(lucasBtn, { ctrlKey: true });
 
-    expect(screen.getByText('3 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('3 contactos seleccionados')).toBeInTheDocument();
     const assignBtn = screen.getByRole('button', { name: 'Asignar vínculo' });
     fireEvent.click(assignBtn);
 
     // Popover opens without clearing multi-selection
     expect(screen.getByRole('dialog', { name: 'Asignar vínculo en lote' })).toBeInTheDocument();
-    expect(screen.getByText('3 seleccionadas')).toBeInTheDocument();
+    expect(screen.getAllByText('3 contactos seleccionados').length).toBeGreaterThanOrEqual(1);
 
     // Escape closes the popover without clearing multi-selection
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Asignar vínculo en lote' })).not.toBeInTheDocument();
-    expect(screen.getByText('3 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('3 contactos seleccionados')).toBeInTheDocument();
 
     // Reopen popover, pick Juan Pérez as Padre (Ana García is checked by default)
     fireEvent.click(assignBtn);

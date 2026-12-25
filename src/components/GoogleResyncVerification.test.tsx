@@ -308,12 +308,12 @@ describe('Safe Google Contacts resync verification edge cases', () => {
     // Open and dismiss via Escape key.
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar desde Google' }));
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Tenés cambios sin guardar en Google' }),
+      screen.getByRole('heading', { level: 2, name: 'Tenés cambios sin guardar en Google' }),
     ).toBeInTheDocument();
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(
-      screen.queryByRole('heading', { level: 1, name: 'Tenés cambios sin guardar en Google' }),
+      screen.queryByRole('heading', { level: 2, name: 'Tenés cambios sin guardar en Google' }),
     ).not.toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
 
@@ -321,7 +321,7 @@ describe('Safe Google Contacts resync verification edge cases', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar desde Google' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar diálogo de actualización' }));
     expect(
-      screen.queryByRole('heading', { level: 1, name: 'Tenés cambios sin guardar en Google' }),
+      screen.queryByRole('heading', { level: 2, name: 'Tenés cambios sin guardar en Google' }),
     ).not.toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -402,7 +402,7 @@ describe('Safe Google Contacts resync verification edge cases', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Actualizar desde Google' }));
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Tenés cambios sin guardar en Google' }),
+      screen.getByRole('heading', { level: 2, name: 'Tenés cambios sin guardar en Google' }),
     ).toBeInTheDocument();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });

@@ -162,3 +162,21 @@
 .tray-item.is-pending {
   border-color: #d97706;
 }
+
+.tray-empty-search {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.tray-empty-search-copy {
+  margin: 0;
+}
+
+.tray-empty-search-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}

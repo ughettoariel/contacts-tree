@@ -58,10 +58,26 @@
   line-height: 1.35;
 }
 
+.inspector-ambiguity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .inspector-ambiguity-title {
   margin: 0;
   font-weight: 700;
   color: #92400e;
+}
+
+.inspector-ambiguity-resolve-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .inspector-ambiguity-list {
@@ -118,6 +134,16 @@
   position: absolute;
   inset: auto 0 0;
   border-block-end: 3px solid var(--accent);
+}
+
+.inspector-tab-dirty-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d97706;
+  margin-inline-start: 5px;
+  vertical-align: middle;
 }
 
 .inspector-panel-body {

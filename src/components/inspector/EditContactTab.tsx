@@ -24,6 +24,7 @@ interface EditContactTabProps {
   fieldIdPrefix: string;
   selectedContact: Contact;
   onUpdateContact: (contactId: string, updated: Contact) => void;
+  onDirtyChange?: (isDirty: boolean) => void;
 }
 
 function createDraftFromContact(contact: Contact): ContactDraft {
@@ -45,6 +46,7 @@ export function EditContactTab({
   fieldIdPrefix,
   selectedContact,
   onUpdateContact,
+  onDirtyChange,
 }: EditContactTabProps) {
   const [draft, setDraft] = useState<ContactDraft>(() => createDraftFromContact(selectedContact));
 
@@ -86,6 +88,28 @@ export function EditContactTab({
     selectedPrimaryEmail,
     selectedNotes,
   ]);
+
+  const isDirty =
+    draft.givenName !== selectedGivenName ||
+    draft.familyName !== selectedFamilyName ||
+    draft.nickname !== selectedNickname ||
+    draft.gender !== selectedGender ||
+    draft.organizationName !== selectedOrganizationName ||
+    draft.jobTitle !== selectedJobTitle ||
+    draft.birthday !== selectedBirthday ||
+    draft.phone !== selectedPrimaryPhone ||
+    draft.email !== selectedPrimaryEmail ||
+    draft.notes !== selectedNotes;
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [isDirty, onDirtyChange]);
+
+  const extraPhonesCount = Math.max(0, selectedContact.phones.length - 1);
+  const extraEmailsCount = Math.max(0, selectedContact.emails.length - 1);
 
   function handleEditSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -248,6 +272,13 @@ export function EditContactTab({
               setDraft((current) => ({ ...current, phone: event.target.value }))
             }
           />
+          {extraPhonesCount > 0 ? (
+            <p className="field-hint">
+              +{extraPhonesCount}{' '}
+              {extraPhonesCount === 1 ? 'teléfono adicional' : 'teléfonos adicionales'} (se
+              conservan al guardar).
+            </p>
+          ) : null}
         </div>
 
         <div className="form-field">
@@ -268,6 +299,13 @@ export function EditContactTab({
               setDraft((current) => ({ ...current, email: event.target.value }))
             }
           />
+          {extraEmailsCount > 0 ? (
+            <p className="field-hint">
+              +{extraEmailsCount}{' '}
+              {extraEmailsCount === 1 ? 'correo adicional' : 'correos adicionales'} (se conservan al
+              guardar).
+            </p>
+          ) : null}
         </div>
 
         <div className="form-field">
@@ -302,12 +340,13 @@ export function EditContactTab({
         </div>
 
         <div className="form-actions-row">
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary" disabled={!isDirty}>
             Guardar cambios
           </button>
           <button
             type="button"
             className="btn"
+            disabled={!isDirty}
             onClick={() => setDraft(createDraftFromContact(selectedContact))}
           >
             Restaurar

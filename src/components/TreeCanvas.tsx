@@ -277,7 +277,7 @@ export const TreeCanvas = memo(function TreeCanvas({
         <div className="canvas-selection-bar" role="status" aria-live="polite">
           <span className="canvas-selection-dot" aria-hidden="true" />
           <span className="canvas-selection-count">
-            {interaction.multiSelectedIds.size} seleccionadas
+            {interaction.multiSelectedIds.size} contactos seleccionados
           </span>
           {onCreateBatchEdges ? (
             <button

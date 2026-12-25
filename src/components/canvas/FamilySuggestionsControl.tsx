@@ -152,7 +152,7 @@ export function FamilySuggestionsControl({
           className={`canvas-suggestions-dot ${ambiguousCount > 0 ? 'is-warning' : ''}`}
           aria-hidden="true"
         />
-        <span>{badgeLabel}</span>
+        <span className="canvas-suggestions-trigger-label">{badgeLabel}</span>
       </button>
 
       {effectiveOpen ? (

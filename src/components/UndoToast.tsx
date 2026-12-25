@@ -32,6 +32,10 @@ export function UndoToast({ toast, onDismiss }: UndoToastProps) {
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const [isPaused, setIsPaused] = useState(false);
 
+  const supportsAriaNotify =
+    typeof document !== 'undefined' &&
+    typeof (document as Document & { ariaNotify?: unknown }).ariaNotify === 'function';
+
   const handleManualDismiss = useCallback(() => {
     setIsPaused(false);
     const wasFocusedInside = Boolean(
@@ -121,7 +125,13 @@ export function UndoToast({ toast, onDismiss }: UndoToastProps) {
   }, [handleManualDismiss, toast]);
 
   return (
-    <div role="region" aria-label="Notificaciones" className="toast-region">
+    <div
+      role="region"
+      aria-label="Notificaciones"
+      className="toast-region"
+      aria-live={!supportsAriaNotify ? 'polite' : undefined}
+      aria-atomic={!supportsAriaNotify ? true : undefined}
+    >
       {toast ? (
         <div
           ref={toastRef}
@@ -137,7 +147,12 @@ export function UndoToast({ toast, onDismiss }: UndoToastProps) {
             }
           }}
         >
-          <span className="undo-toast-message">{toast.message}</span>
+          <span
+            className="undo-toast-message"
+            role={!supportsAriaNotify ? 'status' : undefined}
+          >
+            {toast.message}
+          </span>
           <div className="undo-toast-actions">
             {toast.onUndo ? (
               <button

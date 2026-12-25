@@ -270,6 +270,8 @@ export function DesktopWorkspaceView({
         onOpenExtensionCapture={onOpenExtensionCapture}
         onRemoveSocialLink={onRemoveSocialLink}
         onOpenSocialImporter={onOpenSocialImporter}
+        onResolveAmbiguousRelation={onResolveAmbiguousRelation}
+        onDismissAmbiguousRelation={onDismissAmbiguousRelation}
         onReportError={onReportError}
       />
     </div>

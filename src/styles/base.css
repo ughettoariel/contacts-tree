@@ -205,14 +205,23 @@ textarea {
 }
 
 .pending-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid #fcd34d;
   background: #fef3c7;
   color: #92400e;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
 .topbar-controls {
   margin-left: auto;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
@@ -222,8 +231,80 @@ textarea {
 .topbar-group {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px;
+  min-width: 0;
+}
+
+.topbar-controls .btn {
+  white-space: nowrap;
+}
+
+.topbar-more-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.topbar-more-btn {
+  gap: 4px;
+}
+
+.topbar-more-caret {
+  font-size: 0.72rem;
+  line-height: 1;
+}
+
+.topbar-more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+  min-inline-size: 184px;
+  padding: 5px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.topbar-more-item {
+  width: 100%;
+  min-block-size: 36px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms var(--ease), color 120ms var(--ease);
+}
+
+.topbar-more-item:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.topbar-more-item.is-danger {
+  color: var(--danger);
+}
+
+.topbar-more-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.topbar-more-sep {
+  margin: 4px 6px;
+  border: 0;
+  border-top: 1px solid var(--border);
 }
 
 .topbar-divider {
@@ -758,5 +839,13 @@ textarea {
   .btn-icon-close:hover {
     background: var(--bg-subtle);
     color: var(--text-primary);
+  }
+
+  .topbar-more-item:hover:not(:disabled) {
+    background: var(--bg-subtle);
+  }
+
+  .topbar-more-item.is-danger:hover:not(:disabled) {
+    background: var(--danger-tint);
   }
 }

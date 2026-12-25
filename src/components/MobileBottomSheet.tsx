@@ -41,6 +41,7 @@ export function MobileBottomSheet({
   children,
 }: MobileBottomSheetProps) {
   const titleId = useId();
+  const layerRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -62,6 +63,22 @@ export function MobileBottomSheet({
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
+    const inertedSiblings: HTMLElement[] = [];
+    const layer = layerRef.current;
+    const parent = layer?.parentElement;
+    if (parent && layer) {
+      for (const child of Array.from(parent.children)) {
+        if (child === layer || !(child instanceof HTMLElement)) {
+          continue;
+        }
+        if (!child.hasAttribute('inert')) {
+          child.setAttribute('inert', '');
+          child.inert = true;
+          inertedSiblings.push(child);
+        }
+      }
+    }
+
     const focusTimer = window.requestAnimationFrame(() => {
       sheetRef.current?.focus();
     });
@@ -77,6 +94,10 @@ export function MobileBottomSheet({
     return () => {
       window.cancelAnimationFrame(focusTimer);
       document.removeEventListener('keydown', handleKeyDown);
+      for (const sibling of inertedSiblings) {
+        sibling.removeAttribute('inert');
+        sibling.inert = false;
+      }
       if (previousFocusRef.current?.isConnected) {
         previousFocusRef.current.focus();
       }
@@ -224,7 +245,7 @@ export function MobileBottomSheet({
     dragOffsetY > 0 ? Math.max(0.12, Number((1 - dragOffsetY / 420).toFixed(2))) : undefined;
 
   return (
-    <div className="mobile-sheet-layer">
+    <div ref={layerRef} className="mobile-sheet-layer">
       <div
         className={`mobile-sheet-backdrop ${isDragging ? 'is-dragging' : ''}`}
         aria-hidden="true"

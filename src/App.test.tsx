@@ -125,11 +125,13 @@ describe('App account connection flows without demo data', () => {
     expect(screen.queryByText('Tomás Herrera')).not.toBeInTheDocument();
 
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    fireEvent.click(screen.getByRole('button', { name: 'Exportar .vcf' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Más' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Exportar .vcf' }));
     expect(screen.getByText(/13 tarjetas en formato \.vcf|13 contactos a contacts-tree\.vcf/)).toBeInTheDocument();
     clickSpy.mockRestore();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Desconectar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Más' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Desconectar' }));
     expect(screen.getByRole('heading', { level: 2, name: 'Conectá tus cuentas' })).toBeInTheDocument();
   });
 
@@ -236,7 +238,8 @@ describe('App account connection flows without demo data', () => {
       expect(savedDoc?.contacts).toHaveLength(2);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Desconectar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Más' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Desconectar' }));
     await waitFor(() => {
       expect(signOut).toHaveBeenCalledTimes(1);
     });
@@ -446,7 +449,8 @@ describe('App account connection flows without demo data', () => {
     );
 
     // Disconnecting clears both Firebase Auth and the in-memory Google OAuth token.
-    fireEvent.click(screen.getByRole('button', { name: 'Desconectar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Más' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Desconectar' }));
     await waitFor(() => {
       expect(signOut).toHaveBeenCalledTimes(1);
     });

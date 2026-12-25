@@ -198,9 +198,9 @@ export function SocialImportDialog({
       <div className="social-dialog-shell">
         <header className="social-dialog-header">
           <div>
-            <h1 id={titleId} className="social-dialog-title">
+            <h2 id={titleId} className="social-dialog-title">
               Redes sociales y cola de coincidencias
-            </h1>
+            </h2>
             <p className="muted-text">
               Importá exportaciones oficiales en tu navegador o consultá perfiles públicos de GitHub
               y Bluesky. Ningún contacto se modifica automáticamente.
@@ -208,11 +208,11 @@ export function SocialImportDialog({
           </div>
           <button
             type="button"
-            className="btn btn-compact"
+            className="btn-icon-close"
             aria-label="Cerrar diálogo de redes sociales"
             onClick={handleRequestClose}
           >
-            Cerrar
+            ×
           </button>
         </header>
 

@@ -299,6 +299,30 @@ export const AgendaTray = memo(function AgendaTray({
             })}
           </ul>
         )
+      ) : searchQuery.trim().length > 0 ? (
+        <div className="empty-state tray-empty-search">
+          <p className="tray-empty-search-copy">
+            No encontramos contactos para "{searchQuery.trim()}".
+          </p>
+          <div className="tray-empty-search-actions">
+            <button
+              type="button"
+              className="btn btn-compact"
+              onClick={() => onSearchQueryChange('')}
+            >
+              Limpiar búsqueda
+            </button>
+            {trayFilter !== 'all' ? (
+              <button
+                type="button"
+                className="btn btn-compact btn-primary"
+                onClick={() => onTrayFilterChange('all')}
+              >
+                Buscar en Todos
+              </button>
+            ) : null}
+          </div>
+        </div>
       ) : (
         <p className="empty-state">No hay contactos en este filtro.</p>
       )}

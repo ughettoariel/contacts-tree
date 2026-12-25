@@ -345,6 +345,8 @@ export function MobileWorkspaceView({
           onOpenExtensionCapture={onMobileOpenExtensionCapture}
           onRemoveSocialLink={onRemoveSocialLink}
           onOpenSocialImporter={onMobileOpenSocialImporter}
+          onResolveAmbiguousRelation={onResolveAmbiguousRelation}
+          onDismissAmbiguousRelation={onDismissAmbiguousRelation}
           onReportError={onReportError}
         />
       </MobileBottomSheet>
@@ -421,7 +423,7 @@ export function MobileWorkspaceView({
         agendaBadgeCount={unlinkedCount}
         selectedContactHasPending={Boolean(selectedContactPendingDiff)}
         actionsBadgeCount={mobileActionsBadgeCount}
-        actionsLabel={activeSource === 'google' ? 'Sincronizar' : 'Acciones'}
+        actionsLabel="Acciones"
         onSelectTab={handleSelectMobileTab}
       />
     </div>

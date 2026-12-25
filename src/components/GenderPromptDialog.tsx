@@ -171,9 +171,9 @@ export function GenderPromptDialog({ prompt, onApply, onDismiss }: GenderPromptD
       <div className="gender-dialog-shell">
         <header className="gender-dialog-header">
           <div>
-            <h1 id={titleId} className="gender-dialog-title">
+            <h2 id={titleId} className="gender-dialog-title">
               Definir género para vínculos familiares
-            </h1>
+            </h2>
             <p className="muted-text">
               Te lo preguntamos una sola vez para usar Hijo/Hija, Padre/Madre, Hermano/Hermana y
               Cuñado/Cuñada.

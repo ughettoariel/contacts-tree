@@ -54,6 +54,8 @@ interface ContactInspectorProps {
   onOpenExtensionCapture?: () => void;
   onRemoveSocialLink: (contactId: string, link: VerifiedSocialLink) => void;
   onOpenSocialImporter: (initialTab?: 'exports' | 'lookup') => void;
+  onResolveAmbiguousRelation?: (item: AmbiguousRelationItem, candidateContactId: string) => void;
+  onDismissAmbiguousRelation?: (itemId: string) => void;
   onReportError: (message: string) => void;
 }
 
@@ -97,9 +99,12 @@ export const ContactInspector = memo(function ContactInspector({
   onOpenExtensionCapture,
   onRemoveSocialLink,
   onOpenSocialImporter,
+  onResolveAmbiguousRelation,
+  onDismissAmbiguousRelation,
   onReportError,
 }: ContactInspectorProps) {
   const [activeTab, setActiveTab] = useState<InspectorTab>('connections');
+  const [isEditDirty, setIsEditDirty] = useState(false);
   const tabButtonRefs = useRef<Record<InspectorTab, HTMLButtonElement | null>>({
     connections: null,
     edit: null,
@@ -160,6 +165,8 @@ export const ContactInspector = memo(function ContactInspector({
         pendingDiff={pendingDiff}
         ambiguousRelations={contactAmbiguousRelations}
         allContactsById={allContactsById}
+        onResolveAmbiguousRelation={onResolveAmbiguousRelation}
+        onDismissAmbiguousRelation={onDismissAmbiguousRelation}
       />
 
       <div className="inspector-tabs" role="tablist" aria-label="Secciones de la ficha">
@@ -182,6 +189,12 @@ export const ContactInspector = memo(function ContactInspector({
               onKeyDown={(event) => handleTabKeyDown(event, index)}
             >
               {tab.label}
+              {tab.id === 'edit' && isEditDirty ? (
+                <>
+                  <span className="inspector-tab-dirty-dot" aria-hidden="true" />
+                  <span className="visually-hidden"> (cambios sin guardar)</span>
+                </>
+              ) : null}
             </button>
           );
         })}
@@ -222,6 +235,7 @@ export const ContactInspector = memo(function ContactInspector({
           fieldIdPrefix={fieldIdPrefix}
           selectedContact={selectedContact}
           onUpdateContact={onUpdateContact}
+          onDirtyChange={setIsEditDirty}
         />
       </div>
 

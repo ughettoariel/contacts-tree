@@ -128,43 +128,43 @@ describe('Canvas multi-card selection and group drag', () => {
 
     // Initial single selection is Martín Ríos
     expect(martinShell).toHaveClass('is-selected');
-    expect(screen.queryByText(/seleccionadas/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/contactos seleccionados/i)).not.toBeInTheDocument();
 
     // Cmd+Click Sofía adds both Martín and Sofía to multi-selection
     fireEvent.click(sofiaBtn, { metaKey: true });
-    expect(screen.getByText('2 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('2 contactos seleccionados')).toBeInTheDocument();
     expect(martinShell).toHaveClass('is-multi-selected');
     expect(sofiaShell).toHaveClass('is-multi-selected');
 
     // Ctrl+Click Mateo adds Mateo -> 3 seleccionadas
     fireEvent.click(mateoBtn, { ctrlKey: true });
-    expect(screen.getByText('3 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('3 contactos seleccionados')).toBeInTheDocument();
     expect(mateoShell).toHaveClass('is-multi-selected');
 
     // Cmd+Click Sofía removes Sofía -> back to 2 seleccionadas
     fireEvent.click(sofiaBtn, { metaKey: true });
-    expect(screen.getByText('2 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('2 contactos seleccionados')).toBeInTheDocument();
     expect(sofiaShell).not.toHaveClass('is-multi-selected');
 
     // Clicking Limpiar clears multi-selection
     fireEvent.click(screen.getByRole('button', { name: 'Limpiar' }));
-    expect(screen.queryByText(/seleccionadas/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/contactos seleccionados/i)).not.toBeInTheDocument();
     expect(martinShell).not.toHaveClass('is-multi-selected');
     expect(mateoShell).not.toHaveClass('is-multi-selected');
 
     // Re-select 2 cards and clear with Escape
     fireEvent.click(martinBtn);
     fireEvent.click(sofiaBtn, { metaKey: true });
-    expect(screen.getByText('2 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('2 contactos seleccionados')).toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByText(/seleccionadas/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/contactos seleccionados/i)).not.toBeInTheDocument();
 
     // Re-select 2 cards (Sofía is currently selected, so Ctrl+Click Martín) and clear by clicking empty canvas background
     fireEvent.click(martinBtn, { ctrlKey: true });
-    expect(screen.getByText('2 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('2 contactos seleccionados')).toBeInTheDocument();
     dispatchPointer(viewport, 'pointerdown', { pointerId: 10, clientX: 20, clientY: 20 });
     dispatchPointer(viewport, 'pointerup', { pointerId: 10, clientX: 20, clientY: 20 });
-    expect(screen.queryByText(/seleccionadas/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/contactos seleccionados/i)).not.toBeInTheDocument();
 
     // Normal click selects single card and connection port '+' still works
     fireEvent.click(mateoBtn);
@@ -230,7 +230,7 @@ describe('Canvas multi-card selection and group drag', () => {
     });
 
     expect(screen.queryByTestId('canvas-marquee-box')).not.toBeInTheDocument();
-    expect(screen.getByText('2 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('2 contactos seleccionados')).toBeInTheDocument();
     expect(martinShell).toHaveClass('is-multi-selected');
     expect(sofiaShell).toHaveClass('is-multi-selected');
     expect(mateoShell).not.toHaveClass('is-multi-selected');
@@ -255,7 +255,7 @@ describe('Canvas multi-card selection and group drag', () => {
     const transformAfterPan = readWorldTransform(world);
     expect(transformAfterPan.x).toBe(transformBefore.x + 70);
     expect(transformAfterPan.y).toBe(transformBefore.y + 55);
-    expect(screen.getByText('2 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('2 contactos seleccionados')).toBeInTheDocument();
   });
 
   it('drags all multi-selected cards together preserving relative offsets, persists to cloud, and restores with a single Undo', async () => {
@@ -271,7 +271,7 @@ describe('Canvas multi-card selection and group drag', () => {
     // Select Martín, Sofía, and Mateo
     fireEvent.click(sofiaBtn, { metaKey: true });
     fireEvent.click(mateoBtn, { metaKey: true });
-    expect(screen.getByText('3 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('3 contactos seleccionados')).toBeInTheDocument();
 
     const initialMartin = readNodePosition(martinShell);
     const initialSofia = readNodePosition(sofiaShell);
@@ -306,7 +306,7 @@ describe('Canvas multi-card selection and group drag', () => {
     });
 
     // Multi-selection remains active after group drag
-    expect(screen.getByText('3 seleccionadas')).toBeInTheDocument();
+    expect(screen.getByText('3 contactos seleccionados')).toBeInTheDocument();
 
     // Updated positions are persisted to cloud storage
     await waitFor(async () => {

@@ -41,6 +41,7 @@ export interface AppProps {
 export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }: AppProps = {}) {
   const graph = useContactsGraphState(cloudOptions);
   const vcardInputRef = useRef<HTMLInputElement | null>(null);
+  const [isDisconnectConfirmOpen, setIsDisconnectConfirmOpen] = useState(false);
   const [dismissedSuggestionPairKeys, setDismissedSuggestionPairKeys] = useState<Set<string>>(() =>
     loadDismissedFamilySuggestions(),
   );
@@ -305,6 +306,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
   }
 
   function handleDisconnect() {
+    setIsDisconnectConfirmOpen(false);
     googleSync.signOutGoogleSession();
     if (graph.cloud.user) {
       void graph.cloud.signOut();
@@ -317,6 +319,14 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     graphHistory.dismissGenderPrompt();
     workspace.setMobileTab('map');
     graph.setStatusMessage('Cuenta desconectada.');
+  }
+
+  function handleRequestDisconnect() {
+    if (graph.activeSource === 'google' && googleSync.pendingDiffs.length > 0) {
+      setIsDisconnectConfirmOpen(true);
+      return;
+    }
+    handleDisconnect();
   }
 
   const sharedWorkspaceProps = {
@@ -443,7 +453,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         onOpenExtensionModal={socialAndExtension.handleOpenExtensionModal}
         onTriggerVCardImport={() => vcardInputRef.current?.click()}
         onExportVCard={googleSync.handleExportVCard}
-        onDisconnect={handleDisconnect}
+        onDisconnect={handleRequestDisconnect}
         onDismissSyncWarning={() => googleSync.setGoogleSyncWarning('')}
         onDismissError={() => {
           graph.setErrorMessage('');
@@ -506,7 +516,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
           onOpenExtensionModal={socialAndExtension.handleOpenExtensionModal}
           onImportVCard={() => vcardInputRef.current?.click()}
           onExportVCard={googleSync.handleExportVCard}
-          onDisconnect={handleDisconnect}
+          onDisconnect={handleRequestDisconnect}
         />
       ) : (
         <DesktopWorkspaceView
@@ -536,11 +546,14 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         pendingSocialSuggestions={socialAndExtension.pendingSocialSuggestions}
         pendingGenderPrompt={graphHistory.pendingGenderPrompt}
         isResyncConfirmOpen={googleSync.isResyncConfirmOpen}
+        isDisconnectConfirmOpen={isDisconnectConfirmOpen}
         pendingDiffsCount={googleSync.pendingDiffs.length}
         isResyncBusy={googleSync.isConnectingGoogle || googleSync.isPushingGoogle}
         toast={graphHistory.toast}
         statusMessage={graph.statusMessage}
         onCancelResyncConfirm={googleSync.handleCancelResyncConfirm}
+        onCancelDisconnectConfirm={() => setIsDisconnectConfirmOpen(false)}
+        onConfirmDisconnect={handleDisconnect}
         onConfirmPushThenResync={() => {
           void googleSync.handleConfirmPushThenResync();
         }}
