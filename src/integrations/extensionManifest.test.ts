@@ -39,7 +39,7 @@ const ALLOWED_HOSTS = new Set([
   'https://www.facebook.com/*',
   'https://facebook.com/*',
   'https://m.facebook.com/*',
-  'https://contacts-tree.vercel.app/*',
+  'https://contacts-tree-ughetto.web.app/*',
   'http://localhost:5173/*',
   'http://127.0.0.1:5173/*',
 ]);
@@ -92,7 +92,7 @@ describe('extension/manifest.json permission and Manifest V3 validation', () => 
         'https://www.linkedin.com/*',
         'https://x.com/*',
         'https://www.facebook.com/*',
-        'https://contacts-tree.vercel.app/*',
+        'https://contacts-tree-ughetto.web.app/*',
         'http://localhost:5173/*',
         'http://127.0.0.1:5173/*',
       ]),
@@ -139,7 +139,13 @@ describe('extension/manifest.json permission and Manifest V3 validation', () => 
     expect(appBridgeSource).toContain('window.location.origin');
     expect(popupHtml).toContain('lang="es"');
     expect(popupHtml).toContain('Capturar perfil');
+    expect(popupHtml).toContain('Iniciar captura masiva');
     expect(popupHtml).toContain('Enviar a Contacts Tree');
+    expect(popupHtml).toContain('https://contacts-tree-ughetto.web.app');
+    expect(popupHtml).not.toContain('contacts-tree.vercel.app');
+    expect(popupSource).not.toContain('contacts-tree.vercel.app');
+    expect(appBridgeSource).not.toContain('contacts-tree.vercel.app');
+    expect(extensionReadme).not.toContain('contacts-tree.vercel.app');
     expect(extensionReadme).toContain('chrome://extensions');
     expect(extensionReadme).toContain('brave://extensions');
     expect(extensionReadme).toContain('arc://extensions');

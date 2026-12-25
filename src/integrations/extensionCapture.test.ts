@@ -2,13 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { encodeBytesToBase64, PHOTO_MAX_BYTES } from '../adapters';
 import { createSampleGraphFixture } from '../test/fixtures';
 import {
+  EXTENSION_BULK_CAPTURE_MESSAGE_TYPE,
   EXTENSION_CAPTURE_MESSAGE_SOURCE,
   EXTENSION_CAPTURE_MESSAGE_TYPE,
   EXTENSION_CAPTURE_VERSION,
+  matchBulkCapturedProfiles,
   mergeVerifiedSocialLink,
+  parseCapturedExtensionJson,
   parseCapturedProfileJson,
+  parseExtensionBulkCaptureMessageEvent,
   parseExtensionCaptureMessageEvent,
   rankContactsForCapturedProfile,
+  validateCapturedBulkPayload,
   validateCapturedProfilePayload,
 } from './extensionCapture';
 
@@ -85,18 +90,18 @@ describe('extensionCapture boundary validation and security', () => {
         source: window,
         data: validEnvelope,
       },
-      'https://contacts-tree.vercel.app',
+      'https://contacts-tree-ughetto.web.app',
       window,
     );
     expect(crossOriginResult).toBeNull();
 
     const wrongSourceResult = parseExtensionCaptureMessageEvent(
       {
-        origin: 'https://contacts-tree.vercel.app',
+        origin: 'https://contacts-tree-ughetto.web.app',
         source: {} as MessageEventSource,
         data: validEnvelope,
       },
-      'https://contacts-tree.vercel.app',
+      'https://contacts-tree-ughetto.web.app',
       window,
     );
     expect(wrongSourceResult).toBeNull();
@@ -114,11 +119,11 @@ describe('extensionCapture boundary validation and security', () => {
 
     const accepted = parseExtensionCaptureMessageEvent(
       {
-        origin: 'https://contacts-tree.vercel.app',
+        origin: 'https://contacts-tree-ughetto.web.app',
         source: window,
         data: validEnvelope,
       },
-      'https://contacts-tree.vercel.app',
+      'https://contacts-tree-ughetto.web.app',
       window,
     );
     expect(accepted).not.toBeNull();
@@ -229,5 +234,88 @@ describe('extensionCapture boundary validation and security', () => {
     const secondMerge = mergeVerifiedSocialLink(firstMerge, ranked[0].contact.id, capture);
     expect(secondMerge[ranked[0].contact.id]).toHaveLength(1);
     expect(secondMerge[ranked[0].contact.id][0]?.url).toBe('https://www.instagram.com/sofiamendez/');
+  });
+
+  it('validates bulk capture batches, rejects external CDN URL fields, and matches via src/social/matcher.ts', () => {
+    const rawBatch = {
+      type: EXTENSION_BULK_CAPTURE_MESSAGE_TYPE,
+      version: EXTENSION_CAPTURE_VERSION,
+      platform: 'instagram',
+      listKind: 'following',
+      sourceUrl: 'https://www.instagram.com/ariel/following/',
+      capturedAt: '2026-12-25T18:00:00.000Z',
+      profiles: [
+        {
+          platform: 'instagram',
+          displayName: 'Sofia Mendez',
+          handle: 'sofiamendez',
+          profileUrl: 'https://www.instagram.com/sofiamendez/?hl=es',
+          photo: {
+            dataUrl: VALID_JPEG_DATA_URL,
+            mimeType: 'image/jpeg',
+            width: 512,
+            height: 512,
+            byteLength: VALID_JPEG_BYTES.byteLength,
+          },
+        },
+        {
+          platform: 'instagram',
+          displayName: 'Persona Desconocida',
+          handle: 'no_esta_en_agenda',
+          profileUrl: 'https://www.instagram.com/no_esta_en_agenda/',
+          photo: null,
+        },
+      ],
+    };
+
+    const validated = validateCapturedBulkPayload(rawBatch);
+    expect(validated.profiles).toHaveLength(2);
+    expect(validated.profiles[0]?.profileUrl).toBe('https://www.instagram.com/sofiamendez/');
+
+    const parsedJson = parseCapturedExtensionJson(JSON.stringify(rawBatch));
+    expect(parsedJson.kind).toBe('bulk');
+
+    const acceptedEvent = parseExtensionBulkCaptureMessageEvent(
+      {
+        origin: 'https://contacts-tree-ughetto.web.app',
+        source: window,
+        data: {
+          source: EXTENSION_CAPTURE_MESSAGE_SOURCE,
+          type: EXTENSION_BULK_CAPTURE_MESSAGE_TYPE,
+          version: EXTENSION_CAPTURE_VERSION,
+          payload: rawBatch,
+        },
+      },
+      'https://contacts-tree-ughetto.web.app',
+      window,
+    );
+    expect(acceptedEvent?.profiles).toHaveLength(2);
+
+    expect(() =>
+      validateCapturedBulkPayload({
+        ...rawBatch,
+        photoUrl: 'https://scontent.cdninstagram.com/v/leaked.jpg',
+      }),
+    ).toThrow(/URLs externas/i);
+
+    expect(() =>
+      validateCapturedBulkPayload({
+        ...rawBatch,
+        profiles: [
+          {
+            ...rawBatch.profiles[0],
+            avatarUrl: 'https://scontent.cdninstagram.com/v/leaked.jpg',
+          },
+        ],
+      }),
+    ).toThrow(/URLs externas/i);
+
+    const fixture = createSampleGraphFixture();
+    const summary = matchBulkCapturedProfiles(validated, fixture.contacts, {});
+    expect(summary.matched).toHaveLength(1);
+    expect(summary.matched[0]?.contact.givenName).toBe('Sofía');
+    expect(summary.matched[0]?.capture.photo?.width).toBe(512);
+    expect(summary.unmatched).toHaveLength(1);
+    expect(summary.unmatched[0]?.handle).toBe('no_esta_en_agenda');
   });
 });

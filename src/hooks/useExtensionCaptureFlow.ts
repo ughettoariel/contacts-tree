@@ -14,9 +14,11 @@ import {
   isGoogleTokenExpiredError,
   isValidGoogleResourceName,
   mergeVerifiedSocialLink,
+  parseExtensionBulkCaptureMessageEvent,
   parseExtensionCaptureMessageEvent,
   uploadGoogleContactPhoto,
   type CandidateContactPhoto,
+  type CapturedBulkListPayload,
   type CapturedProfilePayload,
 } from '../integrations';
 import type { AccountSource, GraphStateRefs, PersistGraphToCloudFn } from './types';
@@ -63,6 +65,7 @@ export function useExtensionCaptureFlow({
   showToast,
 }: UseExtensionCaptureFlowOptions) {
   const [pendingCaptures, setPendingCaptures] = useState<CapturedProfilePayload[]>([]);
+  const [pendingBulkBatch, setPendingBulkBatch] = useState<CapturedBulkListPayload | null>(null);
   const [candidatePhotosByContact, setCandidatePhotosByContact] = useState<
     Record<string, CandidateContactPhoto[]>
   >({});
@@ -72,6 +75,7 @@ export function useExtensionCaptureFlow({
 
   const resetCandidatePhotos = useCallback(() => {
     setCandidatePhotosByContact({});
+    setPendingBulkBatch(null);
   }, []);
 
   const handleReceiveCapturedProfile = useCallback(
@@ -88,9 +92,30 @@ export function useExtensionCaptureFlow({
     [setErrorMessage, setStatusMessage],
   );
 
+  const handleReceiveBulkCapture = useCallback(
+    (batch: CapturedBulkListPayload) => {
+      setErrorMessage('');
+      setPendingBulkBatch(batch);
+      setIsExtensionModalOpen(true);
+      setStatusMessage(
+        `Lote de ${batch.profiles.length} perfiles de ${formatExtensionPlatformLabel(batch.platform)} recibido desde la extensión.`,
+      );
+    },
+    [setErrorMessage, setStatusMessage],
+  );
+
   useEffect(() => {
     function handleWindowMessage(event: MessageEvent) {
       try {
+        const bulkBatch = parseExtensionBulkCaptureMessageEvent(
+          event,
+          window.location.origin,
+          window,
+        );
+        if (bulkBatch) {
+          handleReceiveBulkCapture(bulkBatch);
+          return;
+        }
         const capture = parseExtensionCaptureMessageEvent(event, window.location.origin, window);
         if (!capture) {
           return;
@@ -109,7 +134,7 @@ export function useExtensionCaptureFlow({
     return () => {
       window.removeEventListener('message', handleWindowMessage);
     };
-  }, [handleReceiveCapturedProfile, setErrorMessage]);
+  }, [handleReceiveBulkCapture, handleReceiveCapturedProfile, setErrorMessage]);
 
   const handleSaveCapturedProfileAsCandidate = useCallback(
     async (capture: CapturedProfilePayload, contactId: string) => {
@@ -444,15 +469,198 @@ export function useExtensionCaptureFlow({
     (captureId: string) => {
       setPendingCaptures((current) => {
         const remaining = current.filter((item) => item.id !== captureId);
-        if (remaining.length === 0) {
+        if (remaining.length === 0 && !pendingBulkBatch) {
           setIsExtensionModalOpen(false);
         }
         return remaining;
       });
       setStatusMessage('Captura de extensión descartada.');
     },
-    [setStatusMessage],
+    [pendingBulkBatch, setStatusMessage],
   );
+
+  const handleApplyBulkCaptureMatches = useCallback(
+    async (
+      selections: readonly {
+        capture: CapturedProfilePayload;
+        contactId: string;
+        applyPhoto: boolean;
+      }[],
+    ) => {
+      if (selections.length === 0) {
+        return;
+      }
+
+      setErrorMessage('');
+      setIsUploadingPhoto(true);
+      try {
+        let workingSocialLinks = socialLinksRef.current;
+        const updatedContactById = new Map<string, Contact>();
+        const updatedBaselineById = new Map<string, Contact>();
+        const appliedCaptureIds = new Set<string>();
+        let linkedCount = 0;
+        let photosAppliedCount = 0;
+
+        for (const selection of selections) {
+          const currentTarget =
+            updatedContactById.get(selection.contactId) ??
+            contactsByIdRef.current.get(selection.contactId);
+          if (!currentTarget) {
+            continue;
+          }
+
+          workingSocialLinks = mergeVerifiedSocialLink(
+            workingSocialLinks,
+            selection.contactId,
+            selection.capture,
+          );
+          linkedCount += 1;
+          appliedCaptureIds.add(selection.capture.id);
+
+          if (selection.applyPhoto && selection.capture.photo) {
+            const result = await archiveAndUploadContactPhoto({
+              contact: currentTarget,
+              photoBytes: selection.capture.photo.bytes,
+              photoDataUrl: selection.capture.photo.dataUrl,
+              width: selection.capture.photo.width,
+              height: selection.capture.photo.height,
+              userId: activePhotoUserId,
+              photoStore: activePhotoStore,
+              clientId: googleClientId.trim(),
+              uploadToGoogle: activeSource === 'google',
+            });
+            updatedContactById.set(selection.contactId, result.updatedContact);
+            photosAppliedCount += 1;
+            if (result.uploadedToGoogle) {
+              updatedBaselineById.set(selection.contactId, result.updatedContact);
+              setGoogleTokenExpired(false);
+            }
+          }
+        }
+
+        const nextContacts =
+          updatedContactById.size > 0
+            ? contactsRef.current.map((contact) => updatedContactById.get(contact.id) ?? contact)
+            : contactsRef.current;
+
+        socialLinksRef.current = workingSocialLinks;
+        setSocialLinks(workingSocialLinks);
+        if (updatedContactById.size > 0) {
+          setContacts(nextContacts);
+        }
+        if (updatedBaselineById.size > 0) {
+          setBaselineContacts((previous) =>
+            previous.map((contact) => {
+              const updated = updatedBaselineById.get(contact.id);
+              if (!updated) {
+                return contact;
+              }
+              return {
+                ...contact,
+                etag: updated.etag,
+                photoUrl: updated.photoUrl,
+                photoBase64: updated.photoBase64,
+                photoRemoved: false,
+              };
+            }),
+          );
+        }
+
+        persistGraphToCloud(nextContacts, edgesRef.current, positionsRef.current, workingSocialLinks);
+
+        setPendingBulkBatch((current) => {
+          if (!current) {
+            return null;
+          }
+          const remainingProfiles = current.profiles.filter(
+            (profile) => !appliedCaptureIds.has(profile.id),
+          );
+          if (remainingProfiles.length === 0) {
+            if (pendingCaptures.length === 0) {
+              setIsExtensionModalOpen(false);
+            }
+            return null;
+          }
+          return {
+            ...current,
+            profiles: remainingProfiles,
+          };
+        });
+
+        const linksLabel = linkedCount === 1 ? '1 perfil vinculado' : `${linkedCount} perfiles vinculados`;
+        const photosLabel =
+          photosAppliedCount > 0
+            ? photosAppliedCount === 1
+              ? ' y 1 foto 512×512 aplicada'
+              : ` y ${photosAppliedCount} fotos 512×512 aplicadas`
+            : '';
+        showToast(`${linksLabel}${photosLabel}.`);
+      } catch (error) {
+        if (isGoogleTokenExpiredError(error)) {
+          setGoogleTokenExpired(true);
+        }
+        if (isGoogleEtagConflictError(error)) {
+          setGoogleConflictDetected(true);
+        }
+        setErrorMessage(
+          error instanceof Error
+            ? error.message
+            : 'No se pudieron aplicar las coincidencias del lote.',
+        );
+      } finally {
+        setIsUploadingPhoto(false);
+      }
+    },
+    [
+      activePhotoStore,
+      activePhotoUserId,
+      activeSource,
+      contactsByIdRef,
+      contactsRef,
+      edgesRef,
+      googleClientId,
+      pendingCaptures.length,
+      persistGraphToCloud,
+      positionsRef,
+      setBaselineContacts,
+      setContacts,
+      setErrorMessage,
+      setGoogleConflictDetected,
+      setGoogleTokenExpired,
+      setIsUploadingPhoto,
+      setSocialLinks,
+      showToast,
+      socialLinksRef,
+    ],
+  );
+
+  const handleDismissBulkCaptureProfile = useCallback(
+    (captureId: string) => {
+      setPendingBulkBatch((current) => {
+        if (!current) {
+          return null;
+        }
+        const remaining = current.profiles.filter((item) => item.id !== captureId);
+        if (remaining.length === 0) {
+          if (pendingCaptures.length === 0) {
+            setIsExtensionModalOpen(false);
+          }
+          return null;
+        }
+        return { ...current, profiles: remaining };
+      });
+      setStatusMessage('Perfil omitido del lote.');
+    },
+    [pendingCaptures.length, setStatusMessage],
+  );
+
+  const handleDismissBulkBatch = useCallback(() => {
+    setPendingBulkBatch(null);
+    if (pendingCaptures.length === 0) {
+      setIsExtensionModalOpen(false);
+    }
+    setStatusMessage('Lote de extensión descartado.');
+  }, [pendingCaptures.length, setStatusMessage]);
 
   const handleOpenExtensionModal = useCallback(() => {
     setIsExtensionModalOpen(true);
@@ -469,12 +677,17 @@ export function useExtensionCaptureFlow({
 
   return {
     pendingCaptures,
+    pendingBulkBatch,
     candidatePhotosByContact,
     isExtensionModalOpen,
     resetCandidatePhotos,
     handleReceiveCapturedProfile,
+    handleReceiveBulkCapture,
     handleSaveCapturedProfileAsCandidate,
     handleLinkAndApplyCapturedProfile,
+    handleApplyBulkCaptureMatches,
+    handleDismissBulkCaptureProfile,
+    handleDismissBulkBatch,
     handleApplyCandidatePhoto,
     handleDismissCandidatePhoto,
     handleDismissCapture,

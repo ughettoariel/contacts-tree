@@ -2,14 +2,32 @@
   'use strict';
 
   const ALLOWED_APP_ORIGINS = new Set([
-    'https://contacts-tree.vercel.app',
+    'https://contacts-tree-ughetto.web.app',
     'http://localhost:5173',
     'http://127.0.0.1:5173',
   ]);
 
+  const BULK_STATUS_LABELS = Object.freeze({
+    idle: 'Listo',
+    running: 'Capturando…',
+    paused: 'En pausa',
+    stopped: 'Detenido',
+    completed: 'Finalizado',
+  });
+
   const platformBadge = document.getElementById('platform-badge');
   const tabHint = document.getElementById('tab-hint');
   const captureButton = document.getElementById('capture-button');
+  const bulkCard = document.getElementById('bulk-card');
+  const bulkStatusBadge = document.getElementById('bulk-status-badge');
+  const bulkCount = document.getElementById('bulk-count');
+  const bulkPhotoCount = document.getElementById('bulk-photo-count');
+  const bulkStartButton = document.getElementById('bulk-start-button');
+  const bulkPauseButton = document.getElementById('bulk-pause-button');
+  const bulkStopButton = document.getElementById('bulk-stop-button');
+  const bulkSendActions = document.getElementById('bulk-send-actions');
+  const bulkSendButton = document.getElementById('bulk-send-button');
+  const bulkCopyButton = document.getElementById('bulk-copy-button');
   const resultCard = document.getElementById('result-card');
   const photoMetaBadge = document.getElementById('photo-meta-badge');
   const avatarPreview = document.getElementById('avatar-preview');
@@ -19,6 +37,7 @@
   const profileUrl = document.getElementById('profile-url');
   const manualPhotoFallback = document.getElementById('manual-photo-fallback');
   const manualPhotoInput = document.getElementById('manual-photo-input');
+  const destinationCard = document.getElementById('destination-card');
   const appOriginSelect = document.getElementById('app-origin-select');
   const sendButton = document.getElementById('send-button');
   const copyButton = document.getElementById('copy-button');
@@ -28,7 +47,16 @@
   const imageCrop = globalThis.ContactsTreeImageCrop;
 
   let activeTab = null;
+  let activeListRoute = null;
   let capturedPayload = null;
+  let bulkState = {
+    status: 'idle',
+    platform: null,
+    listKind: null,
+    listLabel: null,
+    capturedCount: 0,
+    photosCount: 0,
+  };
 
   function showFeedback(message, kind) {
     feedbackBanner.textContent = message;
@@ -44,6 +72,12 @@
   function clearFeedback() {
     feedbackBanner.textContent = '';
     feedbackBanner.hidden = true;
+  }
+
+  function syncDestinationCardVisibility() {
+    const showForSingle = !resultCard.hidden;
+    const showForBulk = !bulkCard.hidden && !bulkSendActions.hidden;
+    destinationCard.hidden = !(showForSingle || showForBulk);
   }
 
   function renderCapturedPayload(payload) {
@@ -67,6 +101,51 @@
       photoMetaBadge.textContent = 'Sin foto capturada';
       manualPhotoFallback.hidden = false;
     }
+
+    syncDestinationCardVisibility();
+  }
+
+  function renderBulkState(nextState) {
+    if (!nextState) {
+      return;
+    }
+    bulkState = {
+      status: nextState.status || 'idle',
+      platform: nextState.platform || activeListRoute?.platform || null,
+      listKind: nextState.listKind || activeListRoute?.listKind || null,
+      listLabel: nextState.listLabel || activeListRoute?.listLabel || null,
+      capturedCount: Number(nextState.capturedCount) || 0,
+      photosCount: Number(nextState.photosCount) || 0,
+    };
+
+    const status = bulkState.status;
+    bulkStatusBadge.textContent = BULK_STATUS_LABELS[status] || 'Listo';
+    bulkStatusBadge.className =
+      status === 'running' || status === 'completed'
+        ? 'badge badge-accent'
+        : 'badge badge-muted';
+
+    const profileLabel = bulkState.capturedCount === 1 ? 'perfil capturado' : 'perfiles capturados';
+    bulkCount.textContent = `${bulkState.capturedCount} ${profileLabel}`;
+    bulkPhotoCount.textContent = `${bulkState.photosCount} con foto 512×512 JPEG`;
+
+    const isRunning = status === 'running';
+    const isPaused = status === 'paused';
+    const hasItems = bulkState.capturedCount > 0;
+
+    bulkStartButton.hidden = isRunning || isPaused;
+    bulkStartButton.textContent =
+      status === 'stopped' || status === 'completed'
+        ? 'Reiniciar captura masiva'
+        : 'Iniciar captura masiva';
+
+    bulkPauseButton.hidden = !(isRunning || isPaused);
+    bulkPauseButton.textContent = isPaused ? 'Reanudar' : 'Pausar';
+
+    bulkStopButton.hidden = !(isRunning || isPaused);
+    bulkSendActions.hidden = !hasItems || isRunning;
+
+    syncDestinationCardVisibility();
   }
 
   async function detectActiveTab() {
@@ -77,14 +156,47 @@
 
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
     activeTab = tabs[0] || null;
-    const route = activeTab?.url ? extractors.parseProfileRoute(activeTab.url) : null;
+    const activeUrl = activeTab?.url || '';
+
+    activeListRoute = activeUrl ? extractors.parseListRoute(activeUrl) : null;
+    if (activeListRoute) {
+      const platformLabel =
+        extractors.PLATFORM_LABELS[activeListRoute.platform] || activeListRoute.platform;
+      platformBadge.textContent = `${platformLabel} · ${activeListRoute.listLabel}`;
+      platformBadge.className = 'badge badge-accent';
+      tabHint.textContent =
+        'Lista detectada. Iniciá la captura masiva para desplazar la lista con pausas controladas y recortar los avatares localmente a 512×512 JPEG.';
+      captureButton.hidden = true;
+      captureButton.disabled = true;
+      bulkCard.hidden = false;
+      renderBulkState(bulkState);
+
+      if (typeof activeTab.id === 'number') {
+        try {
+          const statusResponse = await chrome.tabs.sendMessage(activeTab.id, {
+            type: 'CONTACTS_TREE_BULK_STATUS',
+          });
+          if (statusResponse && statusResponse.ok && statusResponse.state) {
+            renderBulkState(statusResponse.state);
+          }
+        } catch {
+          // Content script might not be loaded until the tab is reloaded.
+        }
+      }
+      return;
+    }
+
+    bulkCard.hidden = true;
+    captureButton.hidden = false;
+    const route = activeUrl ? extractors.parseProfileRoute(activeUrl) : null;
 
     if (!route) {
       platformBadge.textContent = 'No compatible';
       platformBadge.className = 'badge badge-muted';
       tabHint.textContent =
-        'Abrí un perfil individual de Instagram, LinkedIn, X o Facebook para capturarlo.';
+        'Abrí un perfil o una lista de seguidos, seguidores, contactos o amigos en Instagram, LinkedIn, X o Facebook.';
       captureButton.disabled = true;
+      syncDestinationCardVisibility();
       return;
     }
 
@@ -93,6 +205,7 @@
     platformBadge.className = 'badge badge-accent';
     tabHint.textContent = `Perfil detectado: @${route.handle}. Hacé clic para capturar los datos visibles y recortar el avatar a 512×512 JPEG.`;
     captureButton.disabled = false;
+    syncDestinationCardVisibility();
   }
 
   async function detectPreferredAppOrigin() {
@@ -174,6 +287,32 @@
     } finally {
       captureButton.disabled = false;
       captureButton.textContent = 'Capturar perfil';
+    }
+  }
+
+  async function sendBulkControlMessage(type) {
+    if (!activeTab || typeof activeTab.id !== 'number') {
+      return null;
+    }
+    clearFeedback();
+    try {
+      const response = await chrome.tabs.sendMessage(activeTab.id, { type });
+      if (!response || !response.ok) {
+        throw new Error(
+          response?.error || 'Recargá la pestaña de la lista e intentá de nuevo.',
+        );
+      }
+      if (response.state) {
+        renderBulkState(response.state);
+      }
+      return response;
+    } catch (error) {
+      const message =
+        error instanceof Error && !error.message.includes('Receiving end does not exist')
+          ? error.message
+          : 'Recargá la pestaña de la lista para activar el extractor y volvé a intentarlo.';
+      showFeedback(message, 'error');
+      return null;
     }
   }
 
@@ -298,13 +437,41 @@
     });
   }
 
-  async function handleSendToContactsTree() {
-    if (!capturedPayload) {
-      return;
-    }
+  async function deliverPayloadToContactsTree(sanitizedPayload) {
     const targetOrigin = appOriginSelect.value;
     if (!ALLOWED_APP_ORIGINS.has(targetOrigin)) {
-      showFeedback('El origen seleccionado de Contacts Tree no está autorizado.', 'error');
+      throw new Error('El origen seleccionado de Contacts Tree no está autorizado.');
+    }
+
+    const matchingTabs = await chrome.tabs.query({ url: `${targetOrigin}/*` });
+    let destinationTab = matchingTabs[0] || null;
+
+    // Keep the popup open until delivery succeeds; activating another tab closes MV3 popups.
+    if (!destinationTab || typeof destinationTab.id !== 'number') {
+      destinationTab = await createTabAndWaitForComplete(`${targetOrigin}/`);
+    } else if (destinationTab.status && destinationTab.status !== 'complete') {
+      await waitForTabComplete(destinationTab);
+    }
+
+    if (!destinationTab || typeof destinationTab.id !== 'number') {
+      throw new Error('No se pudo abrir la pestaña de Contacts Tree.');
+    }
+
+    const delivery = await chrome.tabs.sendMessage(destinationTab.id, {
+      type: 'CONTACTS_TREE_DELIVER_CAPTURE',
+      payload: sanitizedPayload,
+    });
+    if (!delivery || !delivery.ok) {
+      throw new Error(
+        delivery?.error || 'Recargá la pestaña de Contacts Tree e intentá enviar de nuevo.',
+      );
+    }
+
+    await chrome.tabs.update(destinationTab.id, { active: true });
+  }
+
+  async function handleSendToContactsTree() {
+    if (!capturedPayload) {
       return;
     }
 
@@ -314,31 +481,7 @@
 
     try {
       const sanitizedPayload = imageCrop.buildSanitizedCapturePayload(capturedPayload);
-      const matchingTabs = await chrome.tabs.query({ url: `${targetOrigin}/*` });
-      let destinationTab = matchingTabs[0] || null;
-
-      // Keep the popup open until delivery succeeds; activating another tab closes MV3 popups.
-      if (!destinationTab || typeof destinationTab.id !== 'number') {
-        destinationTab = await createTabAndWaitForComplete(`${targetOrigin}/`);
-      } else if (destinationTab.status && destinationTab.status !== 'complete') {
-        await waitForTabComplete(destinationTab);
-      }
-
-      if (!destinationTab || typeof destinationTab.id !== 'number') {
-        throw new Error('No se pudo abrir la pestaña de Contacts Tree.');
-      }
-
-      const delivery = await chrome.tabs.sendMessage(destinationTab.id, {
-        type: 'CONTACTS_TREE_DELIVER_CAPTURE',
-        payload: sanitizedPayload,
-      });
-      if (!delivery || !delivery.ok) {
-        throw new Error(
-          delivery?.error || 'Recargá la pestaña de Contacts Tree e intentá enviar de nuevo.',
-        );
-      }
-
-      await chrome.tabs.update(destinationTab.id, { active: true });
+      await deliverPayloadToContactsTree(sanitizedPayload);
       showFeedback('Captura enviada a Contacts Tree. Revisala y vinculala en la app.', 'success');
     } catch (error) {
       showFeedback(
@@ -350,6 +493,42 @@
     } finally {
       sendButton.disabled = false;
       sendButton.textContent = 'Enviar a Contacts Tree';
+    }
+  }
+
+  async function handleSendBulkToContactsTree() {
+    if (!activeTab || typeof activeTab.id !== 'number') {
+      return;
+    }
+
+    clearFeedback();
+    bulkSendButton.disabled = true;
+    bulkSendButton.textContent = 'Enviando lote…';
+
+    try {
+      const response = await chrome.tabs.sendMessage(activeTab.id, {
+        type: 'CONTACTS_TREE_BULK_GET_PAYLOAD',
+      });
+      if (!response || !response.ok || !response.payload) {
+        throw new Error(response?.error || 'Todavía no hay perfiles capturados para enviar.');
+      }
+
+      const sanitizedBatch = imageCrop.buildSanitizedBulkCapturePayload(response.payload);
+      await deliverPayloadToContactsTree(sanitizedBatch);
+      showFeedback(
+        `Lote de ${sanitizedBatch.profiles.length} perfiles enviado a Contacts Tree para revisión.`,
+        'success',
+      );
+    } catch (error) {
+      showFeedback(
+        error instanceof Error
+          ? error.message
+          : 'No se pudo entregar el lote. Podés usar "Copiar lote (JSON)".',
+        'error',
+      );
+    } finally {
+      bulkSendButton.disabled = false;
+      bulkSendButton.textContent = 'Enviar lote a Contacts Tree';
     }
   }
 
@@ -367,6 +546,34 @@
       );
     } catch {
       showFeedback('No se pudo copiar al portapapeles en este navegador.', 'error');
+    }
+  }
+
+  async function handleCopyBulkJson() {
+    if (!activeTab || typeof activeTab.id !== 'number') {
+      return;
+    }
+    clearFeedback();
+    try {
+      const response = await chrome.tabs.sendMessage(activeTab.id, {
+        type: 'CONTACTS_TREE_BULK_GET_PAYLOAD',
+      });
+      if (!response || !response.ok || !response.payload) {
+        throw new Error(response?.error || 'Todavía no hay perfiles capturados para copiar.');
+      }
+      const sanitizedBatch = imageCrop.buildSanitizedBulkCapturePayload(response.payload);
+      await navigator.clipboard.writeText(JSON.stringify(sanitizedBatch));
+      showFeedback(
+        `Lote de ${sanitizedBatch.profiles.length} perfiles copiado al portapapeles.`,
+        'success',
+      );
+    } catch (error) {
+      showFeedback(
+        error instanceof Error
+          ? error.message
+          : 'No se pudo copiar el lote al portapapeles en este navegador.',
+        'error',
+      );
     }
   }
 
@@ -393,6 +600,36 @@
 
   captureButton.addEventListener('click', () => {
     void handleManualCapture();
+  });
+
+  bulkStartButton.addEventListener('click', () => {
+    void sendBulkControlMessage('CONTACTS_TREE_BULK_START').then((response) => {
+      if (response) {
+        showFeedback('Captura masiva iniciada. Podés pausar o detenerla cuando quieras.', 'success');
+      }
+    });
+  });
+
+  bulkPauseButton.addEventListener('click', () => {
+    const nextMessage =
+      bulkState.status === 'paused' ? 'CONTACTS_TREE_BULK_RESUME' : 'CONTACTS_TREE_BULK_PAUSE';
+    void sendBulkControlMessage(nextMessage);
+  });
+
+  bulkStopButton.addEventListener('click', () => {
+    void sendBulkControlMessage('CONTACTS_TREE_BULK_STOP').then((response) => {
+      if (response) {
+        showFeedback('Captura detenida. Ya podés enviar el lote a Contacts Tree.', 'success');
+      }
+    });
+  });
+
+  bulkSendButton.addEventListener('click', () => {
+    void handleSendBulkToContactsTree();
+  });
+
+  bulkCopyButton.addEventListener('click', () => {
+    void handleCopyBulkJson();
   });
 
   sendButton.addEventListener('click', () => {
@@ -426,6 +663,27 @@
       }
     }
   });
+
+  if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((message, sender) => {
+      if (!sender || sender.id !== chrome.runtime.id) {
+        return false;
+      }
+      if (!message || message.type !== 'CONTACTS_TREE_BULK_PROGRESS') {
+        return false;
+      }
+      if (message.state) {
+        renderBulkState(message.state);
+        if (message.state.status === 'completed') {
+          showFeedback(
+            `Captura finalizada: ${message.state.capturedCount} perfiles listos para enviar.`,
+            'success',
+          );
+        }
+      }
+      return false;
+    });
+  }
 
   void detectActiveTab();
   void detectPreferredAppOrigin();

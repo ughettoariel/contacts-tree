@@ -16,7 +16,17 @@ interface ExtensionExtractorsApi {
   parseProfileRoute: (
     rawUrl: string,
   ) => { platform: string; handle: string; profileUrl: string } | null;
+  parseListRoute: (
+    rawUrl: string,
+  ) => {
+    platform: string;
+    listKind: string;
+    listLabel: string;
+    ownerHandle: string | null;
+    sourceUrl: string;
+  } | null;
   extractProfileFromDocument: (doc: Document, pageUrl: string) => ExtractedProfileResult | null;
+  extractListItemsFromDocument: (doc: Document, pageUrl: string) => ExtractedProfileResult[];
   isBlockedSocialCdnUrl: (rawUrl: string) => boolean;
 }
 
@@ -61,6 +71,38 @@ interface ExtensionImageCropApi {
     profileUrl: string;
     capturedAt: string;
     photo: { dataUrl: string; mimeType: string; width: number; height: number; byteLength: number } | null;
+  };
+  buildSanitizedBulkCapturePayload: (input: {
+    platform: string;
+    listKind: string;
+    sourceUrl: string;
+    profiles: Array<{
+      platform: string;
+      displayName: string;
+      handle: string;
+      profileUrl: string;
+      photo: {
+        dataUrl: string;
+        mimeType: 'image/jpeg';
+        width: number;
+        height: number;
+        byteLength: number;
+      } | null;
+    }>;
+  }) => {
+    type: string;
+    version: number;
+    platform: string;
+    listKind: string;
+    sourceUrl: string;
+    capturedAt: string;
+    profiles: Array<{
+      platform: string;
+      displayName: string;
+      handle: string;
+      profileUrl: string;
+      photo: { dataUrl: string; mimeType: string; width: number; height: number; byteLength: number } | null;
+    }>;
   };
 }
 
@@ -285,5 +327,156 @@ describe('extension DOM extractors and 512x512 JPEG cropper', () => {
     expect(extractors.isBlockedSocialCdnUrl('https://media.licdn.com/photo.jpg')).toBe(true);
     expect(extractors.isBlockedSocialCdnUrl('https://scontent.cdninstagram.com/a.jpg')).toBe(true);
     expect(extractors.isBlockedSocialCdnUrl('https://pbs.twimg.com/a.jpg')).toBe(true);
+  });
+
+  it('detects and extracts deduplicated followed/followers/connections/friends lists across Instagram, LinkedIn, X, and Facebook', () => {
+    const igDoc = createDocumentFromHtml(`
+      <!doctype html>
+      <html><body>
+        <div role="dialog">
+          <div role="listitem">
+            <a href="/ariel.owner/">ariel.owner</a>
+          </div>
+          <div role="listitem">
+            <img src="https://scontent.cdninstagram.com/v/sofia.jpg" alt="Avatar" />
+            <a href="/sofia.mendez/">sofia.mendez</a>
+            <span dir="auto">Sofía Méndez</span>
+            <button>Siguiendo</button>
+          </div>
+          <div role="listitem">
+            <a href="/sofia.mendez/">sofia.mendez</a>
+          </div>
+        </div>
+      </body></html>
+    `);
+    const igRoute = extractors.parseListRoute('https://www.instagram.com/ariel.owner/following/');
+    expect(igRoute).toEqual(
+      expect.objectContaining({ platform: 'instagram', listKind: 'following', listLabel: 'Seguidos' }),
+    );
+    const igItems = extractors.extractListItemsFromDocument(
+      igDoc,
+      'https://www.instagram.com/ariel.owner/following/',
+    );
+    expect(igItems).toHaveLength(1);
+    expect(igItems[0]).toEqual(
+      expect.objectContaining({
+        platform: 'instagram',
+        handle: 'sofia.mendez',
+        displayName: 'Sofía Méndez',
+        profileUrl: 'https://www.instagram.com/sofia.mendez/',
+      }),
+    );
+
+    const liDoc = createDocumentFromHtml(`
+      <!doctype html>
+      <html><body>
+        <main>
+          <ul>
+            <li class="mn-connection-card">
+              <img src="https://media.licdn.com/dms/image/martin.jpg" alt="Martín Ríos" />
+              <a href="/in/martin-rios/">
+                <span class="mn-connection-card__name">Martín Ríos</span>
+              </a>
+              <button>Enviar mensaje</button>
+            </li>
+          </ul>
+        </main>
+      </body></html>
+    `);
+    expect(
+      extractors.parseListRoute('https://www.linkedin.com/mynetwork/invite-connect/connections/'),
+    ).toEqual(expect.objectContaining({ platform: 'linkedin', listKind: 'connections' }));
+    const liItems = extractors.extractListItemsFromDocument(
+      liDoc,
+      'https://www.linkedin.com/mynetwork/invite-connect/connections/',
+    );
+    expect(liItems).toHaveLength(1);
+    expect(liItems[0]).toEqual(
+      expect.objectContaining({
+        platform: 'linkedin',
+        handle: 'martin-rios',
+        displayName: 'Martín Ríos',
+        profileUrl: 'https://www.linkedin.com/in/martin-rios/',
+      }),
+    );
+
+    const xDoc = createDocumentFromHtml(`
+      <!doctype html>
+      <html><body>
+        <div data-testid="primaryColumn">
+          <div data-testid="UserCell">
+            <img src="https://pbs.twimg.com/profile_images/99/luciano_normal.jpg" alt="Avatar" />
+            <a role="link" href="/lucianoparedes"><span>Luciano Paredes</span></a>
+            <span>@lucianoparedes</span>
+            <button>Following</button>
+          </div>
+        </div>
+      </body></html>
+    `);
+    const xItems = extractors.extractListItemsFromDocument(
+      xDoc,
+      'https://x.com/ariel/following',
+    );
+    expect(xItems).toHaveLength(1);
+    expect(xItems[0]).toEqual(
+      expect.objectContaining({
+        platform: 'x',
+        handle: 'lucianoparedes',
+        displayName: 'Luciano Paredes',
+        profileUrl: 'https://x.com/lucianoparedes',
+        avatarCandidateUrl: 'https://pbs.twimg.com/profile_images/99/luciano_400x400.jpg',
+      }),
+    );
+
+    const fbDoc = createDocumentFromHtml(`
+      <!doctype html>
+      <html><body>
+        <div role="main">
+          <div role="listitem">
+            <svg><image href="https://scontent.fbue1-1.fna.fbcdn.net/v/paula.jpg" /></svg>
+            <a href="https://www.facebook.com/paula.gomez">Paula Gómez</a>
+            <span>12 amigos en común</span>
+          </div>
+        </div>
+      </body></html>
+    `);
+    const fbItems = extractors.extractListItemsFromDocument(
+      fbDoc,
+      'https://www.facebook.com/friends/list',
+    );
+    expect(fbItems).toHaveLength(1);
+    expect(fbItems[0]).toEqual(
+      expect.objectContaining({
+        platform: 'facebook',
+        handle: 'paula.gomez',
+        displayName: 'Paula Gómez',
+        profileUrl: 'https://www.facebook.com/paula.gomez',
+      }),
+    );
+
+    const sanitizedBatch = imageCrop.buildSanitizedBulkCapturePayload({
+      platform: 'instagram',
+      listKind: 'following',
+      sourceUrl: 'https://www.instagram.com/ariel.owner/following/',
+      profiles: [
+        {
+          platform: 'instagram',
+          displayName: 'Sofía Méndez',
+          handle: 'sofia.mendez',
+          profileUrl: 'https://www.instagram.com/sofia.mendez/?hl=es',
+          photo: null,
+        },
+        {
+          platform: 'instagram',
+          displayName: 'Sofía Méndez',
+          handle: 'sofia.mendez',
+          profileUrl: 'https://www.instagram.com/sofia.mendez/',
+          photo: null,
+        },
+      ],
+    });
+    expect(sanitizedBatch.type).toBe('CONTACTS_TREE_BULK_PROFILE_CAPTURE');
+    expect(sanitizedBatch.profiles).toHaveLength(1);
+    expect(JSON.stringify(sanitizedBatch)).not.toContain('cdninstagram.com');
   });
 });

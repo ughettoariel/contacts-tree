@@ -197,10 +197,13 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
           ? 'Cuenta en la nube'
           : null;
   const activeErrorMessage = graph.errorMessage || graph.cloud.cloudError;
+  const totalPendingCapturesCount =
+    socialAndExtension.pendingCaptures.length +
+    (socialAndExtension.pendingBulkBatch ? socialAndExtension.pendingBulkBatch.profiles.length : 0);
   const mobileActionsBadgeCount =
     (graph.activeSource === 'google' ? googleSync.pendingDiffs.length : 0) +
     socialAndExtension.pendingSocialSuggestions.length +
-    socialAndExtension.pendingCaptures.length;
+    totalPendingCapturesCount;
 
   function handleSelectLayoutMode(mode: LayoutMode) {
     graph.setLayoutMode(mode);
@@ -322,7 +325,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         coupleBranchesEnabled={graph.coupleBranchesEnabled}
         pendingDiffsCount={googleSync.pendingDiffs.length}
         pendingSocialSuggestionsCount={socialAndExtension.pendingSocialSuggestions.length}
-        pendingCapturesCount={socialAndExtension.pendingCaptures.length}
+        pendingCapturesCount={totalPendingCapturesCount}
         isConnectingGoogle={googleSync.isConnectingGoogle}
         isPushingGoogle={googleSync.isPushingGoogle}
         googleTokenExpired={googleSync.googleTokenExpired}
@@ -384,7 +387,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
           sourceLabel={sourceLabel}
           pendingDiffsCount={googleSync.pendingDiffs.length}
           pendingSocialSuggestionsCount={socialAndExtension.pendingSocialSuggestions.length}
-          pendingCapturesCount={socialAndExtension.pendingCaptures.length}
+          pendingCapturesCount={totalPendingCapturesCount}
           isConnectingGoogle={googleSync.isConnectingGoogle}
           isPushingGoogle={googleSync.isPushingGoogle}
           mobileTab={workspace.mobileTab}
@@ -424,11 +427,13 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         hasContacts={hasContacts}
         contacts={graph.contacts}
         contactsById={graph.contactsById}
+        socialLinks={graph.socialLinks}
         selectedContactId={selectedContact?.id ?? ''}
         isGoogleConnected={graph.activeSource === 'google'}
         isUploadingPhoto={googleSync.isUploadingPhoto}
         isExtensionModalOpen={socialAndExtension.isExtensionModalOpen}
         pendingCaptures={socialAndExtension.pendingCaptures}
+        pendingBulkBatch={socialAndExtension.pendingBulkBatch}
         isSocialDialogOpen={socialAndExtension.isSocialDialogOpen}
         socialDialogInitialTab={socialAndExtension.socialDialogInitialTab}
         parsedSocialProfiles={socialAndExtension.parsedSocialProfiles}
@@ -440,8 +445,12 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         onDismissGenderPrompt={graphHistory.dismissGenderPrompt}
         onCloseExtensionModal={socialAndExtension.handleCloseExtensionModal}
         onReceiveManualCapture={socialAndExtension.handleReceiveCapturedProfile}
+        onReceiveManualBulkCapture={socialAndExtension.handleReceiveBulkCapture}
         onSaveAsCandidate={socialAndExtension.handleSaveCapturedProfileAsCandidate}
         onLinkAndApply={socialAndExtension.handleLinkAndApplyCapturedProfile}
+        onApplyBulkMatches={socialAndExtension.handleApplyBulkCaptureMatches}
+        onDismissBulkProfile={socialAndExtension.handleDismissBulkCaptureProfile}
+        onDismissBulkBatch={socialAndExtension.handleDismissBulkBatch}
         onDismissCapture={socialAndExtension.handleDismissCapture}
         onCloseSocialDialog={socialAndExtension.handleCloseSocialDialog}
         onAddParsedProfiles={socialAndExtension.handleAddParsedSocialProfiles}

@@ -16,7 +16,7 @@
     "https://www.facebook.com/*",
     "https://facebook.com/*",
     "https://m.facebook.com/*",
-    "https://contacts-tree.vercel.app/*",
+    "https://contacts-tree-ughetto.web.app/*",
     "http://localhost:5173/*",
     "http://127.0.0.1:5173/*"
   ],
@@ -57,7 +57,7 @@
     },
     {
       "matches": [
-        "https://contacts-tree.vercel.app/*",
+        "https://contacts-tree-ughetto.web.app/*",
         "http://localhost:5173/*",
         "http://127.0.0.1:5173/*"
       ],
