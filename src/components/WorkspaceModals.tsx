@@ -113,7 +113,14 @@ export function WorkspaceModals({
   return (
     <>
       {isExtensionModalOpen ? (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div className="modal-loading-fallback" role="status" aria-live="polite">
+              <span className="cloud-loading-spinner" aria-hidden="true" />
+              <span>Cargando panel de extensión…</span>
+            </div>
+          }
+        >
           <LazyExtensionCapturePanel
             isOpen={isExtensionModalOpen}
             captures={pendingCaptures}
@@ -137,7 +144,14 @@ export function WorkspaceModals({
       ) : null}
 
       {hasContacts && isSocialDialogOpen ? (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div className="modal-loading-fallback" role="status" aria-live="polite">
+              <span className="cloud-loading-spinner" aria-hidden="true" />
+              <span>Cargando redes sociales…</span>
+            </div>
+          }
+        >
           <LazySocialImportDialog
             isOpen={isSocialDialogOpen}
             initialTab={socialDialogInitialTab}

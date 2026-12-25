@@ -58,10 +58,26 @@
   line-height: 1.35;
 }
 
+.inspector-ambiguity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .inspector-ambiguity-title {
   margin: 0;
   font-weight: 700;
   color: #92400e;
+}
+
+.inspector-ambiguity-resolve-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .inspector-ambiguity-list {

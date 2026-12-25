@@ -148,7 +148,7 @@ describe('Zero-context verification edge cases for issue #50', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('positions toast-region and [popover].undo-toast centered near top on desktop and mobile CSS', async () => {
+  it('positions toast-region and [popover].undo-toast at bottom-center on desktop and mobile CSS', async () => {
     const fsModuleName = 'node:fs';
     const fsModule = (await import(/* @vite-ignore */ fsModuleName)) as {
       readFileSync: (filePath: string, encoding: 'utf8') => string;
@@ -156,15 +156,15 @@ describe('Zero-context verification edge cases for issue #50', () => {
     const dialogsCss = fsModule.readFileSync('src/styles/dialogs.css', 'utf8');
     const mobileCss = fsModule.readFileSync('src/styles/mobile.css', 'utf8');
 
-    expect(dialogsCss).toMatch(/\.toast-region\s*\{[^}]*inset:\s*64px 0 auto 0;[^}]*justify-content:\s*center;/s);
+    expect(dialogsCss).toMatch(/\.toast-region\s*\{[^}]*inset:\s*auto 0 64px 0;[^}]*justify-content:\s*center;/s);
     expect(dialogsCss).toMatch(
-      /\[popover\]\.undo-toast\s*\{[^}]*inset:\s*64px 0 auto 0;[^}]*margin:\s*0 auto;[^}]*width:\s*fit-content;[^}]*max-width:\s*min\(400px,\s*calc\(100vw - 24px\)\);/s,
+      /\[popover\]\.undo-toast\s*\{[^}]*inset:\s*auto 0 64px 0;[^}]*margin:\s*0 auto;[^}]*width:\s*fit-content;[^}]*max-width:\s*min\(400px,\s*calc\(100vw - 24px\)\);/s,
     );
     expect(mobileCss).toMatch(
-      /\.toast-region\s*\{[^}]*inset:\s*calc\(64px \+ env\(safe-area-inset-top,\s*0px\)\) 0 auto 0;/s,
+      /\.toast-region\s*\{[^}]*inset:\s*auto 0 calc\(72px \+ env\(safe-area-inset-bottom,\s*0px\)\) 0;/s,
     );
     expect(mobileCss).toMatch(
-      /\[popover\]\.undo-toast\s*\{[^}]*inset:\s*calc\(64px \+ env\(safe-area-inset-top,\s*0px\)\) 0 auto 0;[^}]*max-width:\s*min\(400px,\s*calc\(100vw - 24px\)\);/s,
+      /\[popover\]\.undo-toast\s*\{[^}]*inset:\s*auto 0 calc\(72px \+ env\(safe-area-inset-bottom,\s*0px\)\) 0;[^}]*max-width:\s*min\(400px,\s*calc\(100vw - 24px\)\);/s,
     );
   });
 });

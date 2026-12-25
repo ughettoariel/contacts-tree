@@ -485,11 +485,11 @@
   }
 
   .toast-region {
-    inset: calc(64px + env(safe-area-inset-top, 0px)) 0 auto 0;
+    inset: auto 0 calc(72px + env(safe-area-inset-bottom, 0px)) 0;
   }
 
   [popover].undo-toast {
-    inset: calc(64px + env(safe-area-inset-top, 0px)) 0 auto 0;
+    inset: auto 0 calc(72px + env(safe-area-inset-bottom, 0px)) 0;
     max-width: min(400px, calc(100vw - 24px));
   }
 

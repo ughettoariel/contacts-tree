@@ -345,6 +345,8 @@ export function MobileWorkspaceView({
           onOpenExtensionCapture={onMobileOpenExtensionCapture}
           onRemoveSocialLink={onRemoveSocialLink}
           onOpenSocialImporter={onMobileOpenSocialImporter}
+          onResolveAmbiguousRelation={onResolveAmbiguousRelation}
+          onDismissAmbiguousRelation={onDismissAmbiguousRelation}
           onReportError={onReportError}
         />
       </MobileBottomSheet>

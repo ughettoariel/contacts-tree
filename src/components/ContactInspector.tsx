@@ -54,6 +54,8 @@ interface ContactInspectorProps {
   onOpenExtensionCapture?: () => void;
   onRemoveSocialLink: (contactId: string, link: VerifiedSocialLink) => void;
   onOpenSocialImporter: (initialTab?: 'exports' | 'lookup') => void;
+  onResolveAmbiguousRelation?: (item: AmbiguousRelationItem, candidateContactId: string) => void;
+  onDismissAmbiguousRelation?: (itemId: string) => void;
   onReportError: (message: string) => void;
 }
 
@@ -97,6 +99,8 @@ export const ContactInspector = memo(function ContactInspector({
   onOpenExtensionCapture,
   onRemoveSocialLink,
   onOpenSocialImporter,
+  onResolveAmbiguousRelation,
+  onDismissAmbiguousRelation,
   onReportError,
 }: ContactInspectorProps) {
   const [activeTab, setActiveTab] = useState<InspectorTab>('connections');
@@ -161,6 +165,8 @@ export const ContactInspector = memo(function ContactInspector({
         pendingDiff={pendingDiff}
         ambiguousRelations={contactAmbiguousRelations}
         allContactsById={allContactsById}
+        onResolveAmbiguousRelation={onResolveAmbiguousRelation}
+        onDismissAmbiguousRelation={onDismissAmbiguousRelation}
       />
 
       <div className="inspector-tabs" role="tablist" aria-label="Secciones de la ficha">

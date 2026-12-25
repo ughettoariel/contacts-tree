@@ -933,6 +933,9 @@
   z-index: 24;
   width: 344px;
   max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px;
   border-radius: 14px;
   border: 1px solid var(--border-strong);
