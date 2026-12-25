@@ -994,7 +994,7 @@ describe('App account connection flows without demo data', () => {
       expect(screen.getByText('1 contactos')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sincronizar' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar desde Google' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Reconectar con Google' })).toBeInTheDocument();
     });

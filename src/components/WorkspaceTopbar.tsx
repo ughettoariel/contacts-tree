@@ -130,6 +130,38 @@ export function WorkspaceTopbar({
                 </label>
               </fieldset>
 
+              {activeSource === 'google' ? (
+                <button
+                  type="button"
+                  className="btn btn-quiet topbar-mobile-resync"
+                  disabled={isConnectingGoogle || isPushingGoogle}
+                  aria-label={isConnectingGoogle ? 'Actualizando…' : 'Actualizar desde Google'}
+                  title={isConnectingGoogle ? 'Actualizando…' : 'Actualizar desde Google'}
+                  onClick={onSyncGoogle}
+                >
+                  <svg
+                    className={`topbar-resync-icon ${isConnectingGoogle ? 'is-spinning' : ''}`}
+                    viewBox="0 0 24 24"
+                    width="16"
+                    height="16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                    <path d="M21 3v6h-6" />
+                  </svg>
+                  {pendingDiffsCount === 0 ? (
+                    <span className="topbar-mobile-resync-label">
+                      {isConnectingGoogle ? 'Actualizando…' : 'Actualizar'}
+                    </span>
+                  ) : null}
+                </button>
+              ) : null}
+
               {activeSource === 'google' && pendingDiffsCount > 0 ? (
                 <button
                   type="button"
@@ -201,7 +233,7 @@ export function WorkspaceTopbar({
                       disabled={isConnectingGoogle || isPushingGoogle}
                       onClick={onSyncGoogle}
                     >
-                      {isConnectingGoogle ? 'Sincronizando…' : 'Sincronizar'}
+                      {isConnectingGoogle ? 'Actualizando…' : 'Actualizar desde Google'}
                     </button>
                   </>
                 ) : null}

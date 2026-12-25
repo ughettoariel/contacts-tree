@@ -38,6 +38,7 @@ export interface Contact {
   relations: ContactRelation[];
   photoUrl: string | null;
   photoBase64: string | null;
+  photoRef?: string;
   photoRemoved: boolean;
   notes: string;
   etag?: string;

@@ -832,6 +832,7 @@ export async function archiveAndUploadContactPhoto(
         etag: uploaded.etag ?? input.contact.etag,
         photoUrl: uploaded.photoUrl ?? input.contact.photoUrl,
         photoBase64: uploaded.photoUrl ? null : (archivedPhoto.dataUrl ?? input.photoDataUrl),
+        photoRef: archivedPhoto.storageRef,
         photoRemoved: false,
       },
     };
@@ -843,6 +844,7 @@ export async function archiveAndUploadContactPhoto(
     updatedContact: {
       ...input.contact,
       photoBase64: archivedPhoto.dataUrl ?? input.photoDataUrl,
+      photoRef: archivedPhoto.storageRef,
       photoRemoved: false,
     },
   };
@@ -972,8 +974,9 @@ export async function applyGoogleDiffs(
       };
 
       if (contact.photoBase64) {
+        let archivedPhotoRef = contact.photoRef;
         if (options.photoStore && options.userId) {
-          await options.photoStore.archive({
+          const archivedPhoto = await options.photoStore.archive({
             userId: options.userId,
             contactId: normalizePhotoContactId(targetResourceName),
             bytes: decodeBase64ToBytes(contact.photoBase64),
@@ -981,6 +984,7 @@ export async function applyGoogleDiffs(
             width: PHOTO_MAX_DIMENSION,
             height: PHOTO_MAX_DIMENSION,
           });
+          archivedPhotoRef = archivedPhoto.storageRef;
         }
         const photoResult = await uploadGoogleContactPhoto(
           targetResourceName,
@@ -992,6 +996,7 @@ export async function applyGoogleDiffs(
           etag: photoResult.etag ?? syncedContact.etag,
           photoUrl: photoResult.photoUrl ?? syncedContact.photoUrl,
           photoBase64: null,
+          ...(archivedPhotoRef ? { photoRef: archivedPhotoRef } : {}),
           photoRemoved: false,
         };
       } else if (contact.photoRemoved) {

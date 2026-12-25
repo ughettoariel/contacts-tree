@@ -130,6 +130,9 @@ function sanitizeContactForStorage(contact: Contact): Contact {
   if (isValidContactGender(contact.gender)) {
     sanitized.gender = contact.gender;
   }
+  if (typeof contact.photoRef === 'string' && contact.photoRef.trim()) {
+    sanitized.photoRef = contact.photoRef.trim();
+  }
   if (contact.etag) {
     sanitized.etag = String(contact.etag);
   }

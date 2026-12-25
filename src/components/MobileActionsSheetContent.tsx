@@ -63,7 +63,7 @@ export function MobileActionsSheetContent({
               onClick={onSyncGoogle}
             >
               <span className="mobile-action-row-main">
-                {isConnectingGoogle ? 'Sincronizando…' : 'Sincronizar'}
+                {isConnectingGoogle ? 'Actualizando…' : 'Actualizar desde Google'}
               </span>
               <span className="mobile-action-row-meta">Google People</span>
             </button>

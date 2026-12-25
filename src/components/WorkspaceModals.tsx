@@ -7,6 +7,7 @@ import type { ParsedSocialProfile, SocialMatchSuggestion } from '../social/types
 import type { BulkCaptureApplySelection } from './ExtensionCapturePanel';
 import { GenderPromptDialog } from './GenderPromptDialog';
 import { LazyExtensionCapturePanel, LazySocialImportDialog } from './modalLoaders';
+import { ResyncConfirmDialog } from './ResyncConfirmDialog';
 import type { SocialDialogTab } from './SocialImportDialog';
 import { UndoToast, type ToastNotice } from './UndoToast';
 
@@ -26,8 +27,14 @@ interface WorkspaceModalsProps {
   parsedSocialProfiles: readonly ParsedSocialProfile[];
   pendingSocialSuggestions: readonly SocialMatchSuggestion[];
   pendingGenderPrompt: PendingGenderPrompt | null;
+  isResyncConfirmOpen: boolean;
+  pendingDiffsCount: number;
+  isResyncBusy: boolean;
   toast: ToastNotice | null;
   statusMessage: string;
+  onCancelResyncConfirm: () => void;
+  onConfirmPushThenResync: () => void;
+  onConfirmResyncAnyway: () => void;
   onApplyGenderSelections: (
     selections: Readonly<Record<string, ContactGender>>,
     edgeIds: string | readonly string[],
@@ -68,8 +75,14 @@ export function WorkspaceModals({
   parsedSocialProfiles,
   pendingSocialSuggestions,
   pendingGenderPrompt,
+  isResyncConfirmOpen,
+  pendingDiffsCount,
+  isResyncBusy,
   toast,
   statusMessage,
+  onCancelResyncConfirm,
+  onConfirmPushThenResync,
+  onConfirmResyncAnyway,
   onApplyGenderSelections,
   onDismissGenderPrompt,
   onCloseExtensionModal,
@@ -141,6 +154,15 @@ export function WorkspaceModals({
         prompt={pendingGenderPrompt}
         onApply={onApplyGenderSelections}
         onDismiss={onDismissGenderPrompt}
+      />
+
+      <ResyncConfirmDialog
+        isOpen={isResyncConfirmOpen}
+        pendingDiffsCount={pendingDiffsCount}
+        isBusy={isResyncBusy}
+        onCancel={onCancelResyncConfirm}
+        onPushFirst={onConfirmPushThenResync}
+        onResyncAnyway={onConfirmResyncAnyway}
       />
 
       <UndoToast toast={toast} onDismiss={onDismissToast} />

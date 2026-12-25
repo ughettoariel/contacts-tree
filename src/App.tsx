@@ -106,6 +106,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     setErrorMessage: graph.setErrorMessage,
     setStatusMessage: graph.setStatusMessage,
     loadContactsIntoGraph: graph.loadContactsIntoGraph,
+    mergeGoogleContactsIntoGraph: graph.mergeGoogleContactsIntoGraph,
     persistGraphToCloud: graph.persistGraphToCloud,
     showToast: graphHistory.showToast,
   });
@@ -425,7 +426,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
           void googleSync.handlePushGoogleDiffs();
         }}
         onSyncGoogle={() => {
-          void googleSync.handleConnectGoogle();
+          googleSync.handleRequestResyncGoogle();
         }}
         onReconnectGoogle={() => {
           void googleSync.handleReconnectGoogle();
@@ -492,7 +493,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
             void googleSync.handlePushGoogleDiffs();
           }}
           onSyncGoogle={() => {
-            void googleSync.handleConnectGoogle();
+            googleSync.handleRequestResyncGoogle();
           }}
           onOpenSocialImporter={() => socialAndExtension.handleOpenSocialImporter('exports')}
           onOpenExtensionModal={socialAndExtension.handleOpenExtensionModal}
@@ -527,8 +528,16 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         parsedSocialProfiles={socialAndExtension.parsedSocialProfiles}
         pendingSocialSuggestions={socialAndExtension.pendingSocialSuggestions}
         pendingGenderPrompt={graphHistory.pendingGenderPrompt}
+        isResyncConfirmOpen={googleSync.isResyncConfirmOpen}
+        pendingDiffsCount={googleSync.pendingDiffs.length}
+        isResyncBusy={googleSync.isConnectingGoogle || googleSync.isPushingGoogle}
         toast={graphHistory.toast}
         statusMessage={graph.statusMessage}
+        onCancelResyncConfirm={googleSync.handleCancelResyncConfirm}
+        onConfirmPushThenResync={() => {
+          void googleSync.handleConfirmPushThenResync();
+        }}
+        onConfirmResyncAnyway={googleSync.handleConfirmResyncAnyway}
         onApplyGenderSelections={graphHistory.handleApplyGenderSelections}
         onDismissGenderPrompt={graphHistory.dismissGenderPrompt}
         onCloseExtensionModal={socialAndExtension.handleCloseExtensionModal}
