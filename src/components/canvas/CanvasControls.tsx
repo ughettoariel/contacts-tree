@@ -11,6 +11,7 @@ interface CanvasControlsProps {
   onZoomOut: () => void;
   onZoomIn: () => void;
   onFitToScreen: () => void;
+  onAutoArrange?: () => void;
   onOpenSelectedInspector?: () => void;
   onOpenQuickConnect?: () => void;
 }
@@ -25,6 +26,7 @@ export function CanvasControls({
   onZoomOut,
   onZoomIn,
   onFitToScreen,
+  onAutoArrange,
   onOpenSelectedInspector,
   onOpenQuickConnect,
 }: CanvasControlsProps) {
@@ -123,6 +125,18 @@ export function CanvasControls({
           <button type="button" className="btn btn-compact btn-quiet" onClick={onFitToScreen}>
             Ajustar
           </button>
+          {onAutoArrange && visibleContactsCount > 1 ? (
+            <>
+              <span className="canvas-hud-sep" aria-hidden="true" />
+              <button
+                type="button"
+                className="btn btn-compact btn-quiet"
+                onClick={onAutoArrange}
+              >
+                Auto-organizar
+              </button>
+            </>
+          ) : null}
         </div>
       </div>
     </>

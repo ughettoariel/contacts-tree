@@ -7,6 +7,7 @@ interface MobileActionsSheetContentProps {
   isConnectingGoogle: boolean;
   isPushingGoogle: boolean;
   onToggleCoupleBranches: () => void;
+  onAutoArrange: () => void;
   onPushGoogleDiffs: () => void;
   onSyncGoogle: () => void;
   onOpenSocialImporter: () => void;
@@ -25,6 +26,7 @@ export function MobileActionsSheetContent({
   isConnectingGoogle,
   isPushingGoogle,
   onToggleCoupleBranches,
+  onAutoArrange,
   onPushGoogleDiffs,
   onSyncGoogle,
   onOpenSocialImporter,
@@ -84,6 +86,14 @@ export function MobileActionsSheetContent({
             <span className="mobile-action-row-meta">
               {coupleBranchesEnabled ? 'Activado' : 'Directo'}
             </span>
+          </button>
+          <button
+            type="button"
+            className="mobile-action-row"
+            onClick={onAutoArrange}
+          >
+            <span className="mobile-action-row-main">Auto-organizar</span>
+            <span className="mobile-action-row-meta">Por generaciones</span>
           </button>
         </div>
       </section>
