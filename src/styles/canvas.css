@@ -131,6 +131,7 @@
   position: absolute;
   top: 0;
   left: 0;
+  z-index: 1;
   overflow: visible;
   pointer-events: none;
 }
@@ -176,11 +177,18 @@
   pointer-events: none;
 }
 
-.edge-pills-layer,
+.edge-pills-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+}
+
 .nodes-layer {
   position: absolute;
   top: 0;
   left: 0;
+  z-index: 4;
 }
 
 .edge-pill-btn {
@@ -242,8 +250,14 @@
   z-index: 10;
 }
 
-.contact-node-shell.is-dimmed {
-  opacity: 0.36;
+.contact-node-shell.is-dimmed .contact-node {
+  background: var(--bg-surface);
+  border-color: var(--border);
+  box-shadow: none;
+}
+
+.contact-node-shell.is-dimmed .contact-node > * {
+  opacity: 0.4;
 }
 
 .contact-node {

@@ -72,10 +72,24 @@ export function fromGoogleRelationType(type: string | null | undefined): string 
   return LOWERCASE_GOOGLE_TO_INTERNAL_RELATION.get(trimmed.toLowerCase()) ?? trimmed;
 }
 
+const RELATION_KEY_ALIASES = new Map<string, string>([
+  ['son', 'Hijo'],
+  ['daughter', 'Hija'],
+  ['domesticpartner', 'partner'],
+  ['domestic-partner', 'partner'],
+  ['brother-in-law', 'brotherInLaw'],
+  ['sister-in-law', 'sisterInLaw'],
+  ['in-law', 'inLaw'],
+  ['colleague', 'Colega'],
+  ['referred-by', 'referredBy'],
+  ['referred by', 'referredBy'],
+]);
+
 export function getRelationInfo(key: string | null | undefined): RelationCatalogEntry {
   const normalizedKey = String(key ?? '').trim();
+  const lookupKey = RELATION_KEY_ALIASES.get(normalizedKey.toLowerCase()) ?? normalizedKey;
   const match = RELATION_CATALOG.find(
-    (entry) => entry.key.toLowerCase() === normalizedKey.toLowerCase(),
+    (entry) => entry.key.toLowerCase() === lookupKey.toLowerCase(),
   );
   if (match) {
     return match;

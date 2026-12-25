@@ -170,4 +170,34 @@ describe('relations catalog and symmetry', () => {
     expect(fromGoogleRelationType('Cuñado/a')).toBe('inLaw');
     expect(fromGoogleRelationType('spouse')).toBe('spouse');
   });
+
+  it('localizes English Google Contacts relation labels to Spanish display labels case-insensitively', () => {
+    const cases: Array<[string, string, string]> = [
+      ['Son', 'Hijo', 'family'],
+      ['son', 'Hijo', 'family'],
+      ['Daughter', 'Hija', 'family'],
+      ['DAUGHTER', 'Hija', 'family'],
+      ['Father', 'Padre', 'family'],
+      ['Mother', 'Madre', 'family'],
+      ['Parent', 'Progenitor', 'family'],
+      ['Spouse', 'Cónyuge', 'partner'],
+      ['Partner', 'Pareja', 'partner'],
+      ['Brother', 'Hermano', 'family'],
+      ['Sister', 'Hermana', 'family'],
+      ['Child', 'Hijo/a', 'family'],
+      ['Friend', 'Amigo/a', 'social'],
+      ['Manager', 'Jefe/a', 'work'],
+      ['Assistant', 'Asistente', 'work'],
+    ];
+
+    for (const [input, expectedLabel, expectedCategory] of cases) {
+      expect(getRelationInfo(input)).toMatchObject({
+        label: expectedLabel,
+        category: expectedCategory,
+      });
+    }
+
+    expect(getInverseRelationKey('Son')).toBe('father');
+    expect(getInverseRelationKey('Daughter')).toBe('mother');
+  });
 });
