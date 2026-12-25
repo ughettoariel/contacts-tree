@@ -124,7 +124,9 @@ export function CanvasControls({
         </div>
       </div>
 
-      <div className={`canvas-hud ${isSuggestionsOpen ? 'has-open-popover' : ''}`}>
+      <div
+        className={`canvas-hud ${isSuggestionsOpen && canShowSuggestions ? 'has-open-popover' : ''}`}
+      >
         <div className="canvas-hud-cluster">
           <div className="canvas-summary">
             {visibleContactsCount} en mapa · {edgesCount} vínculos · {coupleBranchesCount} ramas de

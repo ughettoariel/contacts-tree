@@ -24,6 +24,7 @@ import type { GraphStateRefs, PersistGraphToCloudFn } from './types';
 
 export interface PendingGenderPrompt {
   edgeId: string;
+  edgeIds?: string[];
   contacts: Contact[];
 }
 
@@ -598,7 +599,10 @@ export function useGraphUndoHistory({
   );
 
   const handleApplyGenderSelections = useCallback(
-    (selections: Readonly<Record<string, ContactGender>>, targetEdgeId?: string | null) => {
+    (
+      selections: Readonly<Record<string, ContactGender>>,
+      targetEdgeIds?: string | readonly string[] | null,
+    ) => {
       const entries = Object.entries(selections);
       setPendingGenderPrompt(null);
       if (entries.length === 0) {
@@ -612,10 +616,18 @@ export function useGraphUndoHistory({
       });
       const updatedContactsById = new Map(updatedContacts.map((contact) => [contact.id, contact]));
 
+      const targetEdgeIdSet = new Set<string>(
+        Array.isArray(targetEdgeIds)
+          ? targetEdgeIds
+          : typeof targetEdgeIds === 'string' && targetEdgeIds
+            ? [targetEdgeIds]
+            : [],
+      );
+
       let nextEdges = edgesRef.current;
-      if (targetEdgeId) {
+      if (targetEdgeIdSet.size > 0) {
         nextEdges = nextEdges.map((edge) => {
-          if (edge.id !== targetEdgeId) {
+          if (!targetEdgeIdSet.has(edge.id)) {
             return edge;
           }
           const fromContact = updatedContactsById.get(edge.fromId);
@@ -780,7 +792,8 @@ export function useGraphUndoHistory({
       }
       if (promptContactsById.size > 0) {
         setPendingGenderPrompt({
-          edgeId: createdEdges[createdEdges.length - 1].id,
+          edgeId: createdEdges[0].id,
+          edgeIds: createdEdges.map((edge) => edge.id),
           contacts: Array.from(promptContactsById.values()),
         });
       }

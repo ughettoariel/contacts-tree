@@ -36,6 +36,9 @@ export function FamilySuggestionsControl({
 
   useEffect(() => {
     onOpenChange?.(effectiveOpen);
+    return () => {
+      onOpenChange?.(false);
+    };
   }, [effectiveOpen, onOpenChange]);
 
   useEffect(() => {

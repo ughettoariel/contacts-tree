@@ -4,7 +4,10 @@ import type { PendingGenderPrompt } from '../hooks/useGraphUndoHistory';
 
 interface GenderPromptDialogProps {
   prompt: PendingGenderPrompt | null;
-  onApply: (selections: Readonly<Record<string, ContactGender>>, edgeId: string) => void;
+  onApply: (
+    selections: Readonly<Record<string, ContactGender>>,
+    edgeIds: string | readonly string[],
+  ) => void;
   onDismiss: () => void;
 }
 
@@ -155,7 +158,7 @@ export function GenderPromptDialog({ prompt, onApply, onDismiss }: GenderPromptD
     } else {
       dialog?.removeAttribute('open');
     }
-    onApply(selections, prompt.edgeId);
+    onApply(selections, prompt.edgeIds ?? prompt.edgeId);
   }
 
   return (
