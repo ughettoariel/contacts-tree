@@ -3,6 +3,12 @@ export {
   reconcileInferredFamilyEdges,
 } from './familyInference';
 export {
+  computeFamilyLinkSuggestions,
+  makeFamilySuggestionPairKey,
+  type FamilyLinkSuggestion,
+  type FamilySuggestionRule,
+} from './familySuggestions';
+export {
   computePendingDiffs,
   getContactFullName,
   getContactInitials,

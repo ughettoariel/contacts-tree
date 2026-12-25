@@ -27,7 +27,7 @@ interface WorkspaceModalsProps {
   statusMessage: string;
   onApplyGenderSelections: (
     selections: Readonly<Record<string, ContactGender>>,
-    edgeId: string,
+    edgeIds: string | readonly string[],
   ) => void;
   onDismissGenderPrompt: () => void;
   onCloseExtensionModal: () => void;

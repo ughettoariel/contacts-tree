@@ -1,6 +1,11 @@
-import { useMemo, useRef } from 'react';
-import type { PhotoStore } from './adapters';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  loadDismissedFamilySuggestions,
+  saveDismissedFamilySuggestions,
+  type PhotoStore,
+} from './adapters';
 import type { UseCloudGraphOptions } from './auth';
+import { computeFamilyLinkSuggestions } from './core';
 import { AccountConnectView } from './components/AccountConnectView';
 import { DesktopWorkspaceView } from './components/DesktopWorkspaceView';
 import { MobileWorkspaceView } from './components/MobileWorkspaceView';
@@ -29,6 +34,9 @@ export interface AppProps {
 export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }: AppProps = {}) {
   const graph = useContactsGraphState(cloudOptions);
   const vcardInputRef = useRef<HTMLInputElement | null>(null);
+  const [dismissedSuggestionPairKeys, setDismissedSuggestionPairKeys] = useState<Set<string>>(() =>
+    loadDismissedFamilySuggestions(),
+  );
 
   const workspace = useResponsiveWorkspace({
     contacts: graph.contacts,
@@ -149,6 +157,35 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     ? (socialAndExtension.candidatePhotosByContact[selectedContact.id] ?? EMPTY_CANDIDATE_PHOTOS)
     : EMPTY_CANDIDATE_PHOTOS;
 
+  const familySuggestions = useMemo(
+    () =>
+      computeFamilyLinkSuggestions(graph.contacts, graph.edges, dismissedSuggestionPairKeys),
+    [dismissedSuggestionPairKeys, graph.contacts, graph.edges],
+  );
+
+  const setGraphStatusMessage = graph.setStatusMessage;
+  const acceptFamilySuggestions = graphHistory.handleAcceptFamilySuggestions;
+
+  const handleDismissFamilySuggestion = useCallback(
+    (pairKey: string) => {
+      setDismissedSuggestionPairKeys((current) => {
+        if (current.has(pairKey)) {
+          return current;
+        }
+        const next = new Set(current);
+        next.add(pairKey);
+        saveDismissedFamilySuggestions(next);
+        return next;
+      });
+      setGraphStatusMessage('Sugerencia descartada.');
+    },
+    [setGraphStatusMessage],
+  );
+
+  const handleAcceptAllFamilySuggestions = useCallback(() => {
+    acceptFamilySuggestions(familySuggestions);
+  }, [acceptFamilySuggestions, familySuggestions]);
+
   const useGooglePhotoPipeline =
     graph.activeSource === 'google' || Boolean(injectedPhotoStore) || Boolean(cropPhoto);
   const sourceLabel =
@@ -222,6 +259,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     datasetNonce: graph.datasetNonce,
     layoutMode: graph.layoutMode,
     coupleBranchesEnabled: graph.coupleBranchesEnabled,
+    familySuggestions,
     isUploadingPhoto: googleSync.isUploadingPhoto,
     useGooglePhotoPipeline,
     onTrayFilterChange: workspace.setTrayFilter,
@@ -235,6 +273,9 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     onMoveNodes: graphHistory.handleMoveNodes,
     onMoveNodesEnd: graphHistory.handleMoveNodesEnd,
     onAutoArrange: graphHistory.handleAutoArrange,
+    onAcceptFamilySuggestion: graphHistory.handleAcceptFamilySuggestion,
+    onAcceptAllFamilySuggestions: handleAcceptAllFamilySuggestions,
+    onDismissFamilySuggestion: handleDismissFamilySuggestion,
     onCreateEdge: graphHistory.handleCreateEdge,
     onUpdateEdge: graphHistory.handleUpdateEdge,
     onInvertEdge: graphHistory.handleInvertEdge,

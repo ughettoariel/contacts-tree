@@ -1,5 +1,7 @@
-import type { Contact } from '../../core';
+import { useState } from 'react';
+import type { Contact, FamilyLinkSuggestion } from '../../core';
 import { MobileSelectedContactBar } from '../mobile/MobileSelectedContactBar';
+import { FamilySuggestionsControl } from './FamilySuggestionsControl';
 
 interface CanvasControlsProps {
   isMobileLayout: boolean;
@@ -8,6 +10,10 @@ interface CanvasControlsProps {
   edgesCount: number;
   coupleBranchesCount: number;
   selectedContact: Contact | null;
+  familySuggestions?: readonly FamilyLinkSuggestion[];
+  onAcceptFamilySuggestion?: (suggestion: FamilyLinkSuggestion) => void;
+  onAcceptAllFamilySuggestions?: () => void;
+  onDismissFamilySuggestion?: (pairKey: string) => void;
   onZoomOut: () => void;
   onZoomIn: () => void;
   onFitToScreen: () => void;
@@ -23,6 +29,10 @@ export function CanvasControls({
   edgesCount,
   coupleBranchesCount,
   selectedContact,
+  familySuggestions = [],
+  onAcceptFamilySuggestion,
+  onAcceptAllFamilySuggestions,
+  onDismissFamilySuggestion,
   onZoomOut,
   onZoomIn,
   onFitToScreen,
@@ -30,9 +40,30 @@ export function CanvasControls({
   onOpenSelectedInspector,
   onOpenQuickConnect,
 }: CanvasControlsProps) {
+  const [isSuggestionsOpen, setIsSuggestionsOpen] = useState(false);
+
+  const canShowSuggestions =
+    familySuggestions.length > 0 &&
+    Boolean(onAcceptFamilySuggestion) &&
+    Boolean(onAcceptAllFamilySuggestions) &&
+    Boolean(onDismissFamilySuggestion);
+
   if (isMobileLayout) {
     return (
       <>
+        {canShowSuggestions &&
+        onAcceptFamilySuggestion &&
+        onAcceptAllFamilySuggestions &&
+        onDismissFamilySuggestion ? (
+          <FamilySuggestionsControl
+            suggestions={familySuggestions}
+            isMobileLayout
+            onAcceptSuggestion={onAcceptFamilySuggestion}
+            onAcceptAllSuggestions={onAcceptAllFamilySuggestions}
+            onDismissSuggestion={onDismissFamilySuggestion}
+          />
+        ) : null}
+
         <div className="canvas-zoom-controls canvas-fit-pill-mobile">
           <button
             type="button"
@@ -72,25 +103,41 @@ export function CanvasControls({
 
   return (
     <>
-      <div className="canvas-legend-floating">
-        <div className="legend" aria-label="Tipos de vínculo">
-          <span className="legend-item">
-            <span className="legend-dot legend-dot-partner" aria-hidden="true" />
-            Pareja
-          </span>
-          <span className="legend-item">
-            <span className="legend-dot legend-dot-family" aria-hidden="true" />
-            Familia
-          </span>
-          <span className="legend-item">
-            <span className="legend-dot legend-dot-work" aria-hidden="true" />
-            Trabajo
-          </span>
-          <span className="legend-item">
-            <span className="legend-dot legend-dot-social" aria-hidden="true" />
-            Social
-          </span>
+      <div className={`canvas-top-bar ${isSuggestionsOpen && canShowSuggestions ? 'has-open-popover' : ''}`}>
+        <div className="canvas-legend-floating">
+          <div className="legend" aria-label="Tipos de vínculo">
+            <span className="legend-item">
+              <span className="legend-dot legend-dot-partner" aria-hidden="true" />
+              Pareja
+            </span>
+            <span className="legend-item">
+              <span className="legend-dot legend-dot-family" aria-hidden="true" />
+              Familia
+            </span>
+            <span className="legend-item">
+              <span className="legend-dot legend-dot-work" aria-hidden="true" />
+              Trabajo
+            </span>
+            <span className="legend-item">
+              <span className="legend-dot legend-dot-social" aria-hidden="true" />
+              Social
+            </span>
+          </div>
         </div>
+
+        {canShowSuggestions &&
+        onAcceptFamilySuggestion &&
+        onAcceptAllFamilySuggestions &&
+        onDismissFamilySuggestion ? (
+          <FamilySuggestionsControl
+            suggestions={familySuggestions}
+            isMobileLayout={false}
+            onAcceptSuggestion={onAcceptFamilySuggestion}
+            onAcceptAllSuggestions={onAcceptAllFamilySuggestions}
+            onDismissSuggestion={onDismissFamilySuggestion}
+            onOpenChange={setIsSuggestionsOpen}
+          />
+        ) : null}
       </div>
 
       <div className="canvas-hud">

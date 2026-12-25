@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { VerifiedSocialLink } from '../adapters';
 import type {
   Contact,
+  FamilyLinkSuggestion,
   NodePosition,
   NodePositionMap,
   PendingContactDiff,
@@ -43,6 +44,7 @@ interface MobileWorkspaceViewProps {
   datasetNonce: number;
   layoutMode: LayoutMode;
   coupleBranchesEnabled: boolean;
+  familySuggestions: readonly FamilyLinkSuggestion[];
   activeSource: AccountSource;
   sourceLabel: string | null;
   pendingDiffsCount: number;
@@ -69,6 +71,9 @@ interface MobileWorkspaceViewProps {
   onMoveNodes: (positions: NodePositionMap) => void;
   onMoveNodesEnd: (positions: NodePositionMap, previousPositions: NodePositionMap) => void;
   onAutoArrange: () => void;
+  onAcceptFamilySuggestion: (suggestion: FamilyLinkSuggestion) => void;
+  onAcceptAllFamilySuggestions: () => void;
+  onDismissFamilySuggestion: (pairKey: string) => void;
   onCreateEdge: (fromId: string, toId: string, fromLabel: string, toLabel: string) => void;
   onUpdateEdge: (
     edgeId: string,
@@ -127,6 +132,7 @@ export function MobileWorkspaceView({
   datasetNonce,
   layoutMode,
   coupleBranchesEnabled,
+  familySuggestions,
   activeSource,
   sourceLabel,
   pendingDiffsCount,
@@ -153,6 +159,9 @@ export function MobileWorkspaceView({
   onMoveNodes,
   onMoveNodesEnd,
   onAutoArrange,
+  onAcceptFamilySuggestion,
+  onAcceptAllFamilySuggestions,
+  onDismissFamilySuggestion,
   onCreateEdge,
   onUpdateEdge,
   onInvertEdge,
@@ -210,7 +219,11 @@ export function MobileWorkspaceView({
         focusRequest={focusRequest}
         datasetNonce={datasetNonce}
         totalContactCount={contacts.length}
+        familySuggestions={familySuggestions}
         isMobileLayout
+        onAcceptFamilySuggestion={onAcceptFamilySuggestion}
+        onAcceptAllFamilySuggestions={onAcceptAllFamilySuggestions}
+        onDismissFamilySuggestion={onDismissFamilySuggestion}
         onOpenSelectedInspector={onOpenSelectedInspector}
         onOpenQuickConnect={contacts.length > 1 ? handleOpenQuickConnect : undefined}
         onSelectContact={onSelectContact}

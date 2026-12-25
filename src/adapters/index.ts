@@ -6,6 +6,11 @@ export {
   saveLocalContactGenders,
 } from './contactGenderStorage';
 export {
+  DISMISSED_FAMILY_SUGGESTIONS_STORAGE_KEY,
+  loadDismissedFamilySuggestions,
+  saveDismissedFamilySuggestions,
+} from './dismissedSuggestionsStorage';
+export {
   buildUserGraphPath,
   createEmptyStoredGraph,
   createFirebaseFirestoreDriver,

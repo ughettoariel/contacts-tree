@@ -9,11 +9,13 @@ import {
   createBidirectionalEdge,
   findContactsNeedingGenderPrompt,
   getContactFullName,
+  makeFamilySuggestionPairKey,
   reconcileInferredFamilyEdges,
   resolveGenderedEdgeLabels,
   syncRelationsFromEdges,
   type Contact,
   type ContactGender,
+  type FamilyLinkSuggestion,
   type NodePosition,
   type NodePositionMap,
   type RelationshipEdge,
@@ -22,6 +24,7 @@ import type { GraphStateRefs, PersistGraphToCloudFn } from './types';
 
 export interface PendingGenderPrompt {
   edgeId: string;
+  edgeIds?: string[];
   contacts: Contact[];
 }
 
@@ -596,7 +599,10 @@ export function useGraphUndoHistory({
   );
 
   const handleApplyGenderSelections = useCallback(
-    (selections: Readonly<Record<string, ContactGender>>, targetEdgeId?: string | null) => {
+    (
+      selections: Readonly<Record<string, ContactGender>>,
+      targetEdgeIds?: string | readonly string[] | null,
+    ) => {
       const entries = Object.entries(selections);
       setPendingGenderPrompt(null);
       if (entries.length === 0) {
@@ -610,10 +616,18 @@ export function useGraphUndoHistory({
       });
       const updatedContactsById = new Map(updatedContacts.map((contact) => [contact.id, contact]));
 
+      const targetEdgeIdSet = new Set<string>(
+        Array.isArray(targetEdgeIds)
+          ? targetEdgeIds
+          : typeof targetEdgeIds === 'string' && targetEdgeIds
+            ? [targetEdgeIds]
+            : [],
+      );
+
       let nextEdges = edgesRef.current;
-      if (targetEdgeId) {
+      if (targetEdgeIdSet.size > 0) {
         nextEdges = nextEdges.map((edge) => {
-          if (edge.id !== targetEdgeId) {
+          if (!targetEdgeIdSet.has(edge.id)) {
             return edge;
           }
           const fromContact = updatedContactsById.get(edge.fromId);
@@ -689,6 +703,141 @@ export function useGraphUndoHistory({
     showToast,
   ]);
 
+  const handleAcceptFamilySuggestions = useCallback(
+    (suggestions: readonly FamilyLinkSuggestion[]) => {
+      if (suggestions.length === 0) {
+        return;
+      }
+      const currentContacts = contactsRef.current;
+      const previousEdges = edgesRef.current;
+      const previousPositions = positionsRef.current;
+      const existingPairKeys = new Set(
+        previousEdges.map((edge) => makeFamilySuggestionPairKey(edge.fromId, edge.toId)),
+      );
+
+      const updatedEdges = [...previousEdges];
+      const createdEdges: RelationshipEdge[] = [];
+      const nextPositions = { ...previousPositions };
+      let firstAccepted: FamilyLinkSuggestion | null = null;
+
+      for (const suggestion of suggestions) {
+        if (suggestion.fromId === suggestion.toId) {
+          continue;
+        }
+        const fromContact = contactsByIdRef.current.get(suggestion.fromId);
+        const toContact = contactsByIdRef.current.get(suggestion.toId);
+        if (!fromContact || !toContact) {
+          continue;
+        }
+        const pairKey = makeFamilySuggestionPairKey(suggestion.fromId, suggestion.toId);
+        if (existingPairKeys.has(pairKey)) {
+          continue;
+        }
+        existingPairKeys.add(pairKey);
+
+        const resolvedLabels = resolveGenderedEdgeLabels(
+          suggestion.fromLabel,
+          suggestion.toLabel,
+          fromContact.gender,
+          toContact.gender,
+        );
+        const createdEdge = createBidirectionalEdge(
+          suggestion.fromId,
+          suggestion.toId,
+          resolvedLabels.fromLabel,
+          resolvedLabels.toLabel,
+        );
+        updatedEdges.push(createdEdge);
+        createdEdges.push(createdEdge);
+        if (!firstAccepted) {
+          firstAccepted = suggestion;
+        }
+        if (!nextPositions[suggestion.fromId]) {
+          nextPositions[suggestion.fromId] = findOpenSpotNear(
+            nextPositions[suggestion.toId],
+            nextPositions,
+          );
+        }
+        if (!nextPositions[suggestion.toId]) {
+          nextPositions[suggestion.toId] = findOpenSpotNear(
+            nextPositions[suggestion.fromId],
+            nextPositions,
+          );
+        }
+      }
+
+      if (createdEdges.length === 0) {
+        return;
+      }
+
+      const nextEdges = reconcileInferredFamilyEdges(currentContacts, updatedEdges);
+      const nextContacts = syncRelationsFromEdges(currentContacts, nextEdges);
+
+      setEdges(nextEdges);
+      setContacts(nextContacts);
+      setPositions(nextPositions);
+      persistGraphToCloud(nextContacts, nextEdges, nextPositions);
+
+      const promptContactsById = new Map<string, Contact>();
+      for (const createdEdge of createdEdges) {
+        const promptContacts = findContactsNeedingGenderPrompt(
+          nextContacts,
+          previousEdges,
+          nextEdges,
+          createdEdge,
+        );
+        for (const contact of promptContacts) {
+          promptContactsById.set(contact.id, contact);
+        }
+      }
+      if (promptContactsById.size > 0) {
+        setPendingGenderPrompt({
+          edgeId: createdEdges[0].id,
+          edgeIds: createdEdges.map((edge) => edge.id),
+          contacts: Array.from(promptContactsById.values()),
+        });
+      }
+
+      const toastMessage =
+        createdEdges.length === 1 && firstAccepted
+          ? `Vínculo sugerido agregado: ${firstAccepted.description}.`
+          : `Se agregaron ${createdEdges.length} vínculos sugeridos.`;
+
+      showToast(toastMessage, () => {
+        const restoredContacts = syncRelationsFromEdges(contactsRef.current, previousEdges);
+        setEdges(previousEdges);
+        setContacts(restoredContacts);
+        setPositions(previousPositions);
+        setPendingGenderPrompt(null);
+        persistGraphToCloud(restoredContacts, previousEdges, previousPositions);
+        setStatusMessage(
+          createdEdges.length === 1
+            ? 'Se deshizo el último vínculo sugerido.'
+            : 'Se deshicieron los vínculos sugeridos.',
+        );
+      });
+    },
+    [
+      contactsByIdRef,
+      contactsRef,
+      edgesRef,
+      persistGraphToCloud,
+      positionsRef,
+      setContacts,
+      setEdges,
+      setPositions,
+      setStatusMessage,
+      showToast,
+    ],
+  );
+
+  const handleAcceptFamilySuggestion = useCallback(
+    (suggestion: FamilyLinkSuggestion) => {
+      handleAcceptFamilySuggestions([suggestion]);
+    },
+    [handleAcceptFamilySuggestions],
+  );
+
   return {
     toast,
     pendingGenderPrompt,
@@ -704,6 +853,8 @@ export function useGraphUndoHistory({
     handleMoveNodesEnd,
     handleAutoArrange,
     handleCreateEdge,
+    handleAcceptFamilySuggestion,
+    handleAcceptFamilySuggestions,
     handleUpdateEdge,
     handleInvertEdge,
     handleDeleteEdge,
