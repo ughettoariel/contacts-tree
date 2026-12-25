@@ -904,11 +904,117 @@
     return handle;
   }
 
+  function matchInstagramListHeadingKind(rawText) {
+    const normalized = stripControlCharacters(rawText).toLowerCase();
+    if (normalized === 'seguidores' || normalized === 'followers') {
+      return 'followers';
+    }
+    if (normalized === 'seguidos' || normalized === 'following') {
+      return 'following';
+    }
+    return null;
+  }
+
+  function dialogHasInstagramProfileLinks(dialog, ownerHandle) {
+    const anchors = dialog.querySelectorAll('a[href]');
+    const normalizedOwner = ownerHandle ? ownerHandle.toLowerCase() : null;
+    for (const anchor of anchors) {
+      const resolvedUrl = resolveAnchorUrl(anchor, 'https://www.instagram.com');
+      if (!resolvedUrl) {
+        continue;
+      }
+      const profileRoute = parseProfileRoute(resolvedUrl);
+      if (!profileRoute || profileRoute.platform !== 'instagram') {
+        continue;
+      }
+      if (normalizedOwner && profileRoute.handle.toLowerCase() === normalizedOwner) {
+        continue;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function detectInstagramDialogListKind(dialog) {
+    const ariaKind = matchInstagramListHeadingKind(dialog.getAttribute('aria-label') || '');
+    if (ariaKind) {
+      return ariaKind;
+    }
+
+    const headingElements = dialog.querySelectorAll('h1, h2, h3, [role="heading"]');
+    for (const element of headingElements) {
+      if (element.closest && element.closest('button, a')) {
+        continue;
+      }
+      const kind = matchInstagramListHeadingKind(element.textContent || '');
+      if (kind) {
+        return kind;
+      }
+    }
+
+    const headerCandidates = dialog.querySelectorAll('div, span');
+    for (const element of headerCandidates) {
+      if (element.closest && element.closest('button, a, li, [role="listitem"]')) {
+        continue;
+      }
+      const kind = matchInstagramListHeadingKind(element.textContent || '');
+      if (kind) {
+        return kind;
+      }
+    }
+
+    return null;
+  }
+
+  function findInstagramListDialog(doc, ownerHandle) {
+    if (!doc) {
+      return null;
+    }
+    const dialogs = doc.querySelectorAll('div[role="dialog"]');
+    for (const dialog of dialogs) {
+      const listKind = detectInstagramDialogListKind(dialog);
+      if (!listKind) {
+        continue;
+      }
+      if (!dialogHasInstagramProfileLinks(dialog, ownerHandle)) {
+        continue;
+      }
+      return { dialog, listKind };
+    }
+    return null;
+  }
+
+  function detectListRouteFromDocument(doc, pageUrl) {
+    const urlListRoute = parseListRoute(pageUrl);
+    if (urlListRoute) {
+      return urlListRoute;
+    }
+    if (!doc) {
+      return null;
+    }
+    const profileRoute = parseProfileRoute(pageUrl);
+    if (!profileRoute || profileRoute.platform !== 'instagram') {
+      return null;
+    }
+    const modalMatch = findInstagramListDialog(doc, profileRoute.handle);
+    if (!modalMatch) {
+      return null;
+    }
+    const listKind = modalMatch.listKind;
+    return {
+      platform: 'instagram',
+      listKind,
+      listLabel: LIST_KIND_LABELS[listKind],
+      ownerHandle: profileRoute.handle,
+      sourceUrl: `https://www.instagram.com/${profileRoute.handle}/${listKind}/`,
+    };
+  }
+
   function extractListItemsFromDocument(doc, pageUrl) {
     if (!doc) {
       return [];
     }
-    const listRoute = parseListRoute(pageUrl);
+    const listRoute = detectListRouteFromDocument(doc, pageUrl);
     if (!listRoute) {
       return [];
     }
@@ -918,7 +1024,9 @@
     let preferredNameSelectors = ['span[dir="auto"]', 'span'];
 
     if (listRoute.platform === 'instagram') {
-      rootContainer = doc.querySelector('div[role="dialog"]') || doc.querySelector('main') || doc.body;
+      const modalMatch = findInstagramListDialog(doc, listRoute.ownerHandle);
+      rootContainer =
+        modalMatch?.dialog || doc.querySelector('div[role="dialog"]') || doc.querySelector('main') || doc.body;
       baseOrigin = 'https://www.instagram.com';
       preferredNameSelectors = ['span[dir="auto"]', 'span'];
     } else if (listRoute.platform === 'linkedin') {
@@ -1021,7 +1129,8 @@
     }
     const view = doc.defaultView;
     if (platform === 'instagram') {
-      const dialog = doc.querySelector('div[role="dialog"]');
+      const dialog =
+        findInstagramListDialog(doc, null)?.dialog || doc.querySelector('div[role="dialog"]');
       if (dialog) {
         const descendants = dialog.querySelectorAll('div');
         for (const candidate of descendants) {
@@ -1073,6 +1182,7 @@
     isBlockedSocialCdnUrl,
     parseProfileRoute,
     parseListRoute,
+    detectListRouteFromDocument,
     extractProfileFromDocument,
     extractListItemsFromDocument,
     findListScrollContainer,

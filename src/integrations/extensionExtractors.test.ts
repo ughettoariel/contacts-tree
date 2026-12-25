@@ -25,6 +25,16 @@ interface ExtensionExtractorsApi {
     ownerHandle: string | null;
     sourceUrl: string;
   } | null;
+  detectListRouteFromDocument: (
+    doc: Document,
+    pageUrl: string,
+  ) => {
+    platform: string;
+    listKind: string;
+    listLabel: string;
+    ownerHandle: string | null;
+    sourceUrl: string;
+  } | null;
   extractProfileFromDocument: (doc: Document, pageUrl: string) => ExtractedProfileResult | null;
   extractListItemsFromDocument: (doc: Document, pageUrl: string) => ExtractedProfileResult[];
   isBlockedSocialCdnUrl: (rawUrl: string) => boolean;
@@ -478,5 +488,129 @@ describe('extension DOM extractors and 512x512 JPEG cropper', () => {
     expect(sanitizedBatch.type).toBe('CONTACTS_TREE_BULK_PROFILE_CAPTURE');
     expect(sanitizedBatch.profiles).toHaveLength(1);
     expect(JSON.stringify(sanitizedBatch)).not.toContain('cdninstagram.com');
+  });
+
+  it('detects Instagram Seguidores/Seguidos/Followers/Following modals on profile URLs without /followers/ or /following/ path', () => {
+    const profileUrl = 'https://www.instagram.com/ariel.owner/';
+    expect(extractors.parseListRoute(profileUrl)).toBeNull();
+
+    const followersEsDoc = createDocumentFromHtml(`
+      <!doctype html>
+      <html><body>
+        <div role="dialog">
+          <h1>Seguidores</h1>
+          <div role="listitem">
+            <img src="https://scontent.cdninstagram.com/v/sofia.jpg" alt="Avatar" />
+            <a href="/sofia.mendez/">sofia.mendez</a>
+            <span dir="auto">Sofía Méndez</span>
+            <button>Siguiendo</button>
+          </div>
+          <div role="listitem">
+            <a href="/ariel.owner/">ariel.owner</a>
+          </div>
+        </div>
+      </body></html>
+    `);
+    expect(extractors.detectListRouteFromDocument(followersEsDoc, profileUrl)).toEqual({
+      platform: 'instagram',
+      listKind: 'followers',
+      listLabel: 'Seguidores',
+      ownerHandle: 'ariel.owner',
+      sourceUrl: 'https://www.instagram.com/ariel.owner/followers/',
+    });
+    const followersItems = extractors.extractListItemsFromDocument(followersEsDoc, profileUrl);
+    expect(followersItems).toHaveLength(1);
+    expect(followersItems[0]).toEqual(
+      expect.objectContaining({
+        platform: 'instagram',
+        handle: 'sofia.mendez',
+        displayName: 'Sofía Méndez',
+        profileUrl: 'https://www.instagram.com/sofia.mendez/',
+      }),
+    );
+
+    const followingEsDoc = createDocumentFromHtml(`
+      <!doctype html>
+      <html><body>
+        <div role="dialog">
+          <div><span>Seguidos</span></div>
+          <div>
+            <a href="/martin.rios/">martin.rios</a>
+            <span dir="auto">Martín Ríos</span>
+            <button>Siguiendo</button>
+          </div>
+        </div>
+      </body></html>
+    `);
+    expect(extractors.detectListRouteFromDocument(followingEsDoc, profileUrl)).toEqual({
+      platform: 'instagram',
+      listKind: 'following',
+      listLabel: 'Seguidos',
+      ownerHandle: 'ariel.owner',
+      sourceUrl: 'https://www.instagram.com/ariel.owner/following/',
+    });
+
+    const followersEnDoc = createDocumentFromHtml(`
+      <!doctype html>
+      <html><body>
+        <div role="dialog">
+          <h2>Opciones</h2>
+          <button>Cerrar</button>
+        </div>
+        <div role="dialog" aria-label="Followers">
+          <div>
+            <a href="/paula.gomez/">paula.gomez</a>
+            <span dir="auto">Paula Gómez</span>
+            <button>Following</button>
+          </div>
+        </div>
+      </body></html>
+    `);
+    expect(extractors.detectListRouteFromDocument(followersEnDoc, profileUrl)).toEqual(
+      expect.objectContaining({
+        platform: 'instagram',
+        listKind: 'followers',
+        listLabel: 'Seguidores',
+      }),
+    );
+    expect(extractors.extractListItemsFromDocument(followersEnDoc, profileUrl)).toEqual([
+      expect.objectContaining({
+        handle: 'paula.gomez',
+        displayName: 'Paula Gómez',
+      }),
+    ]);
+
+    const followingEnDoc = createDocumentFromHtml(`
+      <!doctype html>
+      <html><body>
+        <div role="dialog">
+          <div role="heading">Following</div>
+          <div>
+            <a href="/luciano.p/">luciano.p</a>
+            <span dir="auto">Luciano Paredes</span>
+          </div>
+        </div>
+      </body></html>
+    `);
+    expect(extractors.detectListRouteFromDocument(followingEnDoc, profileUrl)).toEqual(
+      expect.objectContaining({
+        platform: 'instagram',
+        listKind: 'following',
+        listLabel: 'Seguidos',
+      }),
+    );
+
+    const unrelatedDialogDoc = createDocumentFromHtml(`
+      <!doctype html>
+      <html><body>
+        <div role="dialog">
+          <h1>Configuración</h1>
+          <button>Seguidos</button>
+          <a href="/p/C8abc123/">Publicación</a>
+        </div>
+      </body></html>
+    `);
+    expect(extractors.detectListRouteFromDocument(unrelatedDialogDoc, profileUrl)).toBeNull();
+    expect(extractors.extractListItemsFromDocument(unrelatedDialogDoc, profileUrl)).toEqual([]);
   });
 });

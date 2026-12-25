@@ -217,4 +217,108 @@ describe('extension/content/extractor.js bulk capture loop verification', () => 
 
     expect(scrollCalls).toBe(3);
   });
+
+  it('reports detected listRoute in BULK_STATUS and harvests Instagram Seguidores modal on a profile URL', async () => {
+    const listeners: RuntimeMessageListener[] = [];
+    setMockChrome({
+      runtime: {
+        id: 'ext-contacts-tree-id',
+        sendMessage: vi.fn(() => Promise.resolve()),
+        onMessage: {
+          addListener: (listener) => {
+            listeners.push(listener);
+          },
+        },
+      },
+    });
+
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: new URL('https://www.instagram.com/ariel.owner/'),
+    });
+
+    document.body.innerHTML = `
+      <div role="dialog">
+        <h1>Seguidores</h1>
+        <div role="listitem">
+          <img src="https://scontent.cdninstagram.com/v/sofia.jpg" alt="Avatar" />
+          <a href="/sofia.mendez/">sofia.mendez</a>
+          <span dir="auto">Sofía Méndez</span>
+          <button>Siguiendo</button>
+        </div>
+      </div>
+    `;
+
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('CORS blocked'));
+
+    new Function(extractorsSource)();
+    new Function(imageCropSource)();
+    new Function(extractorSource)();
+
+    const listener = listeners[0]!;
+
+    const statusResp = vi.fn();
+    listener({ type: 'CONTACTS_TREE_BULK_STATUS' }, { id: 'ext-contacts-tree-id' }, statusResp);
+    expect(statusResp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        listRoute: {
+          platform: 'instagram',
+          listKind: 'followers',
+          listLabel: 'Seguidores',
+          ownerHandle: 'ariel.owner',
+          sourceUrl: 'https://www.instagram.com/ariel.owner/followers/',
+        },
+      }),
+    );
+
+    const startResp = vi.fn();
+    listener(
+      { type: 'CONTACTS_TREE_BULK_START', stepDelayMs: 100 },
+      { id: 'ext-contacts-tree-id' },
+      startResp,
+    );
+    expect(startResp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        state: expect.objectContaining({
+          status: 'running',
+          platform: 'instagram',
+          listKind: 'followers',
+          listLabel: 'Seguidores',
+        }),
+      }),
+    );
+
+    await vi.advanceTimersByTimeAsync(10);
+
+    listener({ type: 'CONTACTS_TREE_BULK_STOP' }, { id: 'ext-contacts-tree-id' }, vi.fn());
+
+    const payloadResp = vi.fn();
+    listener(
+      { type: 'CONTACTS_TREE_BULK_GET_PAYLOAD' },
+      { id: 'ext-contacts-tree-id' },
+      payloadResp,
+    );
+    expect(payloadResp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ok: true,
+        payload: expect.objectContaining({
+          type: 'CONTACTS_TREE_BULK_PROFILE_CAPTURE',
+          platform: 'instagram',
+          listKind: 'followers',
+          sourceUrl: 'https://www.instagram.com/ariel.owner/followers/',
+          profiles: [
+            expect.objectContaining({
+              handle: 'sofia.mendez',
+              displayName: 'Sofía Méndez',
+              profileUrl: 'https://www.instagram.com/sofia.mendez/',
+              photo: null,
+            }),
+          ],
+        }),
+      }),
+    );
+    expect(JSON.stringify(payloadResp.mock.calls[0]?.[0])).not.toContain('cdninstagram.com');
+  });
 });

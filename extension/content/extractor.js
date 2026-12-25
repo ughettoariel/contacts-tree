@@ -284,7 +284,7 @@
       };
     }
 
-    const listRoute = extractors.parseListRoute(window.location.href);
+    const listRoute = extractors.detectListRouteFromDocument(document, window.location.href);
     if (!listRoute) {
       return {
         ok: false,
@@ -433,7 +433,15 @@
         return false;
       }
       if (message.type === BULK_STATUS_MESSAGE_TYPE) {
-        sendResponse({ ok: true, state: buildBulkStateSnapshot() });
+        const extractors = globalThis.ContactsTreeExtractors;
+        const detectedListRoute = extractors
+          ? extractors.detectListRouteFromDocument(document, window.location.href)
+          : null;
+        sendResponse({
+          ok: true,
+          state: buildBulkStateSnapshot(),
+          listRoute: detectedListRoute || (bulkSession ? bulkSession.listRoute : null),
+        });
         return false;
       }
       if (message.type === BULK_GET_PAYLOAD_MESSAGE_TYPE) {
