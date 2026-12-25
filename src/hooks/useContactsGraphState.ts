@@ -18,6 +18,7 @@ export interface WorkspaceResetHooks {
   setSearchQuery: (query: string) => void;
   setMobileTab: (tab: MobileSheetTab) => void;
   resetSyncAndToast: () => void;
+  resetForAccountSwitch: () => void;
 }
 
 export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
@@ -41,6 +42,7 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
     setSearchQuery: () => {},
     setMobileTab: () => {},
     resetSyncAndToast: () => {},
+    resetForAccountSwitch: () => {},
   });
 
   const contactsById = useMemo(
@@ -118,8 +120,31 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
     [],
   );
 
+  const clearGraphDataset = useCallback(() => {
+    contactsRef.current = [];
+    edgesRef.current = [];
+    positionsRef.current = {};
+    socialLinksRef.current = {};
+    setContacts([]);
+    setBaselineContacts([]);
+    setEdges([]);
+    setPositions({});
+    setSocialLinks({});
+    setPinnedContactIds(new Set());
+    setActiveSource(null);
+    setSelectedContactId('');
+    setActiveEdgeEditId(null);
+    setErrorMessage('');
+  }, []);
+
+  const handleAccountChanged = useCallback(() => {
+    clearGraphDataset();
+    workspaceResetRef.current.resetForAccountSwitch();
+  }, [clearGraphDataset]);
+
   const handleRemoteGraphLoaded = useCallback(
     (storedGraph: StoredContactGraph, meta: { initialized: boolean }) => {
+      socialLinksRef.current = storedGraph.socialLinks;
       setSocialLinks(storedGraph.socialLinks);
       if (storedGraph.contacts.length === 0) {
         if (meta.initialized) {
@@ -144,6 +169,7 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
   const cloud = useCloudGraph({
     ...cloudOptions,
     onRemoteGraphLoaded: handleRemoteGraphLoaded,
+    onAccountChanged: handleAccountChanged,
   });
 
   const cloudRef = useRef(cloud);
@@ -174,25 +200,22 @@ export function useContactsGraphState(cloudOptions?: UseCloudGraphOptions) {
       rawContacts: Contact[],
       source: 'google' | 'vcard',
       existingPositions?: NodePositionMap,
+      existingSocialLinks?: VerifiedSocialLinksMap,
     ) => {
+      if (existingSocialLinks) {
+        socialLinksRef.current = existingSocialLinks;
+        setSocialLinks(existingSocialLinks);
+      }
       const hydrated = applyHydratedDataset(rawContacts, source, undefined, existingPositions);
-      persistGraphToCloud(hydrated.contacts, hydrated.edges, hydrated.positions);
+      persistGraphToCloud(
+        hydrated.contacts,
+        hydrated.edges,
+        hydrated.positions,
+        existingSocialLinks ?? socialLinksRef.current,
+      );
     },
     [applyHydratedDataset, persistGraphToCloud],
   );
-
-  const clearGraphDataset = useCallback(() => {
-    setContacts([]);
-    setBaselineContacts([]);
-    setEdges([]);
-    setPositions({});
-    setSocialLinks({});
-    setPinnedContactIds(new Set());
-    setActiveSource(null);
-    setSelectedContactId('');
-    setActiveEdgeEditId(null);
-    setErrorMessage('');
-  }, []);
 
   return {
     cloud,

@@ -7,7 +7,7 @@ import {
   type FormEvent,
   type SetStateAction,
 } from 'react';
-import { InMemoryPhotoStore, type PhotoStore } from '../adapters';
+import { InMemoryPhotoStore, type PhotoStore, type VerifiedSocialLinksMap } from '../adapters';
 import type { CloudGraphController } from '../auth';
 import {
   computePendingDiffs,
@@ -75,6 +75,7 @@ interface UseGoogleContactsSyncOptions {
     rawContacts: Contact[],
     source: 'google' | 'vcard',
     existingPositions?: NodePositionMap,
+    existingSocialLinks?: VerifiedSocialLinksMap,
   ) => void;
   persistGraphToCloud: PersistGraphToCloudFn;
   showToast: (message: string, onUndo?: () => void) => void;
@@ -114,10 +115,12 @@ export function useGoogleContactsSync({
   const [googleTokenExpired, setGoogleTokenExpired] = useState(false);
   const [googleConflictDetected, setGoogleConflictDetected] = useState(false);
 
+  const effectiveGoogleClientId = cloud.isConfigured ? '' : googleClientId.trim();
+
   const fallbackPhotoStore = useMemo(() => new InMemoryPhotoStore(), []);
   const googleDrivePhotoStore = useMemo(
-    () => createGoogleDrivePhotoStore(googleClientId.trim()),
-    [googleClientId],
+    () => createGoogleDrivePhotoStore(effectiveGoogleClientId),
+    [effectiveGoogleClientId],
   );
   const activePhotoStore: PhotoStore =
     injectedPhotoStore ??
@@ -129,7 +132,7 @@ export function useGoogleContactsSync({
     selectedContact,
     activePhotoStore,
     activePhotoUserId,
-    googleClientId,
+    googleClientId: effectiveGoogleClientId,
     cropPhoto,
     setContacts,
     setBaselineContacts,
@@ -161,6 +164,10 @@ export function useGoogleContactsSync({
     setGoogleConflictDetected(false);
   }, []);
 
+  const clearGoogleDriveCache = useCallback(() => {
+    googleDrivePhotoStore.clearCache();
+  }, [googleDrivePhotoStore]);
+
   const signOutGoogleSession = useCallback(() => {
     signOutGoogle();
     googleDrivePhotoStore.clearCache();
@@ -178,6 +185,10 @@ export function useGoogleContactsSync({
       try {
         let existingPositions: NodePositionMap | undefined =
           Object.keys(refs.positionsRef.current).length > 0 ? refs.positionsRef.current : undefined;
+        let existingSocialLinks: VerifiedSocialLinksMap | undefined =
+          Object.keys(refs.socialLinksRef.current).length > 0
+            ? refs.socialLinksRef.current
+            : undefined;
         let hasExistingCloudContacts = refs.contactsRef.current.length > 0;
 
         if (!cloud.user) {
@@ -189,6 +200,9 @@ export function useGoogleContactsSync({
             hasExistingCloudContacts = outcome.remoteGraph.contacts.length > 0;
             if (Object.keys(outcome.remoteGraph.positions).length > 0) {
               existingPositions = outcome.remoteGraph.positions;
+            }
+            if (Object.keys(outcome.remoteGraph.socialLinks).length > 0) {
+              existingSocialLinks = outcome.remoteGraph.socialLinks;
             }
           }
           if (!outcome.hasGoogleAccessToken) {
@@ -205,7 +219,7 @@ export function useGoogleContactsSync({
           }
           return;
         }
-        loadContactsIntoGraph(pulledContacts, 'google', existingPositions);
+        loadContactsIntoGraph(pulledContacts, 'google', existingPositions, existingSocialLinks);
         setGoogleTokenExpired(false);
         setStatusMessage(`Se sincronizaron ${pulledContacts.length} contactos desde Google Contacts.`);
       } catch (error) {
@@ -307,8 +321,7 @@ export function useGoogleContactsSync({
     if (pendingDiffs.length === 0 || activeSource !== 'google') {
       return;
     }
-    const trimmedClientId = googleClientId.trim();
-    if (!cloud.isConfigured && !trimmedClientId && !hasActiveGoogleToken()) {
+    if (!cloud.isConfigured && !effectiveGoogleClientId && !hasActiveGoogleToken()) {
       setErrorMessage('Ingresá tu Google OAuth Client ID antes de guardar cambios en Google.');
       return;
     }
@@ -317,7 +330,7 @@ export function useGoogleContactsSync({
     setGoogleConflictDetected(false);
     setIsPushingGoogle(true);
     try {
-      const result = await applyGoogleDiffs(pendingDiffs, contacts, trimmedClientId, {
+      const result = await applyGoogleDiffs(pendingDiffs, contacts, effectiveGoogleClientId, {
         photoStore: activePhotoStore,
         userId: activePhotoUserId,
       });
@@ -440,6 +453,7 @@ export function useGoogleContactsSync({
 
   return {
     googleClientId,
+    effectiveGoogleClientId,
     isGoogleClientIdConfigured,
     setGoogleClientId,
     isConnectingGoogle,
@@ -454,6 +468,7 @@ export function useGoogleContactsSync({
     pendingDiffs,
     pendingDiffsById,
     pendingContactIds,
+    clearGoogleDriveCache,
     resetGoogleSyncFlags,
     signOutGoogleSession,
     handleConnectGoogle,

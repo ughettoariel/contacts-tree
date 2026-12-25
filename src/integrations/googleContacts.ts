@@ -243,6 +243,9 @@ export function seedGoogleAccessToken(
   accessToken = cleanToken;
   tokenExpiresAt = Date.now() + resolveTokenLifetimeMs(options.expiresInSeconds);
   sessionWasConnected = true;
+  activeClientId = '';
+  activeScope = '';
+  tokenClient = null;
   const resolvedScopes =
     options.scopes && options.scopes.length > 0
       ? options.scopes

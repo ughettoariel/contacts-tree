@@ -90,17 +90,6 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     showToast: graphHistory.showToast,
   });
 
-  graph.workspaceResetRef.current = {
-    setTrayFilter: workspace.setTrayFilter,
-    setSearchQuery: workspace.setSearchQuery,
-    setMobileTab: workspace.setMobileTab,
-    resetSyncAndToast: () => {
-      googleSync.resetGoogleSyncFlags();
-      graphHistory.dismissToast();
-      graphHistory.dismissGenderPrompt();
-    },
-  };
-
   const socialAndExtension = useSocialAndExtensionFlow({
     refs: graph.refs,
     contacts: graph.contacts,
@@ -108,7 +97,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     activeSource: graph.activeSource,
     activePhotoStore: googleSync.activePhotoStore,
     activePhotoUserId,
-    googleClientId: googleSync.googleClientId,
+    googleClientId: googleSync.effectiveGoogleClientId,
     setContacts: graph.setContacts,
     setBaselineContacts: graph.setBaselineContacts,
     setSocialLinks: graph.setSocialLinks,
@@ -123,6 +112,26 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
     showToast: graphHistory.showToast,
     onUpdateContactPhoto: googleSync.handleUpdateContactPhoto,
   });
+
+  graph.workspaceResetRef.current = {
+    setTrayFilter: workspace.setTrayFilter,
+    setSearchQuery: workspace.setSearchQuery,
+    setMobileTab: workspace.setMobileTab,
+    resetSyncAndToast: () => {
+      googleSync.resetGoogleSyncFlags();
+      graphHistory.dismissToast();
+      graphHistory.dismissGenderPrompt();
+    },
+    resetForAccountSwitch: () => {
+      googleSync.clearGoogleDriveCache();
+      googleSync.resetGoogleSyncFlags();
+      socialAndExtension.resetSocialAndExtensionState();
+      workspace.setSearchQuery('');
+      workspace.setMobileTab('map');
+      graphHistory.dismissToast();
+      graphHistory.dismissGenderPrompt();
+    },
+  };
 
   const selectedContactSocialLinks = useMemo(
     () => (selectedContact ? (graph.socialLinks[selectedContact.id] ?? []) : []),

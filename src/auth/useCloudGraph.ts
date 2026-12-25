@@ -48,6 +48,7 @@ export interface UseCloudGraphOptions {
   fetchFirebaseInit?: typeof fetch;
   allowHostingInitFallback?: boolean;
   onRemoteGraphLoaded?: (graph: StoredContactGraph, meta: { initialized: boolean }) => void;
+  onAccountChanged?: (previousUid: string | null, nextUid: string | null) => void;
 }
 
 export interface CloudSignInOutcome {
@@ -258,6 +259,8 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
 
   const onRemoteGraphLoadedRef = useRef(options.onRemoteGraphLoaded);
   onRemoteGraphLoadedRef.current = options.onRemoteGraphLoaded;
+  const onAccountChangedRef = useRef(options.onAccountChanged);
+  onAccountChangedRef.current = options.onAccountChanged;
 
   const userRef = useRef<AuthUser | null>(user);
   userRef.current = user;
@@ -376,13 +379,16 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
         return;
       }
 
-      if (activeUidRef.current !== null && activeUidRef.current !== (nextUser?.uid ?? null)) {
+      const previousUid = activeUidRef.current;
+      const nextUid = nextUser?.uid ?? null;
+      if (previousUid !== null && previousUid !== nextUid) {
         signOutGoogle();
+        onAccountChangedRef.current?.(previousUid, nextUid);
       }
 
       sessionGenerationRef.current += 1;
       const currentGeneration = sessionGenerationRef.current;
-      activeUidRef.current = nextUser?.uid ?? null;
+      activeUidRef.current = nextUid;
       inFlightLoadRef.current = null;
       lastWrittenTimestampRef.current = '';
       setUser(nextUser);
@@ -487,7 +493,8 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
         return null;
       }
 
-      const wasSignedIn = activeUidRef.current !== null;
+      const previousUidBeforeSignIn = activeUidRef.current;
+      const wasSignedIn = previousUidBeforeSignIn !== null;
       setCloudError('');
       setSyncState('signing-in');
       try {
@@ -496,8 +503,10 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
         const signedInUser = signInResult.user;
 
         if (activeUidRef.current !== signedInUser.uid) {
-          if (activeUidRef.current !== null) {
+          const previousUid = activeUidRef.current;
+          if (previousUid !== null) {
             signOutGoogle();
+            onAccountChangedRef.current?.(previousUid, signedInUser.uid);
           }
           sessionGenerationRef.current += 1;
           activeUidRef.current = signedInUser.uid;
@@ -534,6 +543,7 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
       return false;
     }
 
+    const previousUidBeforeRefresh = activeUidRef.current;
     setCloudError('');
     try {
       const { resolvedAuthService, resolvedRepository } = await resolveActiveServices();
@@ -542,22 +552,27 @@ export function useCloudGraph(options: UseCloudGraphOptions = {}): CloudGraphCon
         loginHint: userRef.current?.email ?? undefined,
       });
       const signedInUser = signInResult.user;
-      const switchedAccount = activeUidRef.current !== signedInUser.uid;
+      const switchedDuringPopup =
+        previousUidBeforeRefresh !== null && previousUidBeforeRefresh !== signedInUser.uid;
+      const switchedAfterPopup = activeUidRef.current !== signedInUser.uid;
 
-      if (switchedAccount) {
+      if (switchedAfterPopup) {
         if (activeUidRef.current !== null) {
           signOutGoogle();
+          onAccountChangedRef.current?.(activeUidRef.current, signedInUser.uid);
         }
         sessionGenerationRef.current += 1;
         activeUidRef.current = signedInUser.uid;
         inFlightLoadRef.current = null;
         lastWrittenTimestampRef.current = '';
         setLoadedUid(null);
+      } else if (switchedDuringPopup) {
+        onAccountChangedRef.current?.(previousUidBeforeRefresh, signedInUser.uid);
       }
 
       const seeded = seedGoogleAccessToken(signInResult.accessToken);
       setUser(signedInUser);
-      if (switchedAccount) {
+      if (switchedDuringPopup || switchedAfterPopup) {
         await loadUserGraph(signedInUser, sessionGenerationRef.current, resolvedRepository);
       }
       if (!seeded) {
