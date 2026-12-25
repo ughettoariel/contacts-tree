@@ -24,7 +24,11 @@ export function CloudAccountCard({ cloud }: CloudAccountCardProps) {
         ) : null}
       </div>
 
-      {!cloud.isConfigured ? (
+      {cloud.isResolvingConfig ? (
+        <div className="cloud-signed-out">
+          <p className="field-hint">Cargando configuración de Firebase…</p>
+        </div>
+      ) : !cloud.isConfigured ? (
         <div className="config-guide">
           <div className="config-guide-header">
             <p className="config-guide-title">Configuración de Firebase pendiente</p>

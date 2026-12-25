@@ -1,10 +1,11 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createEmptyStoredGraph,
   type GraphRepository,
   type StoredContactGraph,
 } from '../adapters/graphRepository';
+import * as firebaseClient from './firebaseClient';
 import type { AuthService, AuthUser } from './firebaseClient';
 import { useCloudGraph } from './useCloudGraph';
 
@@ -62,6 +63,9 @@ function createMockCloudRepository(): GraphRepository {
 }
 
 describe('useCloudGraph security and race-condition guards', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it('never writes to the cloud GraphRepository while signed out', async () => {
     const cloudRepository = createMockCloudRepository();
     const { authService } = createControllableAuthService();
@@ -175,5 +179,133 @@ describe('useCloudGraph security and race-condition guards', () => {
       'No tenés permisos para acceder a este documento en Firestore.',
     );
     expect(result.current.cloudError).not.toContain('Missing or insufficient');
+  });
+
+  it('stays unconfigured safely when /__/firebase/init.json fallback is unavailable', async () => {
+    const fetchFirebaseInit = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('Not Found', { status: 404 }));
+
+    const { result } = renderHook(() =>
+      useCloudGraph({
+        env: {},
+        fetchFirebaseInit,
+        allowHostingInitFallback: true,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.isResolvingConfig).toBe(false);
+    });
+
+    expect(fetchFirebaseInit).toHaveBeenCalledWith(
+      '/__/firebase/init.json',
+      expect.objectContaining({ cache: 'no-store', credentials: 'same-origin' }),
+    );
+    expect(result.current.isConfigured).toBe(false);
+    expect(result.current.syncState).toBe('unconfigured');
+    expect(result.current.missingEnvKeys.length).toBeGreaterThan(0);
+  });
+
+  it('transitions from resolving to signed-out when /__/firebase/init.json returns valid Firebase Hosting config', async () => {
+    const { authService } = createControllableAuthService();
+    const cloudRepository = createMockCloudRepository();
+    const runtimeSpy = vi
+      .spyOn(firebaseClient, 'getFirebaseRuntimeServices')
+      .mockResolvedValueOnce({
+        app: {} as firebaseClient.FirebaseRuntimeServices['app'],
+        auth: {} as firebaseClient.FirebaseRuntimeServices['auth'],
+        getFirestore: vi.fn(),
+        authService,
+        graphRepository: cloudRepository,
+      });
+
+    const deferredFetch = createDeferred<Response>();
+    const fetchFirebaseInit = vi.fn<typeof fetch>().mockReturnValueOnce(deferredFetch.promise);
+
+    const { result } = renderHook(() =>
+      useCloudGraph({
+        env: {},
+        fetchFirebaseInit,
+        allowHostingInitFallback: true,
+      }),
+    );
+
+    expect(result.current.isResolvingConfig).toBe(true);
+    expect(result.current.isConfigured).toBe(false);
+    expect(result.current.syncState).toBe('unconfigured');
+
+    await act(async () => {
+      deferredFetch.resolve(
+        new Response(
+          JSON.stringify({
+            apiKey: 'hosting-key',
+            authDomain: 'contacts-tree-ughetto.firebaseapp.com',
+            projectId: 'contacts-tree-ughetto',
+            messagingSenderId: '123456',
+            appId: '1:123456:web:abc',
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
+      );
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(result.current.isResolvingConfig).toBe(false);
+      expect(result.current.isConfigured).toBe(true);
+      expect(result.current.syncState).toBe('signed-out');
+    });
+
+    expect(result.current.missingEnvKeys).toEqual([]);
+    expect(runtimeSpy).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({
+        allowHostingInitFallback: false,
+        config: expect.objectContaining({
+          projectId: 'contacts-tree-ughetto',
+        }),
+      }),
+    );
+  });
+
+  it('ignores late /__/firebase/init.json responses that settle after unmount', async () => {
+    const runtimeSpy = vi.spyOn(firebaseClient, 'getFirebaseRuntimeServices');
+    const deferredFetch = createDeferred<Response>();
+    const fetchFirebaseInit = vi.fn<typeof fetch>().mockReturnValueOnce(deferredFetch.promise);
+
+    const { unmount } = renderHook(() =>
+      useCloudGraph({
+        env: {},
+        fetchFirebaseInit,
+        allowHostingInitFallback: true,
+      }),
+    );
+
+    unmount();
+
+    await act(async () => {
+      deferredFetch.resolve(
+        new Response(
+          JSON.stringify({
+            apiKey: 'hosting-key',
+            authDomain: 'contacts-tree-ughetto.firebaseapp.com',
+            projectId: 'contacts-tree-ughetto',
+            messagingSenderId: '123456',
+            appId: '1:123456:web:abc',
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
+      );
+      await Promise.resolve();
+    });
+
+    expect(runtimeSpy).not.toHaveBeenCalled();
   });
 });

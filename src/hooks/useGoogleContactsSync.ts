@@ -31,10 +31,16 @@ import { useContactPhotoPipeline } from './useContactPhotoPipeline';
 
 const GOOGLE_CLIENT_ID_STORAGE_KEY = 'contacts-tree:google-client-id';
 
-function readInitialGoogleClientId(): string {
-  const envClientId = String(import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '').trim();
-  if (envClientId) {
-    return envClientId;
+export function readConfiguredGoogleClientId(
+  env: Record<string, unknown> = import.meta.env as unknown as Record<string, unknown>,
+): string {
+  const rawValue = env.VITE_GOOGLE_CLIENT_ID;
+  return typeof rawValue === 'string' ? rawValue.trim() : '';
+}
+
+function readInitialGoogleClientId(configuredClientId: string): string {
+  if (configuredClientId) {
+    return configuredClientId;
   }
   try {
     return window.localStorage.getItem(GOOGLE_CLIENT_ID_STORAGE_KEY) ?? '';
@@ -90,7 +96,11 @@ export function useGoogleContactsSync({
   persistGraphToCloud,
   showToast,
 }: UseGoogleContactsSyncOptions) {
-  const [googleClientId, setGoogleClientId] = useState<string>(() => readInitialGoogleClientId());
+  const configuredGoogleClientId = readConfiguredGoogleClientId();
+  const isGoogleClientIdConfigured = configuredGoogleClientId.length > 0;
+  const [googleClientId, setGoogleClientId] = useState<string>(() =>
+    readInitialGoogleClientId(configuredGoogleClientId),
+  );
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
   const [isPushingGoogle, setIsPushingGoogle] = useState(false);
   const [googleTokenExpired, setGoogleTokenExpired] = useState(false);
@@ -161,10 +171,12 @@ export function useGoogleContactsSync({
     setErrorMessage('');
     setIsConnectingGoogle(true);
     try {
-      try {
-        window.localStorage.setItem(GOOGLE_CLIENT_ID_STORAGE_KEY, trimmedClientId);
-      } catch {
-        // Ignore storage write errors in restricted browsing modes.
+      if (!isGoogleClientIdConfigured) {
+        try {
+          window.localStorage.setItem(GOOGLE_CLIENT_ID_STORAGE_KEY, trimmedClientId);
+        } catch {
+          // Ignore storage write errors in restricted browsing modes.
+        }
       }
       await requestGoogleAccessToken(trimmedClientId, {
         prompt: activeSource === 'google' && !googleTokenExpired ? '' : 'consent',
@@ -349,6 +361,7 @@ export function useGoogleContactsSync({
 
   return {
     googleClientId,
+    isGoogleClientIdConfigured,
     setGoogleClientId,
     isConnectingGoogle,
     isPushingGoogle,

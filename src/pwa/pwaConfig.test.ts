@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import firebasercRaw from '../../.firebaserc?raw';
 import projectDoc from '../../docs/agents/project.md?raw';
+import productDecisionsDoc from '../../docs/product-decisions.md?raw';
+import firebaseConfigRaw from '../../firebase.json?raw';
 import indexHtml from '../../index.html?raw';
+import packageJsonRaw from '../../package.json?raw';
 import manifestRaw from '../../public/manifest.webmanifest?raw';
 import serviceWorkerRaw from '../../public/sw.js?raw';
-import vercelConfigRaw from '../../vercel.json?raw';
+import readmeDoc from '../../README.md?raw';
 
 interface ManifestIcon {
   src: string;
@@ -38,15 +42,25 @@ interface WebAppManifest {
   shortcuts?: ManifestShortcut[];
 }
 
-interface VercelConfig {
-  framework: string;
-  buildCommand: string;
-  outputDirectory: string;
-  headers: Array<{
-    source: string;
-    headers: Array<{ key: string; value: string }>;
-  }>;
-  rewrites: Array<{ source: string; destination: string }>;
+interface FirebaseHostingConfig {
+  firestore: {
+    rules: string;
+  };
+  hosting: {
+    public: string;
+    ignore?: string[];
+    headers: Array<{
+      source: string;
+      headers: Array<{ key: string; value: string }>;
+    }>;
+    rewrites: Array<{ source: string; destination: string }>;
+  };
+}
+
+interface FirebaseRcConfig {
+  projects: {
+    default: string;
+  };
 }
 
 function parseCspDirectives(cspValue: string): Map<string, string[]> {
@@ -65,7 +79,7 @@ function parseCspDirectives(cspValue: string): Map<string, string[]> {
   return directives;
 }
 
-describe('PWA manifest, Vercel security headers & CSP, and project docs', () => {
+describe('PWA manifest, Firebase Hosting security headers & CSP, and project docs', () => {
   it('defines a valid Spanish PWA manifest with shortcuts and icons linked from index.html', () => {
     const manifest = JSON.parse(manifestRaw) as WebAppManifest;
 
@@ -120,14 +134,19 @@ describe('PWA manifest, Vercel security headers & CSP, and project docs', () => 
     expect(indexHtml).toContain('<script src="https://accounts.google.com/gsi/client" defer></script>');
   });
 
-  it('configures Vercel Hobby static Vite deploy with SPA rewrite, cache policies, and hardened HTTP security headers', () => {
-    const vercelConfig = JSON.parse(vercelConfigRaw) as VercelConfig;
+  it('configures Firebase Hosting static Vite deploy with SPA rewrite, cache policies, Firestore rules, and hardened HTTP security headers', () => {
+    expect(Object.keys(import.meta.glob('../../vercel.json'))).toEqual([]);
 
-    expect(vercelConfig.framework).toBe('vite');
-    expect(vercelConfig.buildCommand).toBe('npm run build');
-    expect(vercelConfig.outputDirectory).toBe('dist');
+    const firebaseRc = JSON.parse(firebasercRaw) as FirebaseRcConfig;
+    expect(firebaseRc.projects.default).toBe('contacts-tree-ughetto');
 
-    const globalHeadersEntry = vercelConfig.headers.find((entry) => entry.source === '/(.*)');
+    const firebaseConfig = JSON.parse(firebaseConfigRaw) as FirebaseHostingConfig;
+    expect(firebaseConfig.firestore.rules).toBe('firestore.rules');
+    expect(firebaseConfig.hosting.public).toBe('dist');
+
+    const globalHeadersEntry = firebaseConfig.hosting.headers.find(
+      (entry) => entry.source === '**',
+    );
     expect(globalHeadersEntry).toBeDefined();
     const globalHeaderMap = new Map(
       (globalHeadersEntry?.headers ?? []).map((header) => [header.key, header.value]),
@@ -138,12 +157,14 @@ describe('PWA manifest, Vercel security headers & CSP, and project docs', () => 
     expect(globalHeaderMap.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
     expect(globalHeaderMap.get('Cross-Origin-Opener-Policy')).toBe('same-origin-allow-popups');
     expect(globalHeaderMap.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
-    expect(globalHeaderMap.get('Strict-Transport-Security')).toContain('max-age=31536000');
+    expect(globalHeaderMap.get('Strict-Transport-Security')).toBe(
+      'max-age=31536000; includeSubDomains',
+    );
 
     const permissionsPolicy = globalHeaderMap.get('Permissions-Policy') ?? '';
-    expect(permissionsPolicy).toContain('camera=()');
-    expect(permissionsPolicy).toContain('microphone=()');
-    expect(permissionsPolicy).toContain('geolocation=()');
+    expect(permissionsPolicy).toBe(
+      'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+    );
 
     const cspRaw = globalHeaderMap.get('Content-Security-Policy') ?? '';
     expect(cspRaw.length).toBeGreaterThan(50);
@@ -215,19 +236,23 @@ describe('PWA manifest, Vercel security headers & CSP, and project docs', () => 
       expect.arrayContaining(['https://accounts.google.com', 'https://*.firebaseapp.com']),
     );
 
-    const assetsHeader = vercelConfig.headers.find((entry) => entry.source === '/assets/(.*)');
+    const assetsHeader = firebaseConfig.hosting.headers.find(
+      (entry) => entry.source === '/assets/**',
+    );
     expect(assetsHeader?.headers).toContainEqual({
       key: 'Cache-Control',
       value: 'public, max-age=31536000, immutable',
     });
 
-    const serviceWorkerHeader = vercelConfig.headers.find((entry) => entry.source === '/sw.js');
+    const serviceWorkerHeader = firebaseConfig.hosting.headers.find(
+      (entry) => entry.source === '/sw.js',
+    );
     expect(serviceWorkerHeader?.headers).toContainEqual({
       key: 'Cache-Control',
       value: 'no-cache',
     });
 
-    const manifestHeader = vercelConfig.headers.find(
+    const manifestHeader = firebaseConfig.hosting.headers.find(
       (entry) => entry.source === '/manifest.webmanifest',
     );
     expect(manifestHeader?.headers).toContainEqual({
@@ -239,8 +264,8 @@ describe('PWA manifest, Vercel security headers & CSP, and project docs', () => 
       value: 'no-cache',
     });
 
-    expect(vercelConfig.rewrites).toContainEqual({
-      source: '/(.*)',
+    expect(firebaseConfig.hosting.rewrites).toContainEqual({
+      source: '**',
       destination: '/index.html',
     });
   });
@@ -262,5 +287,19 @@ describe('PWA manifest, Vercel security headers & CSP, and project docs', () => 
     expect(projectDoc).toContain('Fast checks: npm run typecheck && npm run lint && npm test');
     expect(projectDoc).toContain('Worktree install: npm ci');
     expect(projectDoc).toContain('Run: npm run dev');
+  });
+
+  it('defines the manual Firebase Hosting deploy script and documents the web.app origin', () => {
+    const pkg = JSON.parse(packageJsonRaw) as { scripts: Record<string, string> };
+    expect(pkg.scripts.deploy).toBe(
+      'npm run build && npx firebase-tools deploy --only hosting,firestore:rules',
+    );
+    expect(productDecisionsDoc).toContain('Firebase Hosting');
+    expect(productDecisionsDoc).toContain('https://contacts-tree-ughetto.web.app');
+    expect(productDecisionsDoc).not.toMatch(/\bVercel\b/i);
+    expect(readmeDoc).toContain('Firebase Hosting');
+    expect(readmeDoc).toContain('https://contacts-tree-ughetto.web.app');
+    expect(readmeDoc).toContain('npm run deploy');
+    expect(readmeDoc).not.toMatch(/\bVercel\b/i);
   });
 });

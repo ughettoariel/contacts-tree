@@ -300,6 +300,7 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         <AccountConnectView
           cloud={graph.cloud}
           googleClientId={googleSync.googleClientId}
+          isGoogleClientIdConfigured={googleSync.isGoogleClientIdConfigured}
           isConnectingGoogle={googleSync.isConnectingGoogle}
           onGoogleClientIdChange={googleSync.setGoogleClientId}
           onConnectGoogle={(event) => {
