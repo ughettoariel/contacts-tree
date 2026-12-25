@@ -81,6 +81,7 @@ export type {
   ContactFieldValue,
   ContactGender,
   ContactGraphDataset,
+  ContactPhotoSource,
   ContactRelation,
   CoupleBranch,
   CoupleBranchesResult,
@@ -97,7 +98,11 @@ export type {
 export {
   APPLE_RELATION_LABELS,
   exportContactsToVCard,
+  exportContactsToVCardWithPhotos,
   MAX_VCARD_CONTACTS,
   MAX_VCARD_FILE_BYTES,
+  MAX_VCARD_PHOTO_BASE64_CHARS,
   parseVCardText,
+  type ExportVCardWithPhotosOptions,
+  type ExportVCardWithPhotosResult,
 } from './vcard';

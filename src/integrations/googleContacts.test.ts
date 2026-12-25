@@ -17,8 +17,11 @@ import {
   GOOGLE_PEOPLE_SCOPE,
   GoogleApiError,
   hasActiveGoogleToken,
+  isGoogleProfileOnlyPhoto,
   isGoogleTokenExpired,
   mapGooglePersonToContact,
+  promoteGoogleProfilePhoto,
+  promoteGoogleProfilePhotosBulk,
   pullGoogleContacts,
   requestGoogleAccessToken,
   resetGoogleSessionForTests,
@@ -766,5 +769,235 @@ describe('Google Contacts People API integration', () => {
     signOutGoogle();
     expect(hasActiveGoogleToken()).toBe(false);
     expect(isGoogleTokenExpired()).toBe(false);
+  });
+
+  it('distinguishes Google PROFILE-only photos from CONTACT photos for Apple CardDAV sync', () => {
+    const profileOnly = mapGooglePersonToContact({
+      resourceName: 'people/c-profile',
+      names: [{ givenName: 'Sofía', familyName: 'Méndez' }],
+      photos: [
+        {
+          url: 'https://lh3.googleusercontent.com/profile-avatar.jpg',
+          default: false,
+          metadata: { primary: true, source: { type: 'PROFILE', id: '123' } },
+        },
+      ],
+    });
+    expect(profileOnly.photoUrl).toBe('https://lh3.googleusercontent.com/profile-avatar.jpg');
+    expect(profileOnly.photoSource).toBe('profile');
+    expect(isGoogleProfileOnlyPhoto(profileOnly)).toBe(true);
+
+    const domainProfileOnly = mapGooglePersonToContact({
+      resourceName: 'people/c-domain',
+      names: [{ givenName: 'Mateo', familyName: 'Ríos' }],
+      photos: [
+        {
+          url: 'https://lh3.googleusercontent.com/domain-avatar.jpg',
+          default: false,
+          metadata: { source: { type: 'DOMAIN_PROFILE' } },
+        },
+      ],
+    });
+    expect(domainProfileOnly.photoSource).toBe('profile');
+    expect(isGoogleProfileOnlyPhoto(domainProfileOnly)).toBe(true);
+
+    const contactPhoto = mapGooglePersonToContact({
+      resourceName: 'people/c-contact',
+      names: [{ givenName: 'Martín', familyName: 'Ríos' }],
+      photos: [
+        {
+          url: 'https://lh3.googleusercontent.com/profile-secondary.jpg',
+          default: false,
+          metadata: { source: { type: 'PROFILE' } },
+        },
+        {
+          url: 'https://lh3.googleusercontent.com/contact-saved.jpg',
+          default: false,
+          metadata: { source: { type: 'CONTACT' } },
+        },
+      ],
+    });
+    expect(contactPhoto.photoUrl).toBe('https://lh3.googleusercontent.com/contact-saved.jpg');
+    expect(contactPhoto.photoSource).toBe('contact');
+    expect(isGoogleProfileOnlyPhoto(contactPhoto)).toBe(false);
+
+    const defaultContactWithRealProfile = mapGooglePersonToContact({
+      resourceName: 'people/c-mixed',
+      names: [{ givenName: 'Ana', familyName: 'Pérez' }],
+      photos: [
+        {
+          url: 'https://lh3.googleusercontent.com/default-contact.jpg',
+          default: true,
+          metadata: { source: { type: 'CONTACT' } },
+        },
+        {
+          url: 'https://lh3.googleusercontent.com/real-profile.jpg',
+          default: false,
+          metadata: { source: { type: 'PROFILE' } },
+        },
+      ],
+    });
+    expect(defaultContactWithRealProfile.photoUrl).toBe(
+      'https://lh3.googleusercontent.com/real-profile.jpg',
+    );
+    expect(defaultContactWithRealProfile.photoSource).toBe('profile');
+    expect(isGoogleProfileOnlyPhoto(defaultContactWithRealProfile)).toBe(true);
+  });
+
+  it('promotes a single Google PROFILE photo by fetching, cropping, archiving in PhotoStore, and uploading to Google Contacts', async () => {
+    expect(seedGoogleAccessToken('promote-token-1')).toBe(true);
+    const photoStore = new InMemoryPhotoStore();
+    const contact = makeGoogleContact({
+      id: 'people/c-promote-1',
+      givenName: 'Sofía',
+      familyName: 'Méndez',
+      photoUrl: 'https://lh3.googleusercontent.com/profile-1.jpg',
+      photoSource: 'profile',
+    });
+
+    const fetchImage = vi.fn(async () => new Blob([VALID_JPEG_BYTES], { type: 'image/jpeg' }));
+    const cropPhoto = vi.fn(async () => ({
+      bytes: VALID_JPEG_BYTES,
+      dataUrl: VALID_JPEG_DATA_URL,
+      mimeType: 'image/jpeg' as const,
+      width: 512,
+      height: 512,
+      byteLength: VALID_JPEG_BYTES.byteLength,
+    }));
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          person: {
+            etag: 'etag-promoted-1',
+            photos: [
+              {
+                url: 'https://lh3.googleusercontent.com/contact-card-1.jpg',
+                default: false,
+                metadata: { source: { type: 'CONTACT' } },
+              },
+            ],
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const result = await promoteGoogleProfilePhoto({
+      contact,
+      userId: 'uid-promote',
+      photoStore,
+      fetchImage,
+      cropPhoto,
+    });
+
+    expect(fetchImage).toHaveBeenCalledWith('https://lh3.googleusercontent.com/profile-1.jpg');
+    expect(cropPhoto).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://people.googleapis.com/v1/people/c-promote-1:updateContactPhoto',
+      expect.objectContaining({ method: 'PATCH' }),
+    );
+    expect(result.updatedContact.photoSource).toBe('contact');
+    expect(result.updatedContact.etag).toBe('etag-promoted-1');
+    expect(result.updatedContact.photoUrl).toBe(
+      'https://lh3.googleusercontent.com/contact-card-1.jpg',
+    );
+    expect(await photoStore.listByUser('uid-promote')).toHaveLength(1);
+  });
+
+  it('handles partial failures and token expiration cleanly during bulk PROFILE photo promotion', async () => {
+    expect(seedGoogleAccessToken('bulk-promote-token')).toBe(true);
+    const photoStore = new InMemoryPhotoStore();
+    const contacts: Contact[] = [
+      makeGoogleContact({
+        id: 'people/c1',
+        givenName: 'Ana',
+        familyName: 'Pérez',
+        photoUrl: 'https://lh3.googleusercontent.com/p1.jpg',
+        photoSource: 'profile',
+      }),
+      makeGoogleContact({
+        id: 'people/c2',
+        givenName: 'Bruno',
+        familyName: 'Díaz',
+        photoUrl: 'https://lh3.googleusercontent.com/p2.jpg',
+        photoSource: 'profile',
+      }),
+      makeGoogleContact({
+        id: 'people/c3',
+        givenName: 'Clara',
+        familyName: 'Ríos',
+        photoUrl: 'https://lh3.googleusercontent.com/already-contact.jpg',
+        photoSource: 'contact',
+      }),
+    ];
+
+    const fetchImage = vi
+      .fn<(url: string) => Promise<Blob>>()
+      .mockResolvedValueOnce(new Blob([VALID_JPEG_BYTES], { type: 'image/jpeg' }))
+      .mockRejectedValueOnce(new Error('No se pudo descargar la foto desde el servidor remoto (bloqueo CORS o error de red).'));
+    const cropPhoto = vi.fn(async () => ({
+      bytes: VALID_JPEG_BYTES,
+      dataUrl: VALID_JPEG_DATA_URL,
+      mimeType: 'image/jpeg' as const,
+      width: 512,
+      height: 512,
+      byteLength: VALID_JPEG_BYTES.byteLength,
+    }));
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          person: {
+            etag: 'etag-c1-new',
+            photos: [{ url: 'https://lh3.googleusercontent.com/c1-contact.jpg', default: false }],
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const progressEvents: Array<{ completed: number; total: number; currentContactName: string }> = [];
+    const partialResult = await promoteGoogleProfilePhotosBulk({
+      contacts,
+      userId: 'uid-bulk',
+      photoStore,
+      fetchImage,
+      cropPhoto,
+      onProgress: (progress) => progressEvents.push(progress),
+    });
+
+    expect(partialResult.promotedCount).toBe(1);
+    expect(partialResult.updatedContactsById.get('people/c1')?.photoSource).toBe('contact');
+    expect(partialResult.failures).toHaveLength(1);
+    expect(partialResult.failures[0]).toMatchObject({
+      id: 'people/c2',
+      name: 'Bruno Díaz',
+    });
+    expect(partialResult.tokenExpired).toBe(false);
+    expect(progressEvents).toEqual([
+      { completed: 0, total: 2, currentContactName: 'Ana Pérez' },
+      { completed: 1, total: 2, currentContactName: 'Bruno Díaz' },
+    ]);
+
+    // Token expiration mid-bulk stops immediately and flags tokenExpired.
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code: 401, message: 'Invalid Credentials' } }), {
+        status: 401,
+      }),
+    );
+    const expiredFetchImage = vi.fn(async () => new Blob([VALID_JPEG_BYTES], { type: 'image/jpeg' }));
+    const expiredResult = await promoteGoogleProfilePhotosBulk({
+      contacts: [contacts[0], contacts[1]],
+      userId: 'uid-bulk',
+      photoStore,
+      fetchImage: expiredFetchImage,
+      cropPhoto,
+    });
+    expect(expiredResult.tokenExpired).toBe(true);
+    expect(expiredResult.promotedCount).toBe(0);
+    expect(expiredResult.failures).toHaveLength(1);
+    expect(expiredResult.failures[0]?.code).toBe('TOKEN_EXPIRED');
+    expect(expiredFetchImage).toHaveBeenCalledTimes(1);
   });
 });

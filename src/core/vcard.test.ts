@@ -1,8 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createSampleGraphFixture } from '../test/fixtures';
 import { getContactFullName, inferEdgesFromRelations } from './graph';
 import type { Contact } from './types';
-import { APPLE_RELATION_LABELS, exportContactsToVCard, parseVCardText } from './vcard';
+import {
+  APPLE_RELATION_LABELS,
+  exportContactsToVCard,
+  exportContactsToVCardWithPhotos,
+  MAX_VCARD_PHOTO_BASE64_CHARS,
+  parseVCardText,
+} from './vcard';
 
 describe('Apple vCard (.vcf) import and export round-trip', () => {
   it('round-trips contacts with X-ABRELATEDNAMES, X-ABLabel, and inferred bidirectional edges', () => {
@@ -228,5 +234,180 @@ describe('Apple vCard (.vcf) import and export round-trip', () => {
       { label: 'sisterInLaw', value: 'Sofía Méndez' },
       { label: 'sibling', value: 'Alex Ríos' },
     ]);
+  });
+
+  it('omits removed or oversized photos during synchronous vCard export', () => {
+    const oversizedBase64 = `/9j/${'A'.repeat(MAX_VCARD_PHOTO_BASE64_CHARS + 10)}`;
+    const removedContact: Contact = {
+      id: 'removed-photo',
+      containerName: 'Apple vCard',
+      givenName: 'Ana',
+      familyName: 'Pérez',
+      nickname: '',
+      organizationName: '',
+      jobTitle: '',
+      birthday: '',
+      phones: [],
+      emails: [],
+      relations: [],
+      photoUrl: null,
+      photoBase64: `data:image/jpeg;base64,${'B'.repeat(64)}`,
+      photoRemoved: true,
+      notes: '',
+    };
+    const oversizedContact: Contact = {
+      ...removedContact,
+      id: 'oversized-photo',
+      givenName: 'Bruno',
+      photoRemoved: false,
+      photoBase64: `data:image/jpeg;base64,${oversizedBase64}`,
+    };
+
+    const exported = exportContactsToVCard([removedContact, oversizedContact]);
+    expect(exported).not.toContain('PHOTO;ENCODING=b;TYPE=JPEG:');
+  });
+
+  it('embeds remote photoUrl contacts as JPEG base64 in .vcf export with deterministic order and graceful fallback', async () => {
+    const remotePhotoBase64 = `/9j/${'C'.repeat(60)}`;
+    const localPhotoBase64 = `/9j/${'D'.repeat(60)}`;
+    const oversizedRemoteBase64 = `/9j/${'E'.repeat(MAX_VCARD_PHOTO_BASE64_CHARS + 5)}`;
+
+    const contacts: Contact[] = [
+      {
+        id: 'c-remote-ok',
+        containerName: 'Google Contacts',
+        givenName: 'Sofía',
+        familyName: 'Méndez',
+        nickname: '',
+        organizationName: '',
+        jobTitle: '',
+        birthday: '',
+        phones: [],
+        emails: [],
+        relations: [],
+        photoUrl: 'https://lh3.googleusercontent.com/sofia.jpg',
+        photoBase64: null,
+        photoRemoved: false,
+        notes: '',
+      },
+      {
+        id: 'c-remote-fail',
+        containerName: 'Google Contacts',
+        givenName: 'Martín',
+        familyName: 'Ríos',
+        nickname: '',
+        organizationName: '',
+        jobTitle: '',
+        birthday: '',
+        phones: [],
+        emails: [],
+        relations: [],
+        photoUrl: 'https://lh3.googleusercontent.com/martin-broken.jpg',
+        photoBase64: null,
+        photoRemoved: false,
+        notes: '',
+      },
+      {
+        id: 'c-local',
+        containerName: 'Google Contacts',
+        givenName: 'Clara',
+        familyName: 'Ríos',
+        nickname: '',
+        organizationName: '',
+        jobTitle: '',
+        birthday: '',
+        phones: [],
+        emails: [],
+        relations: [],
+        photoUrl: 'https://lh3.googleusercontent.com/clara-should-not-fetch.jpg',
+        photoBase64: `data:image/jpeg;base64,${localPhotoBase64}`,
+        photoRemoved: false,
+        notes: '',
+      },
+      {
+        id: 'c-remote-oversized',
+        containerName: 'Google Contacts',
+        givenName: 'Mateo',
+        familyName: 'Ríos',
+        nickname: '',
+        organizationName: '',
+        jobTitle: '',
+        birthday: '',
+        phones: [],
+        emails: [],
+        relations: [],
+        photoUrl: 'https://lh3.googleusercontent.com/mateo-huge.jpg',
+        photoBase64: null,
+        photoRemoved: false,
+        notes: '',
+      },
+    ];
+
+    const resolvePhotoUrlToBase64 = vi.fn(async (photoUrl: string) => {
+      if (photoUrl.includes('sofia')) {
+        return `data:image/jpeg;base64,${remotePhotoBase64}`;
+      }
+      if (photoUrl.includes('martin-broken')) {
+        throw new Error('CORS blocked');
+      }
+      if (photoUrl.includes('mateo-huge')) {
+        return `data:image/jpeg;base64,${oversizedRemoteBase64}`;
+      }
+      return null;
+    });
+
+    const result = await exportContactsToVCardWithPhotos(contacts, {
+      resolvePhotoUrlToBase64,
+      concurrency: 2,
+    });
+
+    expect(resolvePhotoUrlToBase64).toHaveBeenCalledTimes(3);
+    expect(result.embeddedRemotePhotos).toBe(1);
+    expect(result.failedRemotePhotos).toBe(2);
+
+    const parsed = parseVCardText(result.vcardText);
+    expect(parsed.map((contact) => getContactFullName(contact))).toEqual([
+      'Sofía Méndez',
+      'Martín Ríos',
+      'Clara Ríos',
+      'Mateo Ríos',
+    ]);
+    expect(parsed[0]?.photoBase64).toBe(`data:image/jpeg;base64,${remotePhotoBase64}`);
+    expect(parsed[1]?.photoBase64).toBeNull();
+    expect(parsed[2]?.photoBase64).toBe(`data:image/jpeg;base64,${localPhotoBase64}`);
+    expect(parsed[3]?.photoBase64).toBeNull();
+  });
+
+  it('skips contacts with photoRemoved=true in exportContactsToVCardWithPhotos even when photoUrl is set', async () => {
+    const resolvePhotoUrlToBase64 = vi.fn(
+      async () => `data:image/jpeg;base64,/9j/${'F'.repeat(60)}`,
+    );
+    const contactWithRemovedPhoto: Contact = {
+      id: 'c-removed-remote',
+      containerName: 'Google Contacts',
+      givenName: 'Lucía',
+      familyName: 'Castro',
+      nickname: '',
+      organizationName: '',
+      jobTitle: '',
+      birthday: '',
+      phones: [],
+      emails: [],
+      relations: [],
+      photoUrl: 'https://lh3.googleusercontent.com/should-not-fetch.jpg',
+      photoBase64: null,
+      photoRemoved: true,
+      notes: '',
+    };
+
+    const result = await exportContactsToVCardWithPhotos([contactWithRemovedPhoto], {
+      resolvePhotoUrlToBase64,
+    });
+
+    expect(resolvePhotoUrlToBase64).not.toHaveBeenCalled();
+    expect(result.embeddedRemotePhotos).toBe(0);
+    expect(result.failedRemotePhotos).toBe(0);
+    expect(result.vcardText).toContain('FN:Lucía Castro');
+    expect(result.vcardText).not.toContain('PHOTO;ENCODING=b;TYPE=JPEG:');
   });
 });

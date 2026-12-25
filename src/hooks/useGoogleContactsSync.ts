@@ -7,11 +7,17 @@ import {
   type FormEvent,
   type SetStateAction,
 } from 'react';
-import { InMemoryPhotoStore, type PhotoStore, type VerifiedSocialLinksMap } from '../adapters';
+import {
+  InMemoryPhotoStore,
+  PHOTO_MAX_DIMENSION,
+  type PhotoStore,
+  type VerifiedSocialLinksMap,
+} from '../adapters';
 import type { CloudGraphController } from '../auth';
 import {
   computePendingDiffs,
   exportContactsToVCard,
+  exportContactsToVCardWithPhotos,
   hasHomonymContacts,
   MAX_VCARD_FILE_BYTES,
   parseVCardText,
@@ -22,7 +28,9 @@ import {
 import {
   applyGoogleDiffs,
   createGoogleDrivePhotoStore,
+  fetchAndCropRemotePhoto,
   hasActiveGoogleToken,
+  isGoogleProfileOnlyPhoto,
   isGoogleTokenExpiredError,
   pullGoogleContacts,
   requestGoogleAccessToken,
@@ -125,6 +133,7 @@ export function useGoogleContactsSync({
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
   const [isPushingGoogle, setIsPushingGoogle] = useState(false);
   const [isResyncConfirmOpen, setIsResyncConfirmOpen] = useState(false);
+  const [isExportingVCard, setIsExportingVCard] = useState(false);
   const [googleTokenExpired, setGoogleTokenExpired] = useState(false);
   const [googleConflictDetected, setGoogleConflictDetected] = useState(false);
   const [googleSyncWarning, setGoogleSyncWarning] = useState('');
@@ -171,6 +180,11 @@ export function useGoogleContactsSync({
   const pendingContactIds = useMemo(
     () => new Set(pendingDiffs.map((diff) => diff.id)),
     [pendingDiffs],
+  );
+
+  const profileOnlyPhotosCount = useMemo(
+    () => (activeSource === 'google' ? contacts.filter(isGoogleProfileOnlyPhoto).length : 0),
+    [activeSource, contacts],
   );
 
   const resetGoogleSyncFlags = useCallback(() => {
@@ -539,13 +553,9 @@ export function useGoogleContactsSync({
     }
   }
 
-  function handleExportVCard() {
-    if (contacts.length === 0) {
-      return;
-    }
-    const vcardText = exportContactsToVCard(contacts);
+  function triggerVCardDownload(vcardText: string, statusSuffix = '') {
     if (typeof URL.createObjectURL !== 'function') {
-      setStatusMessage(`Se prepararon ${contacts.length} tarjetas en formato .vcf.`);
+      setStatusMessage(`Se prepararon ${contacts.length} tarjetas en formato .vcf.${statusSuffix}`);
       return;
     }
     const blob = new Blob([vcardText], { type: 'text/vcard;charset=utf-8' });
@@ -557,7 +567,53 @@ export function useGoogleContactsSync({
     link.click();
     link.remove();
     URL.revokeObjectURL(downloadUrl);
-    setStatusMessage(`Se exportaron ${contacts.length} contactos a contacts-tree.vcf.`);
+    setStatusMessage(
+      `Se exportaron ${contacts.length} contactos a contacts-tree.vcf.${statusSuffix}`,
+    );
+  }
+
+  function handleExportVCard() {
+    if (contacts.length === 0 || isExportingVCard) {
+      return;
+    }
+
+    const hasRemotePhotosToEmbed = contacts.some(
+      (contact) => !contact.photoRemoved && !contact.photoBase64 && Boolean(contact.photoUrl),
+    );
+    if (!hasRemotePhotosToEmbed) {
+      const vcardText = exportContactsToVCard(contacts);
+      triggerVCardDownload(vcardText);
+      return;
+    }
+
+    setErrorMessage('');
+    setIsExportingVCard(true);
+    void exportContactsToVCardWithPhotos(contacts, {
+      resolvePhotoUrlToBase64: async (photoUrl) => {
+        const cropped = await fetchAndCropRemotePhoto(photoUrl, {
+          cropPhoto,
+          targetSize: PHOTO_MAX_DIMENSION,
+        });
+        return cropped.dataUrl;
+      },
+    })
+      .then((result) => {
+        let statusSuffix = '';
+        if (result.embeddedRemotePhotos > 0 && result.failedRemotePhotos === 0) {
+          statusSuffix = ` (${result.embeddedRemotePhotos} ${result.embeddedRemotePhotos === 1 ? 'foto incrustada' : 'fotos incrustadas'}).`;
+        } else if (result.failedRemotePhotos > 0) {
+          statusSuffix = ` (${result.embeddedRemotePhotos} ${result.embeddedRemotePhotos === 1 ? 'foto incrustada' : 'fotos incrustadas'}; ${result.failedRemotePhotos} ${result.failedRemotePhotos === 1 ? 'no se pudo descargar' : 'no se pudieron descargar'}).`;
+        }
+        triggerVCardDownload(result.vcardText, statusSuffix);
+      })
+      .catch((error) => {
+        setErrorMessage(
+          error instanceof Error ? error.message : 'No se pudo generar el archivo .vcf.',
+        );
+      })
+      .finally(() => {
+        setIsExportingVCard(false);
+      });
   }
 
   return {
@@ -568,8 +624,12 @@ export function useGoogleContactsSync({
     isConnectingGoogle,
     isPushingGoogle,
     isResyncConfirmOpen,
+    isExportingVCard,
     isUploadingPhoto: photoPipeline.isUploadingPhoto,
     setIsUploadingPhoto: photoPipeline.setIsUploadingPhoto,
+    isPromotingPhotos: photoPipeline.isPromotingPhotos,
+    bulkPromoteProgress: photoPipeline.bulkPromoteProgress,
+    profileOnlyPhotosCount,
     googleTokenExpired,
     setGoogleTokenExpired,
     googleConflictDetected,
@@ -594,6 +654,8 @@ export function useGoogleContactsSync({
     handleExportVCard,
     handleUpdateContactPhoto: photoPipeline.handleUpdateContactPhoto,
     handleProcessContactPhotoFile: photoPipeline.handleProcessContactPhotoFile,
+    handlePromoteProfilePhoto: photoPipeline.handlePromoteProfilePhoto,
+    handlePromoteAllProfilePhotos: photoPipeline.handlePromoteAllProfilePhotos,
     handleRemoveContactPhoto: photoPipeline.handleRemoveContactPhoto,
   };
 }

@@ -12,6 +12,7 @@ import type {
   RelationshipEdge,
 } from '../core';
 import type { AccountSource } from '../hooks/types';
+import type { BulkPhotoPromoteProgress } from '../hooks/useContactPhotoPipeline';
 import type { CandidateContactPhoto } from '../integrations';
 import { AgendaTray, type TrayFilter } from './AgendaTray';
 import { ContactInspector } from './ContactInspector';
@@ -57,7 +58,11 @@ interface MobileWorkspaceViewProps {
   pendingCapturesCount: number;
   isConnectingGoogle: boolean;
   isPushingGoogle: boolean;
+  isExportingVCard: boolean;
   isUploadingPhoto: boolean;
+  isPromotingPhotos: boolean;
+  bulkPromoteProgress: BulkPhotoPromoteProgress | null;
+  profileOnlyPhotosCount: number;
   useGooglePhotoPipeline: boolean;
   mobileTab: MobileSheetTab;
   mobileActionsBadgeCount: number;
@@ -104,6 +109,8 @@ interface MobileWorkspaceViewProps {
   onUpdateContact: (contactId: string, updated: Contact) => void;
   onUpdateContactPhoto: (contactId: string, photoBase64: string) => void;
   onProcessContactPhotoFile: (contactId: string, file: File) => Promise<void>;
+  onPromoteProfilePhoto: (contactId: string) => Promise<void>;
+  onPromoteAllProfilePhotos: () => Promise<void>;
   onRemoveContactPhoto: (contactId: string) => void;
   onApplyCandidatePhoto: (contactId: string, candidateId: string) => Promise<void>;
   onDismissCandidatePhoto: (contactId: string, candidateId: string) => void;
@@ -156,7 +163,11 @@ export function MobileWorkspaceView({
   pendingCapturesCount,
   isConnectingGoogle,
   isPushingGoogle,
+  isExportingVCard,
   isUploadingPhoto,
+  isPromotingPhotos,
+  bulkPromoteProgress,
+  profileOnlyPhotosCount,
   useGooglePhotoPipeline,
   mobileTab,
   mobileActionsBadgeCount,
@@ -192,6 +203,8 @@ export function MobileWorkspaceView({
   onUpdateContact,
   onUpdateContactPhoto,
   onProcessContactPhotoFile,
+  onPromoteProfilePhoto,
+  onPromoteAllProfilePhotos,
   onRemoveContactPhoto,
   onApplyCandidatePhoto,
   onDismissCandidatePhoto,
@@ -311,6 +324,9 @@ export function MobileWorkspaceView({
           homonymLabelsById={homonymLabelsById}
           isGoogleConnected={activeSource === 'google'}
           isUploadingPhoto={isUploadingPhoto}
+          isPromotingPhotos={isPromotingPhotos}
+          bulkPromoteProgress={bulkPromoteProgress}
+          profileOnlyPhotosCount={profileOnlyPhotosCount}
           embeddedInSheet
           onSelectContact={onSelectContact}
           onCreateEdge={onCreateEdge}
@@ -319,6 +335,10 @@ export function MobileWorkspaceView({
           onUpdateContact={onUpdateContact}
           onUpdateContactPhoto={onUpdateContactPhoto}
           onProcessContactPhotoFile={useGooglePhotoPipeline ? onProcessContactPhotoFile : undefined}
+          onPromoteProfilePhoto={activeSource === 'google' ? onPromoteProfilePhoto : undefined}
+          onPromoteAllProfilePhotos={
+            activeSource === 'google' ? onPromoteAllProfilePhotos : undefined
+          }
           onRemoveContactPhoto={onRemoveContactPhoto}
           onApplyCandidatePhoto={onApplyCandidatePhoto}
           onDismissCandidatePhoto={onDismissCandidatePhoto}
@@ -345,8 +365,11 @@ export function MobileWorkspaceView({
           pendingDiffsCount={pendingDiffsCount}
           pendingSocialSuggestionsCount={pendingSocialSuggestionsCount}
           pendingCapturesCount={pendingCapturesCount}
+          profileOnlyPhotosCount={profileOnlyPhotosCount}
           isConnectingGoogle={isConnectingGoogle}
           isPushingGoogle={isPushingGoogle}
+          isPromotingPhotos={isPromotingPhotos}
+          isExportingVCard={isExportingVCard}
           onToggleCoupleBranches={onToggleCoupleBranches}
           onPushGoogleDiffs={() => {
             onSelectMobileTab('map');
@@ -355,6 +378,10 @@ export function MobileWorkspaceView({
           onSyncGoogle={() => {
             onSelectMobileTab('map');
             onSyncGoogle();
+          }}
+          onPromoteAllProfilePhotos={() => {
+            onSelectMobileTab('map');
+            void onPromoteAllProfilePhotos();
           }}
           onOpenSocialImporter={() => {
             onSelectMobileTab('map');

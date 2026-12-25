@@ -133,6 +133,9 @@ function sanitizeContactForStorage(contact: Contact): Contact {
   if (typeof contact.photoRef === 'string' && contact.photoRef.trim()) {
     sanitized.photoRef = contact.photoRef.trim();
   }
+  if (contact.photoSource === 'contact' || contact.photoSource === 'profile') {
+    sanitized.photoSource = contact.photoSource;
+  }
   if (contact.etag) {
     sanitized.etag = String(contact.etag);
   }

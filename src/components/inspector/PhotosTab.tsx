@@ -1,6 +1,11 @@
 import { useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react';
 import type { Contact } from '../../core';
-import { formatExtensionPlatformLabel, type CandidateContactPhoto } from '../../integrations';
+import type { BulkPhotoPromoteProgress } from '../../hooks/useContactPhotoPipeline';
+import {
+  formatExtensionPlatformLabel,
+  isGoogleProfileOnlyPhoto,
+  type CandidateContactPhoto,
+} from '../../integrations';
 import { cropImageBlobToSquareJpeg, hasContactPhoto } from '../avatarUtils';
 import { ContactAvatar } from '../ContactAvatar';
 
@@ -11,8 +16,13 @@ interface PhotosTabProps {
   candidatePhotos: readonly CandidateContactPhoto[];
   isGoogleConnected: boolean;
   isUploadingPhoto: boolean;
+  isPromotingPhotos?: boolean;
+  bulkPromoteProgress?: BulkPhotoPromoteProgress | null;
+  profileOnlyPhotosCount?: number;
   onUpdateContactPhoto: (contactId: string, photoBase64: string) => void;
   onProcessContactPhotoFile?: (contactId: string, file: File) => Promise<void>;
+  onPromoteProfilePhoto?: (contactId: string) => Promise<void>;
+  onPromoteAllProfilePhotos?: () => Promise<void>;
   onRemoveContactPhoto: (contactId: string) => void;
   onApplyCandidatePhoto?: (contactId: string, candidateId: string) => Promise<void>;
   onDismissCandidatePhoto?: (contactId: string, candidateId: string) => void;
@@ -28,8 +38,13 @@ export function PhotosTab({
   candidatePhotos,
   isGoogleConnected,
   isUploadingPhoto,
+  isPromotingPhotos = false,
+  bulkPromoteProgress = null,
+  profileOnlyPhotosCount = 0,
   onUpdateContactPhoto,
   onProcessContactPhotoFile,
+  onPromoteProfilePhoto,
+  onPromoteAllProfilePhotos,
   onRemoveContactPhoto,
   onApplyCandidatePhoto,
   onDismissCandidatePhoto,
@@ -42,7 +57,9 @@ export function PhotosTab({
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const contactHasPhoto = hasContactPhoto(selectedContact);
-  const isBusy = isProcessingPhoto || isUploadingPhoto;
+  const hasGoogleProfileOnlyPhoto =
+    isGoogleConnected && isGoogleProfileOnlyPhoto(selectedContact);
+  const isBusy = isProcessingPhoto || isUploadingPhoto || isPromotingPhotos;
 
   async function processPhotoBlob(blob: Blob) {
     if (onProcessContactPhotoFile) {
@@ -147,7 +164,11 @@ export function PhotosTab({
         <ContactAvatar contact={selectedContact} size="lg" />
         <div className="photo-paste-copy">
           <p className="subsection-heading">
-            {contactHasPhoto ? 'Foto guardada (512 × 512)' : 'Sin foto de perfil'}
+            {hasGoogleProfileOnlyPhoto
+              ? 'Foto de perfil de Google (no sincroniza con Apple)'
+              : contactHasPhoto
+                ? 'Foto guardada (512 × 512)'
+                : 'Sin foto de perfil'}
           </p>
           <p className="muted-text">
             Subí un archivo, sacá una foto o pegá una imagen con Ctrl+V o Cmd+V. Se recorta
@@ -156,6 +177,63 @@ export function PhotosTab({
           </p>
         </div>
       </div>
+
+      {hasGoogleProfileOnlyPhoto && onPromoteProfilePhoto ? (
+        <section
+          className="photo-apple-sync-notice"
+          aria-labelledby={`${fieldIdPrefix}-apple-sync-heading`}
+        >
+          <h3 id={`${fieldIdPrefix}-apple-sync-heading`} className="photo-apple-sync-title">
+            Foto solo de perfil de Google
+          </h3>
+          <p className="photo-apple-sync-copy">
+            Apple Contacts solo sincroniza fotos guardadas en la tarjeta del contacto. Guardala en
+            Google Contacts para que aparezca en tu iPhone o Mac.
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary btn-full"
+            disabled={isBusy}
+            onClick={() => {
+              void onPromoteProfilePhoto(selectedContact.id);
+            }}
+          >
+            {isPromotingPhotos && !bulkPromoteProgress
+              ? 'Guardando en Google Contacts…'
+              : 'Guardar foto para Apple Contacts'}
+          </button>
+        </section>
+      ) : null}
+
+      {isGoogleConnected && profileOnlyPhotosCount > 0 && onPromoteAllProfilePhotos ? (
+        <section
+          className="photo-bulk-sync-card"
+          aria-labelledby={`${fieldIdPrefix}-bulk-apple-sync-heading`}
+        >
+          <h3 id={`${fieldIdPrefix}-bulk-apple-sync-heading`} className="subsection-heading">
+            Sincronización con Apple Contacts
+          </h3>
+          <p className="muted-text">
+            {profileOnlyPhotosCount === 1
+              ? 'Hay 1 contacto con foto solo de perfil de Google que todavía no se sincroniza con Apple Contacts.'
+              : `Hay ${profileOnlyPhotosCount} contactos con foto solo de perfil de Google que todavía no se sincronizan con Apple Contacts.`}
+          </p>
+          <button
+            type="button"
+            className="btn btn-full"
+            disabled={isBusy}
+            onClick={() => {
+              void onPromoteAllProfilePhotos();
+            }}
+          >
+            {bulkPromoteProgress
+              ? `Guardando fotos (${bulkPromoteProgress.completed}/${bulkPromoteProgress.total})…`
+              : profileOnlyPhotosCount === 1
+                ? 'Guardar 1 foto para Apple Contacts'
+                : `Guardar todas para Apple Contacts (${profileOnlyPhotosCount})`}
+          </button>
+        </section>
+      ) : null}
 
       <div className="photo-actions">
         <button

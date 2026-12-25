@@ -10,6 +10,7 @@ import type {
   PendingContactDiff,
   RelationshipEdge,
 } from '../core';
+import type { BulkPhotoPromoteProgress } from '../hooks/useContactPhotoPipeline';
 import type { CandidateContactPhoto } from '../integrations';
 import { AgendaTray, type TrayFilter } from './AgendaTray';
 import { ContactInspector } from './ContactInspector';
@@ -47,6 +48,9 @@ interface DesktopWorkspaceViewProps {
   homonymLabelsById: ReadonlyMap<string, string>;
   isGoogleConnected: boolean;
   isUploadingPhoto: boolean;
+  isPromotingPhotos: boolean;
+  bulkPromoteProgress: BulkPhotoPromoteProgress | null;
+  profileOnlyPhotosCount: number;
   useGooglePhotoPipeline: boolean;
   onToggleTrayCollapse: () => void;
   onTrayFilterChange: (filter: TrayFilter) => void;
@@ -87,6 +91,8 @@ interface DesktopWorkspaceViewProps {
   onUpdateContact: (contactId: string, updated: Contact) => void;
   onUpdateContactPhoto: (contactId: string, photoBase64: string) => void;
   onProcessContactPhotoFile: (contactId: string, file: File) => Promise<void>;
+  onPromoteProfilePhoto: (contactId: string) => Promise<void>;
+  onPromoteAllProfilePhotos: () => Promise<void>;
   onRemoveContactPhoto: (contactId: string) => void;
   onApplyCandidatePhoto: (contactId: string, candidateId: string) => Promise<void>;
   onDismissCandidatePhoto: (contactId: string, candidateId: string) => void;
@@ -127,6 +133,9 @@ export function DesktopWorkspaceView({
   homonymLabelsById,
   isGoogleConnected,
   isUploadingPhoto,
+  isPromotingPhotos,
+  bulkPromoteProgress,
+  profileOnlyPhotosCount,
   useGooglePhotoPipeline,
   onToggleTrayCollapse,
   onTrayFilterChange,
@@ -156,6 +165,8 @@ export function DesktopWorkspaceView({
   onUpdateContact,
   onUpdateContactPhoto,
   onProcessContactPhotoFile,
+  onPromoteProfilePhoto,
+  onPromoteAllProfilePhotos,
   onRemoveContactPhoto,
   onApplyCandidatePhoto,
   onDismissCandidatePhoto,
@@ -241,6 +252,9 @@ export function DesktopWorkspaceView({
         homonymLabelsById={homonymLabelsById}
         isGoogleConnected={isGoogleConnected}
         isUploadingPhoto={isUploadingPhoto}
+        isPromotingPhotos={isPromotingPhotos}
+        bulkPromoteProgress={bulkPromoteProgress}
+        profileOnlyPhotosCount={profileOnlyPhotosCount}
         onSelectContact={onSelectContact}
         onCreateEdge={onCreateEdge}
         onDeleteEdge={onDeleteEdge}
@@ -248,6 +262,8 @@ export function DesktopWorkspaceView({
         onUpdateContact={onUpdateContact}
         onUpdateContactPhoto={onUpdateContactPhoto}
         onProcessContactPhotoFile={useGooglePhotoPipeline ? onProcessContactPhotoFile : undefined}
+        onPromoteProfilePhoto={isGoogleConnected ? onPromoteProfilePhoto : undefined}
+        onPromoteAllProfilePhotos={isGoogleConnected ? onPromoteAllProfilePhotos : undefined}
         onRemoveContactPhoto={onRemoveContactPhoto}
         onApplyCandidatePhoto={onApplyCandidatePhoto}
         onDismissCandidatePhoto={onDismissCandidatePhoto}

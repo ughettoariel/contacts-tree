@@ -294,4 +294,40 @@ describe('FirestoreGraphRepository', () => {
     expect('gender' in (cleaned?.contacts[0] ?? {})).toBe(false);
     expect('origin' in (cleaned?.edges[0] ?? {})).toBe(false);
   });
+
+  it('preserves valid contact photoSource values and strips invalid ones', async () => {
+    const { driver, storage } = createFakeFirestoreDriver();
+    const repository = new FirestoreGraphRepository(driver);
+    const fixture = createSampleGraphFixture();
+
+    await repository.save('uid-photo-source', {
+      ...createEmptyStoredGraph('2026-12-25T16:00:00.000Z'),
+      contacts: [
+        { ...fixture.contacts[0], photoSource: 'profile' },
+        { ...fixture.contacts[1], photoSource: 'contact' },
+        fixture.contacts[2],
+      ],
+      edges: [],
+      positions: {},
+      socialLinks: {},
+    });
+
+    const loaded = await repository.load('uid-photo-source');
+    expect(loaded?.contacts.map((contact) => contact.photoSource)).toEqual([
+      'profile',
+      'contact',
+      undefined,
+    ]);
+
+    storage.set('users/uid-photo-source-bad/graph/main', {
+      schemaVersion: 1,
+      contacts: [{ id: 'c1', givenName: 'Ana', photoSource: 'invalid-source' }],
+      edges: [],
+      positions: {},
+      socialLinks: {},
+      updatedAt: '2026-12-25T16:05:00.000Z',
+    });
+    const cleaned = await repository.load('uid-photo-source-bad');
+    expect('photoSource' in (cleaned?.contacts[0] ?? {})).toBe(false);
+  });
 });

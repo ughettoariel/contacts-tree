@@ -4,12 +4,16 @@ interface MobileActionsSheetContentProps {
   pendingDiffsCount: number;
   pendingSocialSuggestionsCount: number;
   pendingCapturesCount: number;
+  profileOnlyPhotosCount?: number;
   isConnectingGoogle: boolean;
   isPushingGoogle: boolean;
+  isPromotingPhotos?: boolean;
+  isExportingVCard?: boolean;
   onToggleCoupleBranches: () => void;
   onAutoArrange: () => void;
   onPushGoogleDiffs: () => void;
   onSyncGoogle: () => void;
+  onPromoteAllProfilePhotos?: () => void;
   onOpenSocialImporter: () => void;
   onOpenExtensionModal: () => void;
   onImportVCard: () => void;
@@ -23,12 +27,16 @@ export function MobileActionsSheetContent({
   pendingDiffsCount,
   pendingSocialSuggestionsCount,
   pendingCapturesCount,
+  profileOnlyPhotosCount = 0,
   isConnectingGoogle,
   isPushingGoogle,
+  isPromotingPhotos = false,
+  isExportingVCard = false,
   onToggleCoupleBranches,
   onAutoArrange,
   onPushGoogleDiffs,
   onSyncGoogle,
+  onPromoteAllProfilePhotos,
   onOpenSocialImporter,
   onOpenExtensionModal,
   onImportVCard,
@@ -67,6 +75,21 @@ export function MobileActionsSheetContent({
               </span>
               <span className="mobile-action-row-meta">Google People</span>
             </button>
+            {profileOnlyPhotosCount > 0 && onPromoteAllProfilePhotos ? (
+              <button
+                type="button"
+                className="mobile-action-row"
+                disabled={isPromotingPhotos || isConnectingGoogle || isPushingGoogle}
+                onClick={onPromoteAllProfilePhotos}
+              >
+                <span className="mobile-action-row-main">
+                  {isPromotingPhotos
+                    ? 'Guardando fotos…'
+                    : `Guardar fotos para Apple (${profileOnlyPhotosCount})`}
+                </span>
+                <span className="mobile-action-row-meta">CardDAV</span>
+              </button>
+            ) : null}
           </div>
         </section>
       ) : null}
@@ -137,9 +160,12 @@ export function MobileActionsSheetContent({
           <button
             type="button"
             className="mobile-action-row"
+            disabled={isExportingVCard}
             onClick={onExportVCard}
           >
-            <span className="mobile-action-row-main">Exportar .vcf</span>
+            <span className="mobile-action-row-main">
+              {isExportingVCard ? 'Exportando .vcf…' : 'Exportar .vcf'}
+            </span>
             <span className="mobile-action-row-meta">Descargar copia</span>
           </button>
         </div>
