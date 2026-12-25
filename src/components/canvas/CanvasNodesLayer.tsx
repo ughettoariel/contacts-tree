@@ -1,5 +1,6 @@
 import {
   memo,
+  useId,
   type CSSProperties,
   type DragEvent,
   type MouseEvent,
@@ -48,6 +49,8 @@ export const CanvasNodesLayer = memo(function CanvasNodesLayer({
   onPortPointerDown,
   onPortClick,
 }: CanvasNodesLayerProps) {
+  const tooltipPrefix = useId();
+
   return (
     <div className="nodes-layer">
       {visibleContacts.map((contact) => {
@@ -65,6 +68,7 @@ export const CanvasNodesLayer = memo(function CanvasNodesLayer({
           connectingFromId === contact.id || wireDrag?.fromId === contact.id;
         const isDragging = draggingNodeIds.has(contact.id);
         const contactName = getContactFullName(contact);
+        const portTooltipId = `${tooltipPrefix}-port-tip-${contact.id}`;
 
         return (
           <div
@@ -99,7 +103,7 @@ export const CanvasNodesLayer = memo(function CanvasNodesLayer({
                 <span className="contact-node-name">{contactName}</span>
                 <span className="contact-node-role">
                   {hasPending
-                    ? 'Pendiente de sincronizar'
+                    ? 'Sin sincronizar'
                     : contact.jobTitle || contact.organizationName || 'Contacto'}
                 </span>
               </span>
@@ -108,13 +112,32 @@ export const CanvasNodesLayer = memo(function CanvasNodesLayer({
             <button
               type="button"
               className="node-connect-port"
+              title="Vincular con otro contacto"
               aria-label={`Conectar a ${contactName} con otro contacto`}
+              aria-describedby={portTooltipId}
               aria-pressed={connectingFromId === contact.id}
               onPointerDown={(event) => onPortPointerDown(event, contact.id)}
               onClick={(event) => onPortClick(event, contact.id)}
             >
-              +
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 12 12"
+                fill="none"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path
+                  d="M6 2.25v7.5M2.25 6h7.5"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+              </svg>
             </button>
+            <span id={portTooltipId} role="tooltip" className="node-connect-port-tooltip">
+              Vincular con otro contacto
+            </span>
           </div>
         );
       })}

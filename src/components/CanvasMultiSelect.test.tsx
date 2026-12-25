@@ -170,7 +170,7 @@ describe('Canvas multi-card selection and group drag', () => {
     fireEvent.click(mateoBtn);
     expect(screen.getByRole('heading', { level: 2, name: 'Mateo Ríos' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Conectar a Mateo Ríos con otro contacto' }));
-    expect(screen.getByText(/Elegí otro contacto para conectar con Mateo Ríos/i)).toBeInTheDocument();
+    expect(screen.getByText(/Elegí otra tarjeta para vincular con Mateo Ríos/i)).toBeInTheDocument();
   });
 
   it('supports Shift + Drag marquee selection without interfering with normal drag-to-pan', async () => {

@@ -577,7 +577,13 @@
     height: 34px;
     min-block-size: 34px;
     min-inline-size: 34px;
-    right: -18px;
+    padding: 0;
+    right: -17px;
+  }
+
+  .node-connect-port svg {
+    width: 14px;
+    height: 14px;
   }
 }
 

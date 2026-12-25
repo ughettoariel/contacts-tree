@@ -83,12 +83,12 @@ describe('Family inference, gender prompt, inspector gender editing, and sync fl
 
     const canvas = screen.getByRole('main');
 
-    // 1. Connect Carlos -> Martín as Hijo/a -> triggers one-time gender prompt for Carlos & Martín
+    // 1. Connect Carlos -> Martín as Progenitor -> triggers one-time gender prompt for Carlos & Martín
     fireEvent.click(screen.getByRole('button', { name: 'Conectar a Carlos Ríos con otro contacto' }));
     fireEvent.click(within(canvas).getByRole('button', { name: /^Martín Ríos/i }));
     fireEvent.click(
       within(screen.getByRole('dialog', { name: 'Nuevo vínculo' })).getByRole('button', {
-        name: 'Hijo/a',
+        name: 'Progenitor',
       }),
     );
 
@@ -130,13 +130,13 @@ describe('Family inference, gender prompt, inspector gender editing, and sync fl
       screen.queryByRole('dialog', { name: 'Definir género para vínculos familiares' }),
     ).not.toBeInTheDocument();
 
-    // 3. Connect Carlos -> Clara as Hijo/a -> infers sibling (Martín <-> Clara) and in-law (Clara <-> Sofía)
+    // 3. Connect Carlos -> Clara as Progenitor -> infers sibling (Martín <-> Clara) and in-law (Clara <-> Sofía)
     // Prompt should ask ONLY for Clara and Sofía (never re-asking Carlos or Martín!)
     fireEvent.click(screen.getByRole('button', { name: 'Conectar a Carlos Ríos con otro contacto' }));
     fireEvent.click(within(canvas).getByRole('button', { name: /^Clara Ríos/i }));
     fireEvent.click(
       within(screen.getByRole('dialog', { name: 'Nuevo vínculo' })).getByRole('button', {
-        name: 'Hijo/a',
+        name: 'Progenitor',
       }),
     );
 

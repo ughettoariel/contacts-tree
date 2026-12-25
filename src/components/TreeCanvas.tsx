@@ -235,7 +235,7 @@ export const TreeCanvas = memo(function TreeCanvas({
       {connectingFromContact ? (
         <div className="connect-mode-banner" role="status">
           <span>
-            Elegí otro contacto para conectar con {getContactFullName(connectingFromContact)}
+            Elegí otra tarjeta para vincular con {getContactFullName(connectingFromContact)}
           </span>
           <button
             type="button"
