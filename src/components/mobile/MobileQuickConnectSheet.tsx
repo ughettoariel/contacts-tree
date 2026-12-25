@@ -1,9 +1,12 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import {
   findEligibleCoParentPartners,
+  formatContactDisplayName,
   getContactFullName,
   getInverseRelationKey,
+  getRelationInfo,
   RELATION_CATALOG,
+  resolveGenderedEdgeLabels,
   type Contact,
   type CreateEdgeOptions,
   type RelationshipEdge,
@@ -43,6 +46,8 @@ export function MobileQuickConnectSheet({
 }: MobileQuickConnectSheetProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTargetId, setSelectedTargetId] = useState<string | null>(null);
+  const [isInverted, setIsInverted] = useState(false);
+  const [hoveredPresetKey, setHoveredPresetKey] = useState<string | null>(null);
   const [selectedPreset, setSelectedPreset] = useState<{
     key: string;
     defaultInverse: string;
@@ -62,6 +67,8 @@ export function MobileQuickConnectSheet({
     if (!isOpen) {
       setSearchQuery('');
       setSelectedTargetId(null);
+      setIsInverted(false);
+      setHoveredPresetKey(null);
       setSelectedPreset(null);
       setUncheckedPartnerIds(new Set());
       setShowCustomForm(false);
@@ -123,14 +130,15 @@ export function MobileQuickConnectSheet({
     if (!sourceContact || !selectedTarget || !selectedPreset) {
       return [];
     }
+    const rawFromLabel = isInverted ? selectedPreset.defaultInverse : selectedPreset.key;
     return findEligibleCoParentPartners(
       sourceContact.id,
       selectedTarget.id,
-      selectedPreset.key,
+      rawFromLabel,
       allContacts,
       edges,
     );
-  }, [allContacts, edges, selectedPreset, selectedTarget, sourceContact]);
+  }, [allContacts, edges, isInverted, selectedPreset, selectedTarget, sourceContact]);
 
   const customCandidates = useMemo(() => {
     const cleanedFrom = customFromLabel.trim();
@@ -153,6 +161,56 @@ export function MobileQuickConnectSheet({
   const sourceFullName = getContactFullName(sourceContact);
   const sourceGivenName = sourceContact.givenName || sourceFullName;
 
+  const subjectContact = selectedTarget ? (isInverted ? sourceContact : selectedTarget) : null;
+  const objectContact = selectedTarget ? (isInverted ? selectedTarget : sourceContact) : null;
+  const subjectName = subjectContact
+    ? formatContactDisplayName(subjectContact, homonymLabelsById)
+    : '';
+  const objectName = objectContact
+    ? formatContactDisplayName(objectContact, homonymLabelsById)
+    : '';
+  const subjectShortName = subjectContact
+    ? subjectContact.givenName || getContactFullName(subjectContact)
+    : '';
+  const objectShortName = objectContact
+    ? objectContact.givenName || getContactFullName(objectContact)
+    : '';
+
+  const activePreviewKey = hoveredPresetKey ?? selectedPreset?.key ?? null;
+  const previewPreset = activePreviewKey
+    ? QUICK_CONNECT_PRESETS.find((entry) => entry.key === activePreviewKey) ?? null
+    : null;
+
+  const previewSummary = (() => {
+    if (!selectedTarget) {
+      return null;
+    }
+    if (!previewPreset) {
+      return {
+        sentence: `Elegí un rol para definir cómo se vincula ${subjectShortName} con ${objectShortName}.`,
+        storageDetail: `Ej.: con Padre, ${subjectShortName} queda como Padre de ${objectShortName}.`,
+      };
+    }
+    const rawFromLabel = isInverted ? previewPreset.defaultInverse : previewPreset.key;
+    const rawToLabel = isInverted ? previewPreset.key : previewPreset.defaultInverse;
+    const resolved = resolveGenderedEdgeLabels(
+      rawFromLabel,
+      rawToLabel,
+      sourceContact.gender,
+      selectedTarget.gender,
+    );
+    const labelOnObject = getRelationInfo(
+      isInverted ? resolved.toLabel : resolved.fromLabel,
+    ).label;
+    const labelOnSubject = getRelationInfo(
+      isInverted ? resolved.fromLabel : resolved.toLabel,
+    ).label;
+    return {
+      sentence: `${subjectName} es ${labelOnObject} de ${objectName}`,
+      storageDetail: `En ${objectShortName}: ${labelOnObject} · En ${subjectShortName}: ${labelOnSubject}`,
+    };
+  })();
+
   function handleToggleCoParent(partnerId: string) {
     setUncheckedPartnerIds((current) => {
       const next = new Set(current);
@@ -165,24 +223,26 @@ export function MobileQuickConnectSheet({
     });
   }
 
-  function handleSelectPreset(fromLabel: string, toLabel: string) {
+  function handleSelectPreset(entryKey: string, defaultInverse: string) {
     if (!sourceContact || !selectedTarget) {
       return;
     }
+    const rawFromLabel = isInverted ? defaultInverse : entryKey;
+    const rawToLabel = isInverted ? entryKey : defaultInverse;
     const candidates = findEligibleCoParentPartners(
       sourceContact.id,
       selectedTarget.id,
-      fromLabel,
+      rawFromLabel,
       allContacts,
       edges,
     );
     if (candidates.length > 0) {
-      setSelectedPreset({ key: fromLabel, defaultInverse: toLabel });
+      setSelectedPreset({ key: entryKey, defaultInverse });
       setUncheckedPartnerIds(new Set());
       setShowCustomForm(false);
       return;
     }
-    onCreateEdge(sourceContact.id, selectedTarget.id, fromLabel, toLabel);
+    onCreateEdge(sourceContact.id, selectedTarget.id, rawFromLabel, rawToLabel);
     onClose();
   }
 
@@ -190,6 +250,8 @@ export function MobileQuickConnectSheet({
     if (!sourceContact || !selectedTarget || !selectedPreset) {
       return;
     }
+    const rawFromLabel = isInverted ? selectedPreset.defaultInverse : selectedPreset.key;
+    const rawToLabel = isInverted ? selectedPreset.key : selectedPreset.defaultInverse;
     const additionalEdges = selectedPresetCandidates
       .filter((candidate) => !uncheckedPartnerIds.has(candidate.partnerId))
       .map((candidate) => ({
@@ -199,20 +261,11 @@ export function MobileQuickConnectSheet({
         toLabel: candidate.toLabel,
       }));
     if (additionalEdges.length > 0) {
-      onCreateEdge(
-        sourceContact.id,
-        selectedTarget.id,
-        selectedPreset.key,
-        selectedPreset.defaultInverse,
-        { additionalEdges },
-      );
+      onCreateEdge(sourceContact.id, selectedTarget.id, rawFromLabel, rawToLabel, {
+        additionalEdges,
+      });
     } else {
-      onCreateEdge(
-        sourceContact.id,
-        selectedTarget.id,
-        selectedPreset.key,
-        selectedPreset.defaultInverse,
-      );
+      onCreateEdge(sourceContact.id, selectedTarget.id, rawFromLabel, rawToLabel);
     }
     onClose();
   }
@@ -339,6 +392,8 @@ export function MobileQuickConnectSheet({
                 className="btn btn-compact"
                 onClick={() => {
                   setSelectedTargetId(null);
+                  setIsInverted(false);
+                  setHoveredPresetKey(null);
                   setSelectedPreset(null);
                   setUncheckedPartnerIds(new Set());
                   setShowCustomForm(false);
@@ -348,7 +403,38 @@ export function MobileQuickConnectSheet({
               </button>
             </div>
 
-            <div className="quick-connect-presets" role="group" aria-label="Tipo de vínculo">
+            <div className="popover-direction-row">
+              <p className="popover-subtitle popover-direction-statement">
+                {subjectName} es … de {objectName}
+              </p>
+              <button
+                type="button"
+                className="btn btn-compact"
+                aria-pressed={isInverted}
+                onClick={() => {
+                  setIsInverted((current) => !current);
+                  setUncheckedPartnerIds(new Set());
+                }}
+              >
+                Invertir
+              </button>
+            </div>
+
+            {previewSummary ? (
+              <div className="popover-direction-preview" aria-live="polite">
+                <span className="popover-direction-preview-main">{previewSummary.sentence}</span>
+                <span className="popover-direction-preview-meta">
+                  {previewSummary.storageDetail}
+                </span>
+              </div>
+            ) : null}
+
+            <div
+              className="quick-connect-presets"
+              role="group"
+              aria-label="Tipo de vínculo"
+              onMouseLeave={() => setHoveredPresetKey(null)}
+            >
               {QUICK_CONNECT_PRESETS.map((preset) => {
                 const isSelected = selectedPreset?.key === preset.key;
                 return (
@@ -361,6 +447,8 @@ export function MobileQuickConnectSheet({
                         : 'preset-btn quick-connect-preset-btn'
                     }
                     aria-pressed={selectedPreset ? isSelected : undefined}
+                    onMouseEnter={() => setHoveredPresetKey(preset.key)}
+                    onFocus={() => setHoveredPresetKey(preset.key)}
                     onClick={() => handleSelectPreset(preset.key, preset.defaultInverse)}
                   >
                     {preset.label}

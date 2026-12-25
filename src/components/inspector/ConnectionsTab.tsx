@@ -7,6 +7,7 @@ import {
   getInverseRelationKey,
   getRelationInfo,
   RELATION_CATALOG,
+  resolveGenderedEdgeLabels,
   type Contact,
   type CreateEdgeOptions,
   type RelationshipEdge,
@@ -66,6 +67,7 @@ export function ConnectionsTab({
   const [isAddLinkOpen, setIsAddLinkOpen] = useState(false);
   const [newTargetId, setNewTargetId] = useState('');
   const [newRelationKey, setNewRelationKey] = useState('friend');
+  const [isInverted, setIsInverted] = useState(false);
   const [customFromLabel, setCustomFromLabel] = useState('');
   const [customToLabel, setCustomToLabel] = useState('');
   const [uncheckedPartnerIds, setUncheckedPartnerIds] = useState<ReadonlySet<string>>(
@@ -76,6 +78,7 @@ export function ConnectionsTab({
   if (trackedContactId !== selectedContact.id) {
     setTrackedContactId(selectedContact.id);
     setNewTargetId('');
+    setIsInverted(false);
     setIsAddLinkOpen(false);
     setUncheckedPartnerIds(new Set());
   }
@@ -113,21 +116,79 @@ export function ConnectionsTab({
     [allContacts, selectedContact.id],
   );
 
-  const effectiveRelationKey =
-    newRelationKey === '__custom__' ? customFromLabel.trim() : newRelationKey;
+  const selectedTargetContact = newTargetId ? (allContactsById.get(newTargetId) ?? null) : null;
+
+  const effectiveFromLabel =
+    newRelationKey === '__custom__'
+      ? customFromLabel.trim()
+      : isInverted
+        ? getInverseRelationKey(newRelationKey)
+        : newRelationKey;
+  const effectiveToLabel =
+    newRelationKey === '__custom__'
+      ? customToLabel.trim() ||
+        (customFromLabel.trim() ? getInverseRelationKey(customFromLabel.trim()) : '')
+      : isInverted
+        ? newRelationKey
+        : getInverseRelationKey(newRelationKey);
+
+  const directionPreview = useMemo(() => {
+    if (!selectedTargetContact) {
+      return null;
+    }
+    const subjectContact = isInverted ? selectedContact : selectedTargetContact;
+    const objectContact = isInverted ? selectedTargetContact : selectedContact;
+    const subjectName = formatContactDisplayName(subjectContact, homonymLabelsById);
+    const objectName = formatContactDisplayName(objectContact, homonymLabelsById);
+    const subjectShortName = subjectContact.givenName || getContactFullName(subjectContact);
+    const objectShortName = objectContact.givenName || getContactFullName(objectContact);
+
+    if (!effectiveFromLabel) {
+      return {
+        statement: `${subjectName} es … de ${objectName}`,
+        sentence: `Escribí una etiqueta para definir el vínculo entre ${subjectShortName} y ${objectShortName}.`,
+        storageDetail: '',
+      };
+    }
+
+    const resolved = resolveGenderedEdgeLabels(
+      effectiveFromLabel,
+      effectiveToLabel,
+      selectedContact.gender,
+      selectedTargetContact.gender,
+    );
+    const labelOnObject = getRelationInfo(
+      isInverted ? resolved.toLabel : resolved.fromLabel,
+    ).label;
+    const labelOnSubject = getRelationInfo(
+      isInverted ? resolved.fromLabel : resolved.toLabel,
+    ).label;
+    return {
+      statement: `${subjectName} es … de ${objectName}`,
+      sentence: `${subjectName} es ${labelOnObject} de ${objectName}`,
+      storageDetail: `En ${objectShortName}: ${labelOnObject} · En ${subjectShortName}: ${labelOnSubject}`,
+    };
+  }, [
+    effectiveFromLabel,
+    effectiveToLabel,
+    homonymLabelsById,
+    isInverted,
+    selectedContact,
+    selectedTargetContact,
+  ]);
 
   const coParentCandidates = useMemo(() => {
-    if (!newTargetId || !effectiveRelationKey) {
+    if (!newTargetId || !effectiveFromLabel) {
       return [];
     }
     return findEligibleCoParentPartners(
       selectedContact.id,
       newTargetId,
-      effectiveRelationKey,
+      effectiveFromLabel,
       allContactsById,
       edges,
     );
-  }, [allContactsById, edges, effectiveRelationKey, newTargetId, selectedContact.id]);
+  }, [allContactsById, edges, effectiveFromLabel, newTargetId, selectedContact.id]);
 
   function handleToggleCoParent(partnerId: string) {
     setUncheckedPartnerIds((current) => {
@@ -168,22 +229,14 @@ export function ConnectionsTab({
       setCustomFromLabel('');
       setCustomToLabel('');
     } else if (additionalEdges.length > 0) {
-      onCreateEdge(
-        selectedContact.id,
-        newTargetId,
-        newRelationKey,
-        getInverseRelationKey(newRelationKey),
-        { additionalEdges },
-      );
+      onCreateEdge(selectedContact.id, newTargetId, effectiveFromLabel, effectiveToLabel, {
+        additionalEdges,
+      });
     } else {
-      onCreateEdge(
-        selectedContact.id,
-        newTargetId,
-        newRelationKey,
-        getInverseRelationKey(newRelationKey),
-      );
+      onCreateEdge(selectedContact.id, newTargetId, effectiveFromLabel, effectiveToLabel);
     }
     setNewTargetId('');
+    setIsInverted(false);
     setUncheckedPartnerIds(new Set());
     setIsAddLinkOpen(false);
   }
@@ -289,6 +342,39 @@ export function ConnectionsTab({
                       onChange={(event) => setCustomToLabel(event.target.value)}
                       placeholder="Ej. Socio, Vecino, Ahijado"
                     />
+                  </div>
+                </>
+              ) : null}
+
+              {directionPreview ? (
+                <>
+                  {newRelationKey !== '__custom__' ? (
+                    <div className="popover-direction-row">
+                      <p className="popover-subtitle popover-direction-statement">
+                        {directionPreview.statement}
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn-compact"
+                        aria-pressed={isInverted}
+                        onClick={() => {
+                          setIsInverted((current) => !current);
+                          setUncheckedPartnerIds(new Set());
+                        }}
+                      >
+                        Invertir
+                      </button>
+                    </div>
+                  ) : null}
+                  <div className="popover-direction-preview" aria-live="polite">
+                    <span className="popover-direction-preview-main">
+                      {directionPreview.sentence}
+                    </span>
+                    {directionPreview.storageDetail ? (
+                      <span className="popover-direction-preview-meta">
+                        {directionPreview.storageDetail}
+                      </span>
+                    ) : null}
                   </div>
                 </>
               ) : null}
