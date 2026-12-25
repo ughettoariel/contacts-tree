@@ -460,6 +460,12 @@
   gap: 10px;
 }
 
+.batch-relation-popover {
+  top: 56px;
+  right: 14px;
+  width: 312px;
+}
+
 .popover-header {
   display: flex;
   align-items: flex-start;

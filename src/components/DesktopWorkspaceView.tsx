@@ -1,5 +1,6 @@
 import type { VerifiedSocialLink } from '../adapters';
 import type {
+  AdditionalEdgeInput,
   AmbiguousRelationItem,
   Contact,
   CreateEdgeOptions,
@@ -71,6 +72,7 @@ interface DesktopWorkspaceViewProps {
     toLabel: string,
     options?: CreateEdgeOptions,
   ) => void;
+  onCreateBatchEdges: (edges: readonly AdditionalEdgeInput[]) => void;
   onUpdateEdge: (
     edgeId: string,
     fromLabel: string,
@@ -144,6 +146,7 @@ export function DesktopWorkspaceView({
   onResolveAmbiguousRelation,
   onDismissAmbiguousRelation,
   onCreateEdge,
+  onCreateBatchEdges,
   onUpdateEdge,
   onInvertEdge,
   onDeleteEdge,
@@ -190,6 +193,7 @@ export function DesktopWorkspaceView({
         visibleContacts={visibleContacts}
         allContactsById={contactsById}
         edges={visibleEdges}
+        allEdges={edges}
         positions={visiblePositions}
         layoutMode={layoutMode}
         coupleBranchesEnabled={coupleBranchesEnabled}
@@ -216,6 +220,7 @@ export function DesktopWorkspaceView({
         onMoveNodesEnd={onMoveNodesEnd}
         onAutoArrange={onAutoArrange}
         onCreateEdge={onCreateEdge}
+        onCreateBatchEdges={onCreateBatchEdges}
         onUpdateEdge={onUpdateEdge}
         onInvertEdge={onInvertEdge}
         onDeleteEdge={onDeleteEdge}

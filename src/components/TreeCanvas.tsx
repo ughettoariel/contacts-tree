@@ -1,10 +1,11 @@
-import { memo, useId, useMemo, useRef } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   computeCoupleBranchGeometry,
   findCoupleBranches,
   getContactFullName,
   getHiddenRedundantInferredEdgeIds,
   isContradictoryFamilyEdge,
+  type AdditionalEdgeInput,
   type AmbiguousRelationItem,
   type Contact,
   type CreateEdgeOptions,
@@ -13,6 +14,7 @@ import {
   type NodePositionMap,
   type RelationshipEdge,
 } from '../core';
+import { BatchRelationPopover } from './BatchRelationPopover';
 import { CanvasControls } from './canvas/CanvasControls';
 import { CanvasEdgesLayer } from './canvas/CanvasEdgesLayer';
 import { CanvasNodesLayer } from './canvas/CanvasNodesLayer';
@@ -28,6 +30,7 @@ interface TreeCanvasProps {
   visibleContacts: readonly Contact[];
   allContactsById: ReadonlyMap<string, Contact>;
   edges: readonly RelationshipEdge[];
+  allEdges?: readonly RelationshipEdge[];
   positions: NodePositionMap;
   layoutMode: LayoutMode;
   coupleBranchesEnabled: boolean;
@@ -63,6 +66,7 @@ interface TreeCanvasProps {
     toLabel: string,
     options?: CreateEdgeOptions,
   ) => void;
+  onCreateBatchEdges?: (edges: readonly AdditionalEdgeInput[]) => void;
   onUpdateEdge: (
     edgeId: string,
     fromLabel: string,
@@ -85,6 +89,7 @@ export const TreeCanvas = memo(function TreeCanvas({
   visibleContacts,
   allContactsById,
   edges,
+  allEdges,
   positions,
   layoutMode,
   coupleBranchesEnabled,
@@ -114,6 +119,7 @@ export const TreeCanvas = memo(function TreeCanvas({
   onMoveNodes,
   onMoveNodesEnd,
   onCreateEdge,
+  onCreateBatchEdges,
   onUpdateEdge,
   onInvertEdge,
   onDeleteEdge,
@@ -124,6 +130,7 @@ export const TreeCanvas = memo(function TreeCanvas({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasHeadingId = useId();
+  const [isBatchPopoverOpen, setIsBatchPopoverOpen] = useState(false);
 
   const interaction = useCanvasInteraction({
     stageRef,
@@ -139,6 +146,7 @@ export const TreeCanvas = memo(function TreeCanvas({
     focusRequest,
     datasetNonce,
     isMobileLayout,
+    suspendEscapeClear: isBatchPopoverOpen,
     onSelectContact,
     onMoveNode,
     onMoveNodeEnd,
@@ -148,6 +156,22 @@ export const TreeCanvas = memo(function TreeCanvas({
     onDropTrayContactOnCard,
     onRequestEdgeEdit,
   });
+
+  useEffect(() => {
+    if (interaction.multiSelectedIds.size < 2) {
+      setIsBatchPopoverOpen(false);
+    }
+  }, [interaction.multiSelectedIds.size]);
+
+  const multiSelectedIdList = useMemo(
+    () => Array.from(interaction.multiSelectedIds),
+    [interaction.multiSelectedIds],
+  );
+  const isBatchPopoverVisible =
+    isBatchPopoverOpen &&
+    multiSelectedIdList.length >= 2 &&
+    Boolean(onCreateBatchEdges) &&
+    !interaction.connectingFromId;
 
   // Separate topology detection from coordinate geometry so dragging nodes or selecting contacts never re-runs findCoupleBranches.
   const coupleTopology = useMemo(() => {
@@ -255,10 +279,27 @@ export const TreeCanvas = memo(function TreeCanvas({
           <span className="canvas-selection-count">
             {interaction.multiSelectedIds.size} seleccionadas
           </span>
+          {onCreateBatchEdges ? (
+            <button
+              type="button"
+              className="btn btn-compact btn-primary"
+              aria-expanded={isBatchPopoverVisible}
+              onClick={() => {
+                interaction.setPendingConnection(null);
+                interaction.closeEdgePopover();
+                setIsBatchPopoverOpen((current) => !current);
+              }}
+            >
+              Asignar vínculo
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn btn-compact btn-quiet"
-            onClick={interaction.clearMultiSelection}
+            onClick={() => {
+              setIsBatchPopoverOpen(false);
+              interaction.clearMultiSelection();
+            }}
           >
             Limpiar
           </button>
@@ -346,6 +387,17 @@ export const TreeCanvas = memo(function TreeCanvas({
           />
         ) : null}
       </div>
+
+      {isBatchPopoverVisible && onCreateBatchEdges ? (
+        <BatchRelationPopover
+          selectedIds={multiSelectedIdList}
+          allContactsById={allContactsById}
+          edges={allEdges ?? edges}
+          homonymLabelsById={homonymLabelsById}
+          onCreateBatchEdges={onCreateBatchEdges}
+          onClose={() => setIsBatchPopoverOpen(false)}
+        />
+      ) : null}
 
       {pendingFromContact && pendingToContact && interaction.pendingConnection ? (
         <RelationshipPopover

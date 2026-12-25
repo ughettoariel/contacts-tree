@@ -13,6 +13,7 @@ import {
   reconcileInferredFamilyEdges,
   resolveGenderedEdgeLabels,
   syncRelationsFromEdges,
+  type AdditionalEdgeInput,
   type Contact,
   type ContactGender,
   type CreateEdgeOptions,
@@ -513,6 +514,150 @@ export function useGraphUndoHistory({
     ],
   );
 
+  const handleCreateBatchEdges = useCallback(
+    (inputs: readonly AdditionalEdgeInput[]) => {
+      if (inputs.length === 0) {
+        return;
+      }
+
+      const currentContacts = contactsRef.current;
+      const previousEdges = edgesRef.current;
+      const previousPositions = positionsRef.current;
+      const existingPairKeys = new Set(
+        previousEdges.map((edge) => makeFamilySuggestionPairKey(edge.fromId, edge.toId)),
+      );
+      const seenBatchPairKeys = new Set<string>();
+      const skippedPairKeys = new Set<string>();
+
+      const updatedEdges = [...previousEdges];
+      const createdEdges: RelationshipEdge[] = [];
+      const nextPositions = { ...previousPositions };
+
+      for (const input of inputs) {
+        if (input.fromId === input.toId) {
+          continue;
+        }
+        const fromContact = contactsByIdRef.current.get(input.fromId);
+        const toContact = contactsByIdRef.current.get(input.toId);
+        if (!fromContact || !toContact) {
+          continue;
+        }
+
+        const pairKey = makeFamilySuggestionPairKey(input.fromId, input.toId);
+        if (existingPairKeys.has(pairKey)) {
+          skippedPairKeys.add(pairKey);
+          continue;
+        }
+        if (seenBatchPairKeys.has(pairKey)) {
+          continue;
+        }
+        seenBatchPairKeys.add(pairKey);
+
+        const resolvedLabels = resolveGenderedEdgeLabels(
+          input.fromLabel,
+          input.toLabel,
+          fromContact.gender,
+          toContact.gender,
+        );
+        const createdEdge = createBidirectionalEdge(
+          input.fromId,
+          input.toId,
+          resolvedLabels.fromLabel,
+          resolvedLabels.toLabel,
+        );
+        updatedEdges.push(createdEdge);
+        createdEdges.push(createdEdge);
+
+        if (!nextPositions[input.fromId]) {
+          nextPositions[input.fromId] = findOpenSpotNear(nextPositions[input.toId], nextPositions);
+        }
+        if (!nextPositions[input.toId]) {
+          nextPositions[input.toId] = findOpenSpotNear(nextPositions[input.fromId], nextPositions);
+        }
+      }
+
+      const skippedCount = skippedPairKeys.size;
+      if (createdEdges.length === 0) {
+        if (skippedCount > 0) {
+          const message =
+            skippedCount === 1
+              ? 'No se crearon vínculos: 1 par ya estaba vinculado.'
+              : `No se crearon vínculos: los ${skippedCount} pares ya estaban vinculados.`;
+          showToast(message);
+        }
+        return;
+      }
+
+      const nextEdges = reconcileInferredFamilyEdges(currentContacts, updatedEdges);
+      const nextContacts = syncRelationsFromEdges(currentContacts, nextEdges);
+
+      setEdges(nextEdges);
+      setContacts(nextContacts);
+      setPositions(nextPositions);
+      persistGraphToCloud(nextContacts, nextEdges, nextPositions);
+
+      const promptContactsById = new Map<string, Contact>();
+      for (const createdEdge of createdEdges) {
+        const promptContacts = findContactsNeedingGenderPrompt(
+          nextContacts,
+          previousEdges,
+          nextEdges,
+          createdEdge,
+        );
+        for (const contact of promptContacts) {
+          promptContactsById.set(contact.id, contact);
+        }
+      }
+      if (promptContactsById.size > 0) {
+        setPendingGenderPrompt({
+          edgeId: createdEdges[0].id,
+          ...(createdEdges.length > 1
+            ? { edgeIds: createdEdges.map((edge) => edge.id) }
+            : {}),
+          contacts: Array.from(promptContactsById.values()),
+        });
+      }
+
+      const createdPart =
+        createdEdges.length === 1
+          ? 'Se creó 1 vínculo'
+          : `Se crearon ${createdEdges.length} vínculos`;
+      const skippedPart =
+        skippedCount === 0
+          ? ''
+          : skippedCount === 1
+            ? ' (1 omitido por ya existir)'
+            : ` (${skippedCount} omitidos por ya existir)`;
+      const toastMessage = `${createdPart}${skippedPart}.`;
+
+      showToast(toastMessage, () => {
+        const restoredContacts = syncRelationsFromEdges(contactsRef.current, previousEdges);
+        setEdges(previousEdges);
+        setContacts(restoredContacts);
+        setPositions(previousPositions);
+        setPendingGenderPrompt(null);
+        persistGraphToCloud(restoredContacts, previousEdges, previousPositions);
+        setStatusMessage(
+          createdEdges.length === 1
+            ? 'Se deshizo el último vínculo.'
+            : 'Se deshicieron los últimos vínculos.',
+        );
+      });
+    },
+    [
+      contactsByIdRef,
+      contactsRef,
+      edgesRef,
+      persistGraphToCloud,
+      positionsRef,
+      setContacts,
+      setEdges,
+      setPositions,
+      setStatusMessage,
+      showToast,
+    ],
+  );
+
   const handleUpdateEdge = useCallback(
     (
       edgeId: string,
@@ -935,6 +1080,7 @@ export function useGraphUndoHistory({
     handleMoveNodesEnd,
     handleAutoArrange,
     handleCreateEdge,
+    handleCreateBatchEdges,
     handleAcceptFamilySuggestion,
     handleAcceptFamilySuggestions,
     handleUpdateEdge,
