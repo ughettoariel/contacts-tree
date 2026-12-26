@@ -24,11 +24,11 @@
 }
 
 .swipe-card.is-selected {
-  border-color: rgba(35, 71, 213, 0.38);
+  border-color: var(--accent-border);
 }
 
 .swipe-card.is-pending {
-  border-color: #d97706;
+  border-color: var(--warning-accent);
 }
 
 .swipe-card-tray {
@@ -81,19 +81,20 @@
 }
 
 .swipe-action-btn.is-primary {
-  background: var(--accent);
+  background: var(--accent-solid);
+  color: var(--on-accent);
 }
 
 .swipe-action-btn.is-secondary {
-  background: #334155;
+  background: var(--swipe-secondary-bg);
 }
 
 .swipe-action-btn.is-danger {
-  background: #c81e1e;
+  background: var(--danger-solid);
 }
 
 .swipe-action-btn.is-success {
-  background: #0f766e;
+  background: var(--success-solid);
 }
 
 .swipe-card-surface {
@@ -218,23 +219,23 @@
 }
 
 .relation-pill-partner {
-  background: #fdf2f5;
-  color: #9f1239;
+  background: var(--edge-partner-tint);
+  color: var(--edge-partner-text);
 }
 
 .relation-pill-family {
-  background: #f0fdfa;
-  color: #0f766e;
+  background: var(--edge-family-tint);
+  color: var(--edge-family);
 }
 
 .relation-pill-work {
-  background: #eef2ff;
-  color: #1d4ed8;
+  background: var(--accent-tint);
+  color: var(--edge-work-text);
 }
 
 .relation-pill-social {
-  background: #fffbeb;
-  color: #92400e;
+  background: var(--edge-social-tint);
+  color: var(--edge-social-text);
 }
 
 .relation-pill-custom {
@@ -435,7 +436,7 @@
   gap: 10px;
   padding: 10px 12px;
   border-radius: 14px;
-  border: 1px solid rgba(35, 71, 213, 0.25);
+  border: 1px solid var(--accent-border);
   background: var(--accent-tint);
 }
 

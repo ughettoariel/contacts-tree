@@ -1,29 +1,304 @@
 :root {
+  color-scheme: light dark;
   --bg-canvas: #f5f7fb;
   --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
   --bg-surface-glass: rgba(255, 255, 255, 0.88);
   --bg-subtle: #edf1f7;
+  --bg-scrim: rgba(15, 23, 42, 0.44);
+  --canvas-dot: rgba(148, 163, 184, 0.36);
+
   --border: #e2e8f0;
   --border-strong: #cbd5e1;
   --border-control: #64748b;
+  --border-glass: rgba(15, 23, 42, 0.08);
+
   --text-primary: #0f172a;
   --text-secondary: #475569;
+
   --accent: #2347d5;
   --accent-hover: #1b38ad;
+  --accent-solid: #2347d5;
+  --accent-solid-hover: #1b38ad;
+  --on-accent: #ffffff;
   --accent-tint: #eef2ff;
+  --accent-tint-hover: #e0e7ff;
+  --accent-border: rgba(35, 71, 213, 0.28);
+  --accent-ring: rgba(35, 71, 213, 0.2);
+  --accent-marquee-bg: rgba(35, 71, 213, 0.12);
+
   --danger: #b91c1c;
   --danger-hover: #991b1b;
+  --danger-solid: #b91c1c;
+  --danger-solid-hover: #991b1b;
+  --on-danger: #ffffff;
   --danger-tint: #fef2f2;
+  --danger-tint-hover: #fee2e2;
   --danger-border: #fecaca;
+
+  --success: #065f46;
+  --success-tint: #ecfdf5;
+  --success-border: #a7f3d0;
+  --success-solid: #0f766e;
+
+  --warning: #92400e;
+  --warning-strong: #78350f;
+  --warning-accent: #d97706;
+  --warning-tint: #fffbeb;
+  --warning-pill-bg: #fef3c7;
+  --warning-border: #fcd34d;
+  --warning-border-soft: rgba(217, 119, 6, 0.32);
+
   --edge-partner: #c23b5a;
+  --edge-partner-border: #f3c4cf;
+  --edge-partner-tint: #fdf2f5;
+  --edge-partner-text: #9f1239;
   --edge-family: #0f766e;
+  --edge-family-border: #b7dfd9;
+  --edge-family-tint: #f0fdfa;
+  --edge-family-ring: rgba(15, 118, 110, 0.22);
   --edge-work: #2347d5;
+  --edge-work-text: #1d4ed8;
   --edge-social: #b45309;
+  --edge-social-tint: #fffbeb;
+  --edge-social-text: #92400e;
   --edge-custom: #475569;
+
+  --platform-instagram-bg: #fdf2f8;
+  --platform-instagram-text: #9d174d;
+  --platform-facebook-bg: #eff6ff;
+  --platform-facebook-text: #1d4ed8;
+  --platform-linkedin-bg: #e0f2fe;
+  --platform-linkedin-text: #075985;
+  --platform-x-bg: #f1f5f9;
+  --platform-x-text: #0f172a;
+  --platform-github-bg: #f3f4f6;
+  --platform-github-text: #111827;
+  --platform-bluesky-bg: #e0f2fe;
+  --platform-bluesky-text: #0369a1;
+
+  --toast-bg: #0f172a;
+  --toast-border: #334155;
+  --toast-text: #ffffff;
+  --toast-muted: #cbd5e1;
+  --toast-undo-bg: #1e3a8a;
+  --toast-undo-hover: #1d4ed8;
+  --toast-undo-border: #93c5fd;
+
+  --swipe-secondary-bg: #334155;
+
+  --scrollbar-track: #edf1f7;
+  --scrollbar-thumb: #94a3b8;
+
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 2px 6px rgba(15, 23, 42, 0.04);
   --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.05);
   --shadow-lg: 0 18px 44px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.08);
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-press: cubic-bezier(0.2, 0, 0, 1);
+
+  accent-color: var(--accent-solid);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+:root:has(> head > meta[name='color-scheme'][content='light']),
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='dark']),
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-canvas: #121316;
+  --bg-surface: #1c1e24;
+  --bg-elevated: #2a2e38;
+  --bg-surface-glass: rgba(28, 30, 36, 0.9);
+  --bg-subtle: #242730;
+  --bg-scrim: rgba(6, 8, 12, 0.68);
+  --canvas-dot: rgba(148, 163, 184, 0.18);
+
+  --border: #2c313d;
+  --border-strong: #3c4252;
+  --border-control: #6e7991;
+  --border-glass: rgba(236, 238, 244, 0.1);
+
+  --text-primary: #eceef4;
+  --text-secondary: #a4acc0;
+
+  --accent: #82a0ff;
+  --accent-hover: #a5bcff;
+  --accent-solid: #3d5be6;
+  --accent-solid-hover: #4e6af0;
+  --on-accent: #ffffff;
+  --accent-tint: #1f2740;
+  --accent-tint-hover: #283354;
+  --accent-border: rgba(130, 160, 255, 0.36);
+  --accent-ring: rgba(130, 160, 255, 0.32);
+  --accent-marquee-bg: rgba(130, 160, 255, 0.18);
+
+  --danger: #f87171;
+  --danger-hover: #fca5a5;
+  --danger-solid: #dc2626;
+  --danger-solid-hover: #b91c1c;
+  --on-danger: #ffffff;
+  --danger-tint: #311b20;
+  --danger-tint-hover: #412229;
+  --danger-border: #7f2d36;
+
+  --success: #6ee7b7;
+  --success-tint: #132c24;
+  --success-border: #1f5c48;
+  --success-solid: #0f766e;
+
+  --warning: #fcd34d;
+  --warning-strong: #fde68a;
+  --warning-accent: #f59e0b;
+  --warning-tint: #2b2212;
+  --warning-pill-bg: #352915;
+  --warning-border: #78551a;
+  --warning-border-soft: rgba(245, 158, 11, 0.38);
+
+  --edge-partner: #f47292;
+  --edge-partner-border: rgba(244, 114, 146, 0.45);
+  --edge-partner-tint: #331c24;
+  --edge-partner-text: #fda4ba;
+  --edge-family: #2dd4bf;
+  --edge-family-border: rgba(45, 212, 191, 0.42);
+  --edge-family-tint: #132a29;
+  --edge-family-ring: rgba(45, 212, 191, 0.28);
+  --edge-work: #7ea0ff;
+  --edge-work-text: #9db7ff;
+  --edge-social: #fbbf24;
+  --edge-social-tint: #2f2412;
+  --edge-social-text: #fcd34d;
+  --edge-custom: #94a3b8;
+
+  --platform-instagram-bg: #361c2a;
+  --platform-instagram-text: #f9a8d4;
+  --platform-facebook-bg: #1c2842;
+  --platform-facebook-text: #93c5fd;
+  --platform-linkedin-bg: #172c3a;
+  --platform-linkedin-text: #7dd3fc;
+  --platform-x-bg: #272b35;
+  --platform-x-text: #e2e8f0;
+  --platform-github-bg: #282c36;
+  --platform-github-text: #e5e7eb;
+  --platform-bluesky-bg: #162c3d;
+  --platform-bluesky-text: #7dd3fc;
+
+  --toast-bg: #2a2e38;
+  --toast-border: #434a5c;
+  --toast-text: #eceef4;
+  --toast-muted: #b5bdd0;
+  --toast-undo-bg: #3d5be6;
+  --toast-undo-hover: #4e6af0;
+  --toast-undo-border: #82a0ff;
+
+  --swipe-secondary-bg: #3b4254;
+
+  --scrollbar-track: #181a20;
+  --scrollbar-thumb: #4b5368;
+
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.26);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.56), 0 4px 12px rgba(0, 0, 0, 0.36);
+}
+
+/* No-JS fallback when OS prefers dark and no explicit light override is set */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not(:has(> head > meta[name='color-scheme'][content='light'])) {
+    color-scheme: dark;
+    --bg-canvas: #121316;
+    --bg-surface: #1c1e24;
+    --bg-elevated: #2a2e38;
+    --bg-surface-glass: rgba(28, 30, 36, 0.9);
+    --bg-subtle: #242730;
+    --bg-scrim: rgba(6, 8, 12, 0.68);
+    --canvas-dot: rgba(148, 163, 184, 0.18);
+    --border: #2c313d;
+    --border-strong: #3c4252;
+    --border-control: #6e7991;
+    --border-glass: rgba(236, 238, 244, 0.1);
+    --text-primary: #eceef4;
+    --text-secondary: #a4acc0;
+    --accent: #82a0ff;
+    --accent-hover: #a5bcff;
+    --accent-solid: #3d5be6;
+    --accent-solid-hover: #4e6af0;
+    --on-accent: #ffffff;
+    --accent-tint: #1f2740;
+    --accent-tint-hover: #283354;
+    --accent-border: rgba(130, 160, 255, 0.36);
+    --accent-ring: rgba(130, 160, 255, 0.32);
+    --accent-marquee-bg: rgba(130, 160, 255, 0.18);
+    --danger: #f87171;
+    --danger-hover: #fca5a5;
+    --danger-solid: #dc2626;
+    --danger-solid-hover: #b91c1c;
+    --on-danger: #ffffff;
+    --danger-tint: #311b20;
+    --danger-tint-hover: #412229;
+    --danger-border: #7f2d36;
+    --success: #6ee7b7;
+    --success-tint: #132c24;
+    --success-border: #1f5c48;
+    --success-solid: #0f766e;
+    --warning: #fcd34d;
+    --warning-strong: #fde68a;
+    --warning-accent: #f59e0b;
+    --warning-tint: #2b2212;
+    --warning-pill-bg: #352915;
+    --warning-border: #78551a;
+    --warning-border-soft: rgba(245, 158, 11, 0.38);
+    --edge-partner: #f47292;
+    --edge-partner-border: rgba(244, 114, 146, 0.45);
+    --edge-partner-tint: #331c24;
+    --edge-partner-text: #fda4ba;
+    --edge-family: #2dd4bf;
+    --edge-family-border: rgba(45, 212, 191, 0.42);
+    --edge-family-tint: #132a29;
+    --edge-family-ring: rgba(45, 212, 191, 0.28);
+    --edge-work: #7ea0ff;
+    --edge-work-text: #9db7ff;
+    --edge-social: #fbbf24;
+    --edge-social-tint: #2f2412;
+    --edge-social-text: #fcd34d;
+    --edge-custom: #94a3b8;
+    --platform-instagram-bg: #361c2a;
+    --platform-instagram-text: #f9a8d4;
+    --platform-facebook-bg: #1c2842;
+    --platform-facebook-text: #93c5fd;
+    --platform-linkedin-bg: #172c3a;
+    --platform-linkedin-text: #7dd3fc;
+    --platform-x-bg: #272b35;
+    --platform-x-text: #e2e8f0;
+    --platform-github-bg: #282c36;
+    --platform-github-text: #e5e7eb;
+    --platform-bluesky-bg: #162c3d;
+    --platform-bluesky-text: #7dd3fc;
+    --toast-bg: #2a2e38;
+    --toast-border: #434a5c;
+    --toast-text: #eceef4;
+    --toast-muted: #b5bdd0;
+    --toast-undo-bg: #3d5be6;
+    --toast-undo-hover: #4e6af0;
+    --toast-undo-border: #82a0ff;
+    --swipe-secondary-bg: #3b4254;
+    --scrollbar-track: #181a20;
+    --scrollbar-thumb: #4b5368;
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.26);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.56), 0 4px 12px rgba(0, 0, 0, 0.36);
+  }
+}
+
+@media (forced-colors: active) {
+  :root {
+    --border: CanvasText;
+    --border-strong: CanvasText;
+    --border-control: ButtonText;
+    --accent: LinkText;
+    --accent-solid: Highlight;
+    --on-accent: HighlightText;
+  }
 }

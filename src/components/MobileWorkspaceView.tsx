@@ -14,6 +14,7 @@ import type {
 import type { AccountSource } from '../hooks/types';
 import type { BulkPhotoPromoteProgress } from '../hooks/useContactPhotoPipeline';
 import type { CandidateContactPhoto } from '../integrations';
+import type { ResolvedTheme, ThemePreference } from '../theme/themePreference';
 import { AgendaTray, type TrayFilter } from './AgendaTray';
 import { ContactInspector } from './ContactInspector';
 import { MobileQuickConnectSheet } from './mobile/MobileQuickConnectSheet';
@@ -126,6 +127,9 @@ interface MobileWorkspaceViewProps {
   onImportVCard: () => void;
   onExportVCard: () => void;
   onDisconnect: () => void;
+  themePreference?: ThemePreference;
+  resolvedTheme?: ResolvedTheme;
+  onThemePreferenceChange?: (next: ThemePreference) => void;
 }
 
 export function MobileWorkspaceView({
@@ -213,6 +217,9 @@ export function MobileWorkspaceView({
   onMobileOpenSocialImporter,
   onReportError,
   onToggleCoupleBranches,
+  themePreference = 'system',
+  resolvedTheme = 'light',
+  onThemePreferenceChange,
   onPushGoogleDiffs,
   onSyncGoogle,
   onOpenSocialImporter,
@@ -372,6 +379,9 @@ export function MobileWorkspaceView({
           isPushingGoogle={isPushingGoogle}
           isPromotingPhotos={isPromotingPhotos}
           isExportingVCard={isExportingVCard}
+          themePreference={themePreference}
+          resolvedTheme={resolvedTheme}
+          onThemePreferenceChange={onThemePreferenceChange}
           onToggleCoupleBranches={onToggleCoupleBranches}
           onPushGoogleDiffs={() => {
             onSelectMobileTab('map');

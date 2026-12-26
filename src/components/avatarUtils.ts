@@ -2,11 +2,11 @@ import { sanitizeContactPhotoBase64, sanitizeContactPhotoUrl } from '../adapters
 import type { Contact, RelationCategory } from '../core';
 
 export const EDGE_COLORS: Record<RelationCategory, string> = {
-  partner: '#c23b5a',
-  family: '#0f766e',
-  work: '#2347d5',
-  social: '#b45309',
-  custom: '#64748b',
+  partner: 'var(--edge-partner)',
+  family: 'var(--edge-family)',
+  work: 'var(--edge-work)',
+  social: 'var(--edge-social)',
+  custom: 'var(--edge-custom)',
 };
 
 const AVATAR_PALETTE = ['#0f766e', '#2347d5', '#9a3412', '#6d28d9', '#be123c', '#334155'];

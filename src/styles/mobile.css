@@ -12,7 +12,7 @@
   min-block-size: 58px;
   padding: 7px 9px 7px 11px;
   border-radius: 18px;
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  border: 1px solid var(--border-glass);
   background: var(--bg-surface-glass);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
@@ -81,12 +81,12 @@
 }
 
 .mobile-selection-btn.is-connect {
-  background: var(--accent);
-  color: #ffffff;
+  background: var(--accent-solid);
+  color: var(--on-accent);
 }
 
 .mobile-selection-btn.is-connect:active {
-  background: var(--accent-hover);
+  background: var(--accent-solid-hover);
 }
 
 .mobile-selection-btn.is-inspector {
@@ -108,7 +108,7 @@
   background: var(--bg-surface-glass);
   backdrop-filter: blur(22px) saturate(180%);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
-  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  border-top: 1px solid var(--border-glass);
   z-index: 30;
 }
 
@@ -162,8 +162,8 @@
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--accent);
-  color: #ffffff;
+  background: var(--accent-solid);
+  color: var(--on-accent);
   font-size: 0.68rem;
   font-weight: 700;
   line-height: 18px;
@@ -179,7 +179,7 @@
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: #d97706;
+  background: var(--warning-accent);
   border: 1.5px solid var(--bg-surface);
 }
 
@@ -196,7 +196,7 @@
 .mobile-sheet-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(15, 23, 42, 0.36);
+  background: var(--bg-scrim);
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
   transition: opacity 200ms var(--ease);
@@ -211,7 +211,7 @@
   z-index: 1;
   width: 100%;
   max-block-size: min(84dvh, calc(100dvh - 56px - env(safe-area-inset-top, 0px)));
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
   border-radius: 22px 22px 0 0;
   box-shadow: var(--shadow-lg);
   display: flex;
@@ -257,7 +257,7 @@
   flex-shrink: 0;
   padding: 8px 16px 12px;
   border-bottom: 1px solid var(--border);
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
   touch-action: pan-x;
   cursor: grab;
 }
@@ -656,6 +656,21 @@
     --border: #94a3b8;
     --border-strong: #475569;
     --text-secondary: #1e293b;
+  }
+
+  :root:has(> head > meta[name='color-scheme'][content='dark']),
+  :root[data-theme='dark'] {
+    --border: #5a6378;
+    --border-strong: #8792ab;
+    --text-secondary: #d5dce9;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']):not(:has(> head > meta[name='color-scheme'][content='light'])) {
+      --border: #5a6378;
+      --border-strong: #8792ab;
+      --text-secondary: #d5dce9;
+    }
   }
 
   .topbar,

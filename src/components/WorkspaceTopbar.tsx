@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { CloudGraphController } from '../auth';
 import type { AccountSource } from '../hooks/types';
+import type { ResolvedTheme, ThemePreference } from '../theme/themePreference';
 import type { SocialDialogTab } from './SocialImportDialog';
+import { ThemeCycleButton } from './ThemeSwitcher';
 import type { LayoutMode } from './TreeCanvas';
 
 interface WorkspaceTopbarProps {
@@ -23,6 +25,9 @@ interface WorkspaceTopbarProps {
   googleSyncWarning?: string;
   activeErrorMessage: string;
   cloud: CloudGraphController;
+  themePreference?: ThemePreference;
+  resolvedTheme?: ResolvedTheme;
+  onCycleThemePreference?: () => void;
   onSelectLayoutMode: (mode: LayoutMode) => void;
   onToggleCoupleBranches: () => void;
   onPushGoogleDiffs: () => void;
@@ -58,6 +63,9 @@ export function WorkspaceTopbar({
   googleSyncWarning = '',
   activeErrorMessage,
   cloud,
+  themePreference = 'system',
+  resolvedTheme = 'light',
+  onCycleThemePreference,
   onSelectLayoutMode,
   onToggleCoupleBranches,
   onPushGoogleDiffs,
@@ -349,6 +357,14 @@ export function WorkspaceTopbar({
                 >
                   {pendingCapturesCount > 0 ? `Capturas (${pendingCapturesCount})` : 'Extensión'}
                 </button>
+
+                {onCycleThemePreference ? (
+                  <ThemeCycleButton
+                    preference={themePreference}
+                    resolvedTheme={resolvedTheme}
+                    onCycle={onCycleThemePreference}
+                  />
+                ) : null}
 
                 <div ref={moreAnchorRef} className="topbar-more-anchor">
                   <button

@@ -91,8 +91,8 @@ textarea {
   z-index: 100;
   padding: 8px 14px;
   border-radius: 8px;
-  background: var(--accent);
-  color: #ffffff;
+  background: var(--accent-solid);
+  color: var(--on-accent);
   font-weight: 600;
   text-decoration: none;
 }
@@ -195,12 +195,12 @@ textarea {
 }
 
 .cloud-pill-connected {
-  background: #ecfdf5;
-  color: #065f46;
+  background: var(--success-tint);
+  color: var(--success);
 }
 
 .cloud-status-connected {
-  color: #065f46;
+  color: var(--success);
   font-weight: 600;
 }
 
@@ -209,9 +209,9 @@ textarea {
   align-items: center;
   padding: 1px 7px;
   border-radius: 999px;
-  border: 1px solid #fcd34d;
-  background: #fef3c7;
-  color: #92400e;
+  border: 1px solid var(--warning-border);
+  background: var(--warning-pill-bg);
+  color: var(--warning);
   font-size: 0.72rem;
   font-weight: 600;
   line-height: 1.3;
@@ -264,7 +264,7 @@ textarea {
   padding: 5px;
   border-radius: 12px;
   border: 1px solid var(--border-strong);
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
   box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
@@ -366,8 +366,8 @@ textarea {
   min-inline-size: 20px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: var(--accent);
-  color: #ffffff;
+  background: var(--accent-solid);
+  color: var(--on-accent);
   font-size: 0.72rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -393,9 +393,9 @@ textarea {
   justify-content: space-between;
   gap: 12px;
   padding: 9px 16px;
-  background: #fffbeb;
-  border-bottom: 1px solid #fcd34d;
-  color: #92400e;
+  background: var(--warning-tint);
+  border-bottom: 1px solid var(--warning-border);
+  color: var(--warning);
   font-size: 0.8125rem;
   font-weight: 500;
 }
@@ -406,9 +406,9 @@ textarea {
   max-inline-size: 132px;
   padding: 1px 6px;
   border-radius: 999px;
-  border: 1px solid #fcd34d;
-  background: #fffbeb;
-  color: #92400e;
+  border: 1px solid var(--warning-border);
+  background: var(--warning-tint);
+  color: var(--warning);
   font-size: 0.68rem;
   font-weight: 600;
   line-height: 1.3;
@@ -499,31 +499,31 @@ textarea {
 }
 
 .btn-active {
-  border-color: rgba(35, 71, 213, 0.28);
+  border-color: var(--accent-border);
   background: var(--accent-tint);
   color: var(--accent);
 }
 
 .btn-primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #ffffff;
+  border-color: var(--accent-solid);
+  background: var(--accent-solid);
+  color: var(--on-accent);
 }
 
 .btn-primary:active:not(:disabled) {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background: var(--accent-solid-hover);
+  border-color: var(--accent-solid-hover);
 }
 
 .btn-danger {
-  border-color: var(--danger);
-  background: var(--danger);
-  color: #ffffff;
+  border-color: var(--danger-solid);
+  background: var(--danger-solid);
+  color: var(--on-danger);
 }
 
 .btn-danger:active:not(:disabled) {
-  background: var(--danger-hover);
-  border-color: var(--danger-hover);
+  background: var(--danger-solid-hover);
+  border-color: var(--danger-solid-hover);
 }
 
 .btn-danger-subtle {
@@ -598,9 +598,9 @@ textarea {
 }
 
 .segmented-option input:checked + span {
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
   color: var(--text-primary);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  box-shadow: var(--shadow-sm);
 }
 
 .segmented-option input:focus-visible + span {
@@ -767,9 +767,9 @@ textarea {
   align-items: center;
   padding: 1px 6px;
   border-radius: 999px;
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fcd34d;
+  background: var(--warning-pill-bg);
+  color: var(--warning);
+  border: 1px solid var(--warning-border);
   font-size: 0.68rem;
   font-weight: 700;
   flex-shrink: 0;
@@ -783,8 +783,8 @@ textarea {
 .pending-card {
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid #fcd34d;
-  background: #fffbeb;
+  border: 1px solid var(--warning-border);
+  background: var(--warning-tint);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -794,17 +794,46 @@ textarea {
   margin: 0;
   font-size: 0.78rem;
   font-weight: 700;
-  color: #92400e;
+  color: var(--warning);
 }
 
 .pending-card-list {
   margin: 0;
   padding-left: 16px;
   font-size: 0.75rem;
-  color: #78350f;
+  color: var(--warning-strong);
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+/* Theme switcher */
+.theme-switcher-btn {
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.theme-switcher-btn svg {
+  flex-shrink: 0;
+}
+
+.theme-switcher-label {
+  font-size: 0.78rem;
+}
+
+.theme-switcher-fieldset {
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  border-radius: 9px;
+  padding: 2px;
+  margin: 0;
+  display: inline-grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.theme-switcher-fieldset .segmented-option span {
+  gap: 5px;
+  padding: 4px 10px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -818,18 +847,18 @@ textarea {
   }
 
   .btn-active:hover:not(:disabled) {
-    background: #e0e7ff;
+    background: var(--accent-tint-hover);
     color: var(--accent-hover);
   }
 
   .btn-primary:hover:not(:disabled) {
-    background: var(--accent-hover);
-    border-color: var(--accent-hover);
+    background: var(--accent-solid-hover);
+    border-color: var(--accent-solid-hover);
   }
 
   .btn-danger:hover:not(:disabled) {
-    background: var(--danger-hover);
-    border-color: var(--danger-hover);
+    background: var(--danger-solid-hover);
+    border-color: var(--danger-solid-hover);
   }
 
   .btn-danger-subtle:hover:not(:disabled) {

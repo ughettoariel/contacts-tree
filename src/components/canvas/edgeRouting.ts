@@ -523,7 +523,7 @@ export function routeDirectEdges({
       labelPoint: finalLabelPoint,
       relationLabel,
       relationCategory: relationInfo.category,
-      strokeColor: isContradictory ? '#b91c1c' : EDGE_COLORS[relationInfo.category],
+      strokeColor: isContradictory ? 'var(--danger)' : EDGE_COLORS[relationInfo.category],
       fromName: getContactFullName(allContactsById.get(edge.fromId)),
       toName: getContactFullName(allContactsById.get(edge.toId)),
       touchesSelected,
