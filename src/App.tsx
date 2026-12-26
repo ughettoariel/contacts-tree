@@ -28,6 +28,7 @@ import { useGoogleContactsSync } from './hooks/useGoogleContactsSync';
 import { useGraphUndoHistory } from './hooks/useGraphUndoHistory';
 import { useResponsiveWorkspace } from './hooks/useResponsiveWorkspace';
 import { useSocialAndExtensionFlow } from './hooks/useSocialAndExtensionFlow';
+import { useThemePreference } from './hooks/useThemePreference';
 import type { CandidateContactPhoto, CroppedContactPhoto } from './integrations';
 
 const EMPTY_CANDIDATE_PHOTOS: readonly CandidateContactPhoto[] = [];
@@ -39,6 +40,7 @@ export interface AppProps {
 }
 
 export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }: AppProps = {}) {
+  const theme = useThemePreference();
   const graph = useContactsGraphState(cloudOptions);
   const vcardInputRef = useRef<HTMLInputElement | null>(null);
   const [isDisconnectConfirmOpen, setIsDisconnectConfirmOpen] = useState(false);
@@ -436,6 +438,9 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
         googleSyncWarning={googleSync.googleSyncWarning}
         activeErrorMessage={activeErrorMessage}
         cloud={graph.cloud}
+        themePreference={theme.preference}
+        resolvedTheme={theme.resolvedTheme}
+        onCycleThemePreference={theme.cyclePreference}
         onSelectLayoutMode={handleSelectLayoutMode}
         onToggleCoupleBranches={handleToggleCoupleBranches}
         onPushGoogleDiffs={() => {
@@ -479,6 +484,9 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
           googleClientId={googleSync.googleClientId}
           isGoogleClientIdConfigured={googleSync.isGoogleClientIdConfigured}
           isConnectingGoogle={googleSync.isConnectingGoogle}
+          themePreference={theme.preference}
+          resolvedTheme={theme.resolvedTheme}
+          onThemePreferenceChange={theme.setPreference}
           onGoogleClientIdChange={googleSync.setGoogleClientId}
           onConnectGoogle={(event) => {
             void googleSync.handleConnectGoogle(event);
@@ -517,6 +525,9 @@ export function App({ cloudOptions, photoStore: injectedPhotoStore, cropPhoto }:
           onImportVCard={() => vcardInputRef.current?.click()}
           onExportVCard={googleSync.handleExportVCard}
           onDisconnect={handleRequestDisconnect}
+          themePreference={theme.preference}
+          resolvedTheme={theme.resolvedTheme}
+          onThemePreferenceChange={theme.setPreference}
         />
       ) : (
         <DesktopWorkspaceView

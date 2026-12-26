@@ -17,10 +17,10 @@
   max-width: min(400px, calc(100vw - 24px));
   padding: 7px 12px;
   border-radius: 10px;
-  border: 1px solid #334155;
-  background: #0f172a;
-  color: #ffffff;
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.24);
+  border: 1px solid var(--toast-border);
+  background: var(--toast-bg);
+  color: var(--toast-text);
+  box-shadow: var(--shadow-lg);
   pointer-events: auto;
   opacity: 0;
   transform: translateY(6px);
@@ -36,7 +36,7 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  background: rgba(15, 23, 42, 0.36);
+  background: var(--bg-scrim);
   backdrop-filter: blur(2px);
   color: #ffffff;
   font-size: 0.9rem;
@@ -68,15 +68,15 @@
   min-block-size: 28px;
   padding: 3px 10px;
   font-size: 0.78rem;
-  border-color: #93c5fd;
-  background: #1e3a8a;
+  border-color: var(--toast-undo-border);
+  background: var(--toast-undo-bg);
   color: #ffffff;
 }
 
 .btn-toast-close {
   border: 0;
   background: transparent;
-  color: #cbd5e1;
+  color: var(--toast-muted);
   font-size: 0.78rem;
   font-weight: 600;
   min-block-size: 28px;
@@ -89,11 +89,11 @@
   padding: 0;
   border: 1px solid var(--border-strong);
   border-radius: 16px;
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
   color: var(--text-primary);
   width: min(720px, calc(100vw - 24px));
   max-block-size: min(88dvh, 760px);
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24);
+  box-shadow: var(--shadow-lg);
 }
 
 .social-dialog[open] {
@@ -106,7 +106,7 @@
 }
 
 .social-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.48);
+  background: var(--bg-scrim);
   backdrop-filter: blur(2px);
   overflow: hidden;
   overscroll-behavior: contain;
@@ -201,9 +201,9 @@
 }
 
 .social-notice-success {
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
-  color: #065f46;
+  background: var(--success-tint);
+  border: 1px solid var(--success-border);
+  color: var(--success);
 }
 
 .social-notice-error {
@@ -216,9 +216,9 @@
   margin: 0;
   padding: 10px 14px 10px 28px;
   border-radius: 10px;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  color: #92400e;
+  background: var(--warning-tint);
+  border: 1px solid var(--warning-border);
+  color: var(--warning);
   font-size: 0.8125rem;
   display: flex;
   flex-direction: column;
@@ -371,7 +371,7 @@
   gap: 10px 14px;
   padding: 10px 16px;
   background: var(--accent-tint);
-  border-bottom: 1px solid #c7d2fe;
+  border-bottom: 1px solid var(--accent-border);
   color: var(--text-primary);
   font-size: 0.875rem;
   font-weight: 500;
@@ -381,11 +381,11 @@
   padding: 0;
   border: 1px solid var(--border-strong);
   border-radius: 16px;
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
   color: var(--text-primary);
   width: min(560px, calc(100vw - 24px));
   max-block-size: min(90dvh, 720px);
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24);
+  box-shadow: var(--shadow-lg);
 }
 
 .capture-dialog[open] {
@@ -398,7 +398,7 @@
 }
 
 .capture-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.48);
+  background: var(--bg-scrim);
   backdrop-filter: blur(2px);
   overflow: hidden;
   overscroll-behavior: contain;
@@ -685,11 +685,11 @@
   padding: 0;
   border: 1px solid var(--border-strong);
   border-radius: 16px;
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
   color: var(--text-primary);
   width: min(460px, calc(100vw - 24px));
   max-block-size: min(86dvh, 620px);
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24);
+  box-shadow: var(--shadow-lg);
 }
 
 .gender-dialog[open] {
@@ -702,7 +702,7 @@
 }
 
 .gender-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.48);
+  background: var(--bg-scrim);
   backdrop-filter: blur(2px);
   overflow: hidden;
   overscroll-behavior: contain;
@@ -763,11 +763,11 @@
   padding: 0;
   border: 1px solid var(--border-strong);
   border-radius: 16px;
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
   color: var(--text-primary);
   width: min(480px, calc(100vw - 24px));
   max-block-size: min(86dvh, 520px);
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24);
+  box-shadow: var(--shadow-lg);
 }
 
 .resync-confirm-dialog[open] {
@@ -780,7 +780,7 @@
 }
 
 .resync-confirm-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.48);
+  background: var(--bg-scrim);
   backdrop-filter: blur(2px);
   overflow: hidden;
   overscroll-behavior: contain;
@@ -837,16 +837,16 @@
 
 @media (hover: hover) and (pointer: fine) {
   .btn-danger-soft:hover:not(:disabled) {
-    background: #fee2e2;
+    background: var(--danger-tint-hover);
   }
 }
 
 @media (hover: hover) and (pointer: fine) {
   .btn-toast-undo:hover {
-    background: #1d4ed8;
+    background: var(--toast-undo-hover);
   }
 
   .btn-toast-close:hover {
-    color: #ffffff;
+    color: var(--toast-text);
   }
 }

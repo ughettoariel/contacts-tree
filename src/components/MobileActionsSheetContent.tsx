@@ -1,3 +1,6 @@
+import type { ResolvedTheme, ThemePreference } from '../theme/themePreference';
+import { ThemeSegmentedControl } from './ThemeSwitcher';
+
 interface MobileActionsSheetContentProps {
   activeSource: 'google' | 'vcard' | 'cloud' | null;
   coupleBranchesEnabled: boolean;
@@ -9,6 +12,9 @@ interface MobileActionsSheetContentProps {
   isPushingGoogle: boolean;
   isPromotingPhotos?: boolean;
   isExportingVCard?: boolean;
+  themePreference?: ThemePreference;
+  resolvedTheme?: ResolvedTheme;
+  onThemePreferenceChange?: (next: ThemePreference) => void;
   onToggleCoupleBranches: () => void;
   onAutoArrange: () => void;
   onPushGoogleDiffs: () => void;
@@ -32,6 +38,9 @@ export function MobileActionsSheetContent({
   isPushingGoogle,
   isPromotingPhotos = false,
   isExportingVCard = false,
+  themePreference = 'system',
+  resolvedTheme = 'light',
+  onThemePreferenceChange,
   onToggleCoupleBranches,
   onAutoArrange,
   onPushGoogleDiffs,
@@ -170,6 +179,18 @@ export function MobileActionsSheetContent({
           </button>
         </div>
       </section>
+
+      {onThemePreferenceChange ? (
+        <section className="mobile-action-group" aria-label="Apariencia">
+          <h3 className="mobile-action-group-title">Apariencia</h3>
+          <ThemeSegmentedControl
+            preference={themePreference}
+            resolvedTheme={resolvedTheme}
+            onChange={onThemePreferenceChange}
+            fullWidth
+          />
+        </section>
+      ) : null}
 
       <section className="mobile-action-group" aria-label="Sesión">
         <div className="mobile-action-list">

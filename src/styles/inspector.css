@@ -51,9 +51,9 @@
   gap: 5px;
   padding: 9px 11px;
   border-radius: 10px;
-  border: 1px solid #fcd34d;
-  background: #fffbeb;
-  color: #78350f;
+  border: 1px solid var(--warning-border);
+  background: var(--warning-tint);
+  color: var(--warning-strong);
   font-size: 0.77rem;
   line-height: 1.35;
 }
@@ -68,7 +68,7 @@
 .inspector-ambiguity-title {
   margin: 0;
   font-weight: 700;
-  color: #92400e;
+  color: var(--warning);
 }
 
 .inspector-ambiguity-resolve-list {
@@ -90,7 +90,7 @@
 
 .inspector-ambiguity-hint {
   margin: 0;
-  color: #92400e;
+  color: var(--warning);
   font-size: 0.73rem;
 }
 
@@ -141,7 +141,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #d97706;
+  background: var(--warning-accent);
   margin-inline-start: 5px;
   vertical-align: middle;
 }
@@ -334,23 +334,23 @@
   gap: 8px;
   padding: 12px;
   border-radius: 12px;
-  border: 1px solid #fcd34d;
-  background: #fffbeb;
-  color: #78350f;
+  border: 1px solid var(--warning-border);
+  background: var(--warning-tint);
+  color: var(--warning-strong);
 }
 
 .photo-apple-sync-title {
   margin: 0;
   font-size: 0.84rem;
   font-weight: 700;
-  color: #92400e;
+  color: var(--warning);
 }
 
 .photo-apple-sync-copy {
   margin: 0;
   font-size: 0.78rem;
   line-height: 1.4;
-  color: #78350f;
+  color: var(--warning-strong);
 }
 
 .photo-bulk-sync-card {
@@ -411,38 +411,38 @@
 
 .platform-instagram .social-badge-platform,
 .social-platform-pill.platform-instagram {
-  background: #fdf2f8;
-  color: #9d174d;
+  background: var(--platform-instagram-bg);
+  color: var(--platform-instagram-text);
 }
 
 .platform-facebook .social-badge-platform,
 .social-platform-pill.platform-facebook {
-  background: #eff6ff;
-  color: #1d4ed8;
+  background: var(--platform-facebook-bg);
+  color: var(--platform-facebook-text);
 }
 
 .platform-linkedin .social-badge-platform,
 .social-platform-pill.platform-linkedin {
-  background: #e0f2fe;
-  color: #075985;
+  background: var(--platform-linkedin-bg);
+  color: var(--platform-linkedin-text);
 }
 
 .platform-x .social-badge-platform,
 .social-platform-pill.platform-x {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: var(--platform-x-bg);
+  color: var(--platform-x-text);
 }
 
 .platform-github .social-badge-platform,
 .social-platform-pill.platform-github {
-  background: #f3f4f6;
-  color: #111827;
+  background: var(--platform-github-bg);
+  color: var(--platform-github-text);
 }
 
 .platform-bluesky .social-badge-platform,
 .social-platform-pill.platform-bluesky {
-  background: #e0f2fe;
-  color: #0369a1;
+  background: var(--platform-bluesky-bg);
+  color: var(--platform-bluesky-text);
 }
 
 .social-badge-handle {

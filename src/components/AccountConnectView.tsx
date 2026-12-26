@@ -1,12 +1,17 @@
 import { useId, type FormEvent } from 'react';
 import type { CloudGraphController } from '../auth';
 import { readConfiguredGoogleClientId } from '../hooks/useGoogleContactsSync';
+import type { ResolvedTheme, ThemePreference } from '../theme/themePreference';
+import { ThemeSegmentedControl } from './ThemeSwitcher';
 
 interface AccountConnectViewProps {
   cloud: CloudGraphController;
   googleClientId: string;
   isGoogleClientIdConfigured?: boolean;
   isConnectingGoogle: boolean;
+  themePreference?: ThemePreference;
+  resolvedTheme?: ResolvedTheme;
+  onThemePreferenceChange?: (next: ThemePreference) => void;
   onGoogleClientIdChange: (value: string) => void;
   onConnectGoogle: (event: FormEvent<HTMLFormElement>) => void;
   onTriggerVCardImport: () => void;
@@ -17,6 +22,9 @@ export function AccountConnectView({
   googleClientId,
   isGoogleClientIdConfigured = readConfiguredGoogleClientId().length > 0,
   isConnectingGoogle,
+  themePreference = 'system',
+  resolvedTheme = 'light',
+  onThemePreferenceChange,
   onGoogleClientIdChange,
   onConnectGoogle,
   onTriggerVCardImport,
@@ -32,11 +40,20 @@ export function AccountConnectView({
     <main id="contenido-principal" tabIndex={-1} className="connect-stage">
       <div className="connect-shell">
         <div className="connect-intro">
-          <h2 className="connect-heading">Conectá tus cuentas</h2>
-          <p className="connect-copy">
-            Iniciá sesión con Google para sincronizar tus contactos y guardar tu mapa privado, o
-            importá un archivo Apple vCard (<code>.vcf</code>).
-          </p>
+          <div className="connect-intro-copy">
+            <h2 className="connect-heading">Conectá tus cuentas</h2>
+            <p className="connect-copy">
+              Iniciá sesión con Google para sincronizar tus contactos y guardar tu mapa privado, o
+              importá un archivo Apple vCard (<code>.vcf</code>).
+            </p>
+          </div>
+          {onThemePreferenceChange ? (
+            <ThemeSegmentedControl
+              preference={themePreference}
+              resolvedTheme={resolvedTheme}
+              onChange={onThemePreferenceChange}
+            />
+          ) : null}
         </div>
 
         <div className="connect-grid">
