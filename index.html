@@ -12,31 +12,7 @@
     />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#ffffff" />
-    <script>
-      (function () {
-        try {
-          var stored = window.localStorage.getItem('contacts-tree:theme');
-          var explicit = stored === 'light' || stored === 'dark' ? stored : null;
-          var colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
-          if (colorSchemeMeta) {
-            colorSchemeMeta.content = explicit || 'light dark';
-          }
-          var isDark = explicit
-            ? explicit === 'dark'
-            : Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
-          var themeColorMeta = document.querySelector('meta[name="theme-color"]');
-          if (themeColorMeta) {
-            themeColorMeta.content = isDark ? '#121316' : '#ffffff';
-          }
-        } catch (error) {
-          var fallbackDark = Boolean(
-            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
-          );
-          document.documentElement.dataset.theme = fallbackDark ? 'dark' : 'light';
-        }
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />

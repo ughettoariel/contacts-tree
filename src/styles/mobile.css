@@ -665,6 +665,14 @@
     --text-secondary: #d5dce9;
   }
 
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']):not(:has(> head > meta[name='color-scheme'][content='light'])) {
+      --border: #5a6378;
+      --border-strong: #8792ab;
+      --text-secondary: #d5dce9;
+    }
+  }
+
   .topbar,
   .canvas-legend-floating,
   .canvas-hud-cluster,
